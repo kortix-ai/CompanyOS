@@ -40,13 +40,17 @@ export function SessionTabTitleSync({
   // every cached session shape, see `updateCachedProjectSessions`) reaches the
   // tab immediately, and a session opened from a cold cache still resolves.
   const { data: session } = useProjectSession(projectId, sessionId);
-  const title = session ? sessionTabTitleFromSession(session) : null;
+  useTabTitle(session ? sessionTabTitleFromSession(session) : null);
+  return null;
+}
 
+/** Writes a route's own title after its metadata settled; null writes nothing. See `SessionTabTitleSync` for why it is no first owner. */
+export function useTabTitle(title: string | null) {
   useEffect(() => {
     if (!title) return;
     // Write only on a real change. On soft RSC navigation Next.js commits the
     // route's metadata <title> in the same frame; a follow-up rAF check ensures
-    // the cached session name stays authoritative without blocking navigation
+    // the cached name stays authoritative without blocking navigation
     // on a server API roundtrip.
     const apply = () => {
       if (document.title !== title) document.title = title;
@@ -56,7 +60,5 @@ export function SessionTabTitleSync({
     return () => {
       if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
     };
-  }, [title, projectId, sessionId]);
-
-  return null;
+  }, [title]);
 }

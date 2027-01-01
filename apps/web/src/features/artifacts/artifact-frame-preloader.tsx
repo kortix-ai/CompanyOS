@@ -1,7 +1,7 @@
 'use client';
 
 import { framesKeepAlive, pruneFrames, reloadFrame } from '@kortix/ui/apps';
-import { prefetchArtifact, useArtifacts } from '@kortix/sdk/react';
+import { prefetchArtifact, qk, useArtifacts } from '@kortix/sdk/react';
 import type { Artifact, ArtifactDetail } from '@kortix/sdk';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
@@ -73,11 +73,14 @@ export function ArtifactFramePreloader({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (!artifacts || list.isPlaceholderData) return;
     // Only an unfiltered, non-full page proves absence. A full page may be truncated.
+    // Absence is not revocation: an unlisted public artifact still opens by id. Drop its
+    // idle frames, keep an open one, and re-read it: a 403/404 above removes that frame.
     if (artifacts.length < 200) {
       const visible = new Set(artifacts.map((artifact) => artifact.artifact_id));
       for (const [id] of work.revisions) {
         if (visible.has(id)) continue;
-        pruneFrames(new Set(), (key) => key.startsWith(`artifact:${id}:`), true);
+        pruneFrames(new Set(), (key) => key.startsWith(`artifact:${id}:`));
+        void queryClient.invalidateQueries({ queryKey: [...qk.project.artifacts(projectId), 'one', id] });
         work.revisions.delete(id);
       }
     }

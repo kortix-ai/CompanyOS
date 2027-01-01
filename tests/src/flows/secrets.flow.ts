@@ -2043,6 +2043,34 @@ flow(
       if (!token) throw new Error(`could not extract token from mint url: ${url}`);
     });
 
+    await ctx.step("secret-request lifetimes: workspace defaults, narrower scopes and explicit bounds", async () => {
+      for (const [scope, names, sites, expires, days] of [
+        [undefined, ["SEC7_DEFAULT_TTL"], undefined, undefined, 30],
+        ["runtime", ["SEC7_RUNTIME_TTL"], undefined, undefined, 30],
+        ["connector", ["SEC7_CONNECTOR_TTL"], undefined, undefined, 30],
+        ["browser", ["SEC7_LOGIN_TTL"], ["app.example.test"], undefined, 7],
+        ["provider", ["DEEPSEEK_API_KEY"], undefined, undefined, 7],
+        ["runtime", ["SEC7_SHORT_TTL"], undefined, 60, 1 / 24],
+        ["connector", ["SEC7_CAPPED_TTL"], undefined, 31 * 24 * 60, 30],
+      ] as const) {
+        const before = Date.now();
+        const r = await ctx.client.as(ctx.P.OWNER).post(
+          "/v1/projects/:projectId/secret-requests",
+          { names, scope, sites, expires_in_minutes: expires },
+          { params: { projectId: p.id } },
+        );
+        r.status(200);
+        const after = Date.now();
+        const body = r.json<{ expires_at: string; url: string }>();
+        const mintedAt = Date.parse(body.expires_at) - days * 86_400_000;
+        if (!(mintedAt >= before && mintedAt <= after)) {
+          throw new Error(`unexpected expiry for ${scope ?? "default"}: ${body.expires_at}`);
+        }
+        const currentToken = body.url.split("/").pop() ?? "";
+        (await ctx.client.as(ctx.P.ANON).get("/v1/setup-links/secret/:token", { params: { token: currentToken } })).status(200);
+      }
+    });
+
     await ctx.step("re-mint retires the old link, including an already-open form", async () => {
       const unrelated = await ctx.client.as(ctx.P.OWNER).post(
         "/v1/projects/:projectId/secret-requests", { names: ["SEC7_UNRELATED_KEY"] }, { params: { projectId: p.id } },

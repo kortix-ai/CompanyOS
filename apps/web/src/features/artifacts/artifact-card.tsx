@@ -33,6 +33,7 @@ import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, ModalTitle } 
 import { errorToast, successToast } from '@kortix/ui/toast';
 import {
   ArrowSquareOutIcon,
+  BookmarkSimpleIcon,
   DotsThreeIcon,
   FolderIcon,
   PencilSimpleIcon,
@@ -61,7 +62,7 @@ import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { VISIBILITY_ICON, artifactHref, relativeTime } from './artifact-meta';
 import { FolderTreeRadioItems, ROOT_FOLDER } from './artifact-folder-tree';
 import { ShareArtifactDialog } from './share-artifact-dialog';
-import { DownloadIcon } from '@kortix/ui/icons';
+import { DownloadIcon, FileTypeIcon } from '@kortix/ui/icons';
 
 /**
  * What a card or row carries while it is dragged onto a folder (or a crumb):
@@ -116,7 +117,7 @@ export const CARD = 'group relative flex flex-col gap-3';
 export const CARD_PREVIEW =
   'bg-secondary group-hover:bg-hover group-focus-within:bg-hover relative aspect-[16/9] overflow-hidden rounded-2xl transition-colors';
 /** The page inside the well. */
-const CARD_SHEET = 'bg-background absolute inset-x-[11%] top-[9%] bottom-0 overflow-hidden rounded-t-lg border border-b-0';
+export const CARD_SHEET = 'bg-background absolute inset-x-[11%] top-[9%] bottom-0 overflow-hidden rounded-t-lg border border-b-0';
 export const CARD_FOOTER = 'flex items-start gap-2 px-1';
 /** A card's ⋯: on the well's top corner, revealed by hover or focus where there is a pointer. */
 export const CARD_ACTIONS =
@@ -124,7 +125,7 @@ export const CARD_ACTIONS =
 /** A card's ⋯ sits on its preview: a secondary button with an outline, so it reads on any preview. */
 export const CARD_ACTIONS_VARIANT = 'outline';
 /** The name: a link or button whose ::after covers the whole card or row; the actions sit above it. */
-const COVER =
+export const COVER =
   'truncate text-start outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring';
 
 /**
@@ -134,6 +135,79 @@ const COVER =
  */
 export const LIBRARY_ROW =
   'group/row hover:bg-hover focus-within:bg-hover relative flex h-14 items-center gap-3 rounded-lg px-2 transition-colors duration-(--duration-fast)';
+/**
+ * A folder header's crumb: muted text that opens its level. No padding: the text lines up with the
+ * page title. The hit area, focus ring and drop highlight are an ::after around the text, painted
+ * behind it (`isolate` keeps -z inside the button).
+ */
+export const FOLDER_CRUMB =
+  "text-muted-foreground hover:text-foreground data-[drop-over]:text-foreground focus-visible:after:ring-ring data-[drop-over]:after:bg-secondary data-[drop-over]:after:ring-ring relative isolate flex max-w-40 min-w-0 shrink items-center gap-1 text-sm outline-none after:absolute after:-inset-x-2 after:-inset-y-2.5 after:-z-10 after:rounded-lg after:content-[''] focus-visible:after:ring-2 data-[drop-over]:after:ring-2";
+
+/** One thing a folder holds, as its card previews it. `file`: a file of no Library kind, drawn by its path. */
+export type FolderPreviewItem = { key: string; name: string; kind: LibraryKind | 'folder' | 'file'; file?: string };
+
+function PreviewGlyph({ item }: { item: FolderPreviewItem }) {
+  if (item.kind === 'folder') return <FolderIcon weight="fill" className="text-muted-foreground size-4 shrink-0" />;
+  if (item.kind === 'file') return <FileTypeIcon name={item.file ?? item.name} className="size-4 shrink-0" />;
+  const Glyph = KIND_GLYPH[item.kind];
+  return <Glyph />;
+}
+
+/** A folder card's four slots: what it holds at its first level, the rest counted, empty slots dashed. */
+export function FolderPreviewSlots({ contents }: { contents: readonly FolderPreviewItem[] }) {
+  const tApps = useTranslations('appsList');
+  return [0, 1, 2, 3].map((slot) => {
+    const item = contents[slot];
+    if (!item) return <span key={slot} aria-hidden className="border-foreground/40 rounded-lg border border-dashed" />;
+    const more = slot === 3 && contents.length > 4 ? contents.length - 3 : 0;
+    return (
+      <span key={item.key} aria-hidden className="bg-background flex min-w-0 items-center gap-2 rounded-lg px-2.5 text-xs">
+        {more ? (
+          <span className="text-muted-foreground">{tApps('folderMore', { count: more })}</span>
+        ) : (
+          <>
+            <PreviewGlyph item={item} />
+            <span className="truncate">{item.name}</span>
+          </>
+        )}
+      </span>
+    );
+  });
+}
+
+/** An artifact's first page inside a card's sheet. `frameKey`: its page's frame in the project's frame pool. */
+export function ArtifactPicture({
+  artifact,
+  kind,
+  frameKey,
+}: {
+  artifact: Pick<Artifact, 'type' | 'entry' | 'title' | 'view_url' | 'updated_at'>;
+  kind: ArtifactKind;
+  frameKey: string;
+}) {
+  if (!artifact.view_url) return null;
+  return artifact.type === 'file' ? (
+    // A deck, a sheet, a PDF: the Files viewer's own picture of it, read once the card is near.
+    <ArtifactFileThumbnail
+      viewUrl={artifact.view_url}
+      entry={artifact.entry}
+      revision={artifact.updated_at}
+      className="absolute inset-0"
+    />
+  ) : (
+    // The frame lives in the project's frame pool: a tab switch remounts the card, not the page.
+    <ArtifactFrame
+      frameKey={frameKey}
+      preview
+      src={artifact.view_url}
+      title={artifact.title}
+      // A deck is laid out for 1920 × 1080: the card shows its first slide whole.
+      stage={kind === 'slides' ? SLIDE_STAGE : undefined}
+      className="pointer-events-none absolute top-0 left-0 h-[400%] w-[400%] origin-top-left scale-25 border-0"
+    />
+  );
+}
+
 /** The new artifact while the server writes it, under the title it will have. */
 export function CreatingCard({ title }: { title?: string }) {
   const t = useTranslations('artifacts');
@@ -227,6 +301,7 @@ export function ArtifactMenu({
   spaces,
   className,
   variant = 'ghost',
+  inReview = false,
 }: {
   projectId: string;
   artifact: Artifact;
@@ -238,8 +313,11 @@ export function ArtifactMenu({
   className?: string;
   /** `secondary-outline` on a card's preview; `ghost` in a row. */
   variant?: 'ghost' | typeof CARD_ACTIONS_VARIANT;
+  /** In the Review tab: an artifact made for a review can be kept in the other tabs too. */
+  inReview?: boolean;
 }) {
   const t = useTranslations('artifacts');
+  const forReview = inReview && artifact.purpose === 'review';
   const mutations = useArtifactMutations(projectId);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -256,6 +334,11 @@ export function ArtifactMenu({
       },
     );
   };
+  const keep = () =>
+    mutations.update.mutate(
+      { artifactId: artifact.artifact_id, purpose: null },
+      { onSuccess: () => successToast(t('keptInArtifacts')), onError: () => errorToast(t('keepFailed')) },
+    );
   // A space keeps the owning agent; Project-wide clears both, or the agent's own space would still claim it.
   const moveTo = (target: string | null) =>
     mutations.update.mutate(
@@ -287,6 +370,11 @@ export function ArtifactMenu({
             </DropdownMenuItem>
             {artifact.can_manage ? (
               <>
+                {forReview ? (
+                  <DropdownMenuItem onSelect={keep}>
+                    <BookmarkSimpleIcon /> {t('keepInArtifacts')}
+                  </DropdownMenuItem>
+                ) : null}
                 {/* A doc's name is its title line: it is renamed there, or its next save undoes it. */}
                 {artifact.type !== 'doc' ? (
                   <DropdownMenuItem onSelect={() => setRenaming(true)}>
@@ -506,26 +594,7 @@ export const ArtifactCard = memo(function ArtifactCard({
     <div className={cn(CARD, 'transition-opacity', drag.dragging && 'opacity-40')} data-kind={kind} {...drag.props}>
       <div className={CARD_PREVIEW}>
         <div className={CARD_SHEET}>
-        {!artifact.view_url ? null : artifact.type === 'file' ? (
-          // A deck, a sheet, a PDF: the Files viewer's own picture of it, read once the card is near.
-          <ArtifactFileThumbnail
-            viewUrl={artifact.view_url}
-            entry={artifact.entry}
-            revision={artifact.updated_at}
-            className="absolute inset-0"
-          />
-        ) : (
-          // The frame lives in the project's frame pool: a tab switch remounts the card, not the page.
-          <ArtifactFrame
-            frameKey={artifactFrameKey(artifact)}
-            preview
-            src={artifact.view_url}
-            title={artifact.title}
-            // A deck is laid out for 1920 × 1080: the card shows its first slide whole.
-            stage={kind === 'slides' ? SLIDE_STAGE : undefined}
-            className="pointer-events-none absolute top-0 left-0 h-[400%] w-[400%] origin-top-left scale-25 border-0"
-          />
-        )}
+          <ArtifactPicture artifact={artifact} kind={kind} frameKey={artifactFrameKey(artifact)} />
         </div>
         <ArtifactMenu projectId={projectId} artifact={artifact} folders={folders} current={current} spaces={spaces} className={CARD_ACTIONS} variant={CARD_ACTIONS_VARIANT} />
       </div>

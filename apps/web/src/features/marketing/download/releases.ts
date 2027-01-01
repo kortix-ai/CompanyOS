@@ -13,7 +13,7 @@
  *   CLI     kortix-{darwin,linux}-{arm64,x64} (no Windows binary)
  */
 
-import type { DesktopOs } from '@kortix/ui/internal/lib/detect-os';
+import { DESKTOP_ORDER, type DesktopOs } from '@kortix/ui/internal/lib/detect-os';
 
 const REPO = 'kortix-ai/CompanyOS';
 const LATEST_API = `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -32,7 +32,8 @@ export type CliArch = 'arm64' | 'x64';
  */
 function isInstaller(name: string, os: DesktopOs): boolean {
   const n = name.toLowerCase();
-  if (n.endsWith('.blockmap')) return false;
+  // Kortix Capture ships its own .msi in the same Release: another product.
+  if (n.endsWith('.blockmap') || n.startsWith('kortixcapture')) return false;
   if (os === 'macos') return n.endsWith('.dmg');
   if (os === 'windows') return n.endsWith('.exe') || n.endsWith('.msi');
   return n.endsWith('.appimage');
@@ -82,7 +83,40 @@ export function deploymentChannel(backendUrl = process.env.NEXT_PUBLIC_BACKEND_U
 
 /** The installers of `channel`. Null on any failure, like getLatestRelease. */
 export function getDesktopRelease(channel: DesktopChannel = deploymentChannel()): Promise<Release | null> {
-  return channel === 'stable' ? getLatestRelease() : getTaggedRelease(`desktop-${channel}-latest`);
+  return channel === 'stable' ? getStableDesktopRelease() : getTaggedRelease(`desktop-${channel}-latest`);
+}
+
+/**
+ * The latest release, plus the newest older installer for each platform it lacks.
+ * Installers attach after the Release exists and only when their build passes
+ * (deploy-prod's attach-desktop), so the latest Release can have none for a while,
+ * or for good (v0.18.33). The visitor gets the previous installer, which then
+ * updates itself, instead of GitHub's release page.
+ */
+async function getStableDesktopRelease(): Promise<Release | null> {
+  const latest = await getLatestRelease();
+  if (!latest) return null;
+  const assets = [...latest.assets];
+  const complete = () => DESKTOP_ORDER.every((os) => pickDesktopAsset(assets, os));
+  for (let page = 1; page <= OLDER_RELEASE_PAGES && !complete(); page++) {
+    const older = await readRelease(`${DESKTOP_RELEASES_API}&page=${page}`, (data: GithubRelease[]) => {
+      // Newest first, so the first installer found for a platform is its newest.
+      const found: ReleaseAsset[] = [];
+      for (const r of data) {
+        if (!isStableRelease(r)) continue;
+        const candidates = normalizeAssets(r.assets);
+        for (const os of DESKTOP_ORDER) {
+          if (pickDesktopAsset([...assets, ...found], os)) continue;
+          const installer = pickDesktopAsset(candidates, os);
+          if (installer) found.push(installer);
+        }
+      }
+      return { version: latest.version, assets: found };
+    });
+    if (!older) break;
+    assets.push(...older.assets);
+  }
+  return { ...latest, assets };
 }
 
 /**
@@ -122,6 +156,12 @@ export function formatSize(bytes: number): string {
 }
 
 type GithubAsset = { name?: string; browser_download_url?: string; size?: number };
+type GithubRelease = { tag_name?: string; draft?: boolean; prerelease?: boolean; assets?: GithubAsset[] };
+
+/** A published vX.Y.Z: never a draft, a prerelease or a channel tag. */
+function isStableRelease(r: GithubRelease): boolean {
+  return !r.draft && !r.prerelease && /^v\d+\.\d+\.\d+$/.test(r.tag_name ?? '');
+}
 
 function normalizeAssets(assets: GithubAsset[] | undefined): ReleaseAsset[] {
   return (assets ?? [])
@@ -132,33 +172,44 @@ function normalizeAssets(assets: GithubAsset[] | undefined): ReleaseAsset[] {
 }
 
 /**
- * Fetch the newest release. Returns null on any failure — rate limit, network,
- * malformed payload. Callers MUST degrade rather than error: the page hides its
- * metadata line and the redirect handlers fall back to RELEASES_PAGE. A visitor
- * never sees a broken button because GitHub was slow.
+ * GET one GitHub releases URL and let `pick` read the release out of the body.
+ * Null on any failure, a `pick` that throws on a malformed payload included.
  *
  * The 10-minute revalidate keeps a burst of clicks off GitHub's rate limit.
  * The 3 s timeout bounds a click on /download/<platform>: past it the visitor
  * gets the releases page instead of a hanging request.
  */
-export async function getLatestRelease(): Promise<Release | null> {
+async function readRelease<T>(url: string, pick: (data: T) => Release | null): Promise<Release | null> {
   try {
-    const res = await fetch(LATEST_API, {
+    const res = await fetch(url, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'kortix-download' },
       next: { revalidate: 600 },
       signal: AbortSignal.timeout(3_000),
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { tag_name?: string; assets?: GithubAsset[] };
-    const assets = normalizeAssets(data.assets);
-    if (!assets.length) return null;
-    return { version: (data.tag_name ?? '').replace(/^v/, ''), assets };
+    return res.ok ? pick(await res.json()) : null;
   } catch {
     return null;
   }
 }
 
+/**
+ * Fetch the newest release. Returns null on any failure — rate limit, network,
+ * malformed payload. Callers MUST degrade rather than error: the page hides its
+ * metadata line and the redirect handlers fall back to RELEASES_PAGE. A visitor
+ * never sees a broken button because GitHub was slow.
+ */
+export function getLatestRelease(): Promise<Release | null> {
+  return readRelease(LATEST_API, (data: { tag_name?: string; assets?: GithubAsset[] }) => {
+    const assets = normalizeAssets(data.assets);
+    return assets.length ? { version: (data.tag_name ?? '').replace(/^v/, ''), assets } : null;
+  });
+}
+
 const RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
+/** Ten per page: Next.js caches no response over 2 MB, and 30 releases exceed it. */
+const DESKTOP_RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=10`;
+const OLDER_RELEASE_PAGES = 3;
+
 /**
  * The dev channel's Kortix Capture build (the `capture-dev-latest` prerelease that
  * capture.yml publishes from dev): what dev.kortix.com serves, since its installers sync to
@@ -169,20 +220,12 @@ export function getCaptureDevRelease(): Promise<Release | null> {
 }
 
 /** A release by its tag, such as a mutable channel prerelease. Null on any failure. */
-async function getTaggedRelease(tag: string): Promise<Release | null> {
-  try {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/${tag}`, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'kortix-download' },
-      next: { revalidate: 600 },
-      signal: AbortSignal.timeout(3_000),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { name?: string; tag_name?: string; assets?: GithubAsset[] };
+function getTaggedRelease(tag: string): Promise<Release | null> {
+  const url = `https://api.github.com/repos/${REPO}/releases/tags/${tag}`;
+  return readRelease(url, (data: { name?: string; tag_name?: string; assets?: GithubAsset[] }) => {
     const assets = normalizeAssets(data.assets);
     return assets.length ? { version: data.name ?? data.tag_name ?? tag, assets } : null;
-  } catch {
-    return null;
-  }
+  });
 }
 
 /**
@@ -192,25 +235,15 @@ async function getTaggedRelease(tag: string): Promise<Release | null> {
  * sending the visitor to the docs. Prereleases (capture-dev-latest) and drafts
  * are never served. Null on any failure; callers degrade like getLatestRelease's.
  */
-export async function getLatestCaptureRelease(): Promise<Release | null> {
-  try {
-    const res = await fetch(RELEASES_API, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'kortix-download' },
-      next: { revalidate: 600 },
-      signal: AbortSignal.timeout(3_000),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as unknown;
-    if (!Array.isArray(data)) return null;
-    for (const r of data as Array<{ tag_name?: string; draft?: boolean; prerelease?: boolean; assets?: GithubAsset[] }>) {
-      if (r.draft || r.prerelease || !/^v\d+\.\d+\.\d+$/.test(r.tag_name ?? '')) continue;
+export function getLatestCaptureRelease(): Promise<Release | null> {
+  return readRelease(RELEASES_API, (data: GithubRelease[]) => {
+    for (const r of data) {
+      if (!isStableRelease(r)) continue;
       const assets = normalizeAssets(r.assets);
       if (assets.some((a) => pickCaptureAsset([a], 'windows') || pickCaptureAsset([a], 'macos') || pickCaptureAsset([a], 'linux'))) {
         return { version: (r.tag_name ?? '').slice(1), assets };
       }
     }
     return null;
-  } catch {
-    return null;
-  }
+  });
 }

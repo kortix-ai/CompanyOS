@@ -68,7 +68,6 @@ import { ComposerAutoFocusContext } from '../../session/composer/composer-focus-
 import { ComposerDropZone } from '../../session/composer/composer-drop-zone';
 import type { DraftScope } from '../../session/composer/draft/composer-draft';
 import { AfterFirstPromptContext } from '../../session/thread/after-first-prompt';
-import { SessionThread } from '../../session/thread/session-thread';
 import { type TranscriptAuthor, TranscriptRowsContext } from '../../session/thread/transcript-rows';
 import { MessageReactions, QuickReactions, SessionReactionsProvider } from './message-reactions';
 import { CopyThreadLinkButton, MessageCopyMenu } from './message-toolbar';
@@ -79,6 +78,7 @@ import { channelRunnableAgents } from '../../session/composer/composer-agent-acc
 import type { SpaceDetailsTab } from './space-details-dialog';
 import { parseProfileParam, type Principal, PrincipalHover, ProfileContext, ProfilePanel, profileParam } from './principal-card';
 
+const SessionThread = lazy(() => import('../../session/thread/session-thread').then((m) => ({ default: m.SessionThread })));
 const CreateChannelDialog = lazy(() =>
   import('./create-channel-dialog').then((m) => ({ default: m.CreateChannelDialog })),
 );
@@ -764,7 +764,7 @@ function SpaceHeader({
       className="kx-titlebar-row kx-capability-titlebar relative flex shrink-0 items-center gap-2 px-2"
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
-      <SidebarToggle />
+      <SidebarToggle className="ml-1.5" />
       <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center gap-2">
         {/* Slack's channel name: the space's tile, its name and a caret; it opens the details panel on the right. */}
         <h1 className="flex min-w-0 shrink-0">
@@ -924,7 +924,7 @@ function SpaceComposer({
         : { spaceId: space.space_id, onOpen: onOpenThread },
     [space.space_id, onOpenThread, onAutoOpenThread, oneChat],
   );
-  const { send, sending } = useProjectHomeSend(projectId, { beforeSend, space: spaceSend });
+  const { send, sending, cancelSend } = useProjectHomeSend(projectId, { beforeSend, space: spaceSend });
   const draftScope = useMemo<DraftScope>(() => ({ kind: 'space', spaceId: space.space_id }), [space.space_id]);
 
   // A prompt handed to project home (`?q=`, "start in chat") lands here, since home opens the default channel.
@@ -972,6 +972,7 @@ function SpaceComposer({
         projectId={projectId}
         draftScope={draftScope}
         isSending={sending}
+        onCancelSend={cancelSend}
         disabled={sending}
         // The box empties at the keypress; the thread on the right draws the attachments.
         clearOnSend="text-only"
@@ -1380,7 +1381,9 @@ function ThreadPanel({
           <TranscriptRowsContext.Provider value={rows}>
             <AfterFirstPromptContext.Provider value={afterFirstPrompt}>
               <ComposerAutoFocusContext.Provider value={!quietFocus}>
-                <SessionThread session={session} hideHeader composerPlaceholder={t('replyPlaceholder')} className="min-h-0 flex-1" />
+                <Suspense fallback={null}>
+                  <SessionThread session={session} hideHeader composerPlaceholder={t('replyPlaceholder')} className="min-h-0 flex-1" />
+                </Suspense>
               </ComposerAutoFocusContext.Provider>
             </AfterFirstPromptContext.Provider>
           </TranscriptRowsContext.Provider>

@@ -41,3 +41,15 @@ test('a state works once', async () => {
   expect(await consumeAuthCallbackState(state)).toBe(true);
   expect(await consumeAuthCallbackState(state)).toBe(false);
 });
+
+test('a web-handoff state carries a PKCE challenge and keeps its verifier for the exchange', async () => {
+  const { consumeAuthCallbackPkce } = await import('./callback-state');
+  const state = await createAuthCallbackState({ admission: true });
+  const parts = state.split('.');
+  expect(parts).toHaveLength(2);
+  expect(parts[1]).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  const consumed = await consumeAuthCallbackPkce(state);
+  expect(consumed.ok).toBe(true);
+  expect(consumed.admission).toBe(true);
+  expect(consumed.codeVerifier).toMatch(/^[A-Za-z0-9_-]{43,128}$/);
+});

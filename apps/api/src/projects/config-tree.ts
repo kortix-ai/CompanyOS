@@ -55,7 +55,7 @@
  * names (`If-Match`). A version's message names no path: a reader of the
  * versions may not see every path.
  */
-import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_PATHS, CONFIG_FILE_NOT_TEXT_CODE } from '@kortix/api-contract';
+import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_PATHS, CONFIG_FILE_NOT_TEXT_CODE, type ConfigChangeRefused } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
 import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
 import { pathWithinFolder } from '../drives/folders';
@@ -128,6 +128,8 @@ export interface ConfigTree {
    * reaches the caller.
    */
   listRules: ConfigPathRules | null;
+  /** The workspace's `config_one_tree` (One Tree Plan P1): app source is in the tree, and only `memory/` is content. */
+  oneTree: boolean;
 }
 
 /** Who asks, as the route reads it. */
@@ -169,10 +171,12 @@ export const CONFIG_TREE_PATH_INVALID_CODE = 'config_tree_path_invalid';
 
 const refuse = (status: ConfigTreeRefusal['status'], message: string, code?: string): ConfigTreeWrite => ({ ok: false, refusal: { status, message, ...(code ? { code } : {}) } });
 const notFound = () => refuse(404, 'File or folder not found');
-const pathInvalid = (path: string) =>
+const pathInvalid = (path: string, oneTree: boolean) =>
   refuse(
     400,
-    `${path} is no config file. /Config holds the config path for path (an agent is /Config/agents/<name>.yaml, a skill /Config/skills/<slug>/); memory/ and apps/ are in /Project.`,
+    oneTree
+      ? `${path} is no file of /Config. /Config holds the repository path for path (an app is /Config/apps/<name>/, an agent /Config/agents/<name>.yaml); memory/ is the folder /Memory.`
+      : `${path} is no config file. /Config holds the config path for path (an agent is /Config/agents/<name>.yaml, a skill /Config/skills/<slug>/); memory/ and apps/ are in /Project.`,
     CONFIG_TREE_PATH_INVALID_CODE,
   );
 
@@ -194,12 +198,13 @@ export async function loadConfigTree(row: ProjectRow, caller: ConfigTreeCaller):
   // workspace (A2.3): an agent's level is its config grants only (Q5).
   // An owner or an admin manages `/Config`, the root (AD81, `rootLevel`): one role read, for a person or a service account only.
   const ownerOrAdmin = await managesRootByRole(caller.actor, projectId, principal.kind);
-  const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead, seeded: pathAccessSeedOf(row.metadata) !== null, ownerOrAdmin };
+  const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead, seeded: pathAccessSeedOf(row.metadata) !== null, ownerOrAdmin, ...(resolveFeatureFlag(row.metadata, 'config_one_tree') ? { oneTree: true } : {}) };
   // Without `project.file.read` a level opens config paths only (`levelOpensPath`), as the raw file routes and history decide it.
   const opens = fileRead ? null : await levelReadRules(row);
   const listRules = access.listed?.length ? (opens ?? (await levelReadRules(row))) : null;
   const level = await configTreeLevels({ actor: caller.actor, projectId, row, access, ...(opens ? { opens } : {}) }, cv.head);
-  return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level, opens, listRules };
+  const oneTree = resolveFeatureFlag(row.metadata, 'config_one_tree');
+  return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level, opens, listRules, oneTree };
 }
 
 /** The config volume the Files tree shows, or null: `path_access` is off (read from the row, no query) or the volume does not serve `row`. */
@@ -276,7 +281,7 @@ function shownFolderAccess(tree: ConfigTree, folder: string): PathLevel | 'list'
 /** The config path of Files path `path`, or null: it names no config file (an area folder, `/Config/agents/notes.md`, workspace content). */
 function configFileOf(tree: ConfigTree, path: string): string | null {
   const configPath = configPathOf(path, tree.access.root);
-  return configPath && !isContentPath(configPath) ? configPath : null;
+  return configPath && !isContentPath(configPath, { oneTree: tree.oneTree }) ? configPath : null;
 }
 
 /**
@@ -343,7 +348,7 @@ async function filesUnder(tree: ConfigTree, folder: string): Promise<TreeFile[]>
     throw err;
   }
   return listed
-    .filter((f) => !isContentPath(f.path))
+    .filter((f) => !isContentPath(f.path, { oneTree: tree.oneTree }))
     .map((f) => ({ tree: treePath(f.path, root), path: f.path, size: f.size ?? 0 }))
     .filter((f) => f.tree !== folder && pathWithinFolder(f.tree, folder));
 }
@@ -424,6 +429,8 @@ export interface ConfigTreeRequest {
   onBehalfOfUserId?: string | null;
   /** `claimRequestAnswer(c)`: asked last, before a hold commits. */
   claimAnswer: () => boolean;
+  /** `configBoundaryHold(c)`: in view mode, the agent boundary refused the write, so it is held for a person with this reason. */
+  needsPerson?: ConfigChangeRefused | null;
 }
 
 /** The writer of a config tree write ({@link configTreeWriter}): a writer of the config write path. */
@@ -461,7 +468,7 @@ const filesWord = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
  */
 export async function writeConfigTreeFile(tree: ConfigTree, path: string, bytes: Uint8Array, opts: ConfigTreeWriteOptions): Promise<ConfigTreeWrite> {
   const configPath = configFileOf(tree, path);
-  if (!configPath) return pathInvalid(path);
+  if (!configPath) return pathInvalid(path, tree.oneTree);
   if (!shownFile(tree, configPath) || configTreeAccess(tree, path) === 'none') return notFound();
   const content = textOf(bytes);
   if (content === null) return notText('This file');
@@ -521,7 +528,7 @@ export async function moveConfigTreePath(tree: ConfigTree, from: string, to: str
   for (const f of found.files) {
     const target = `${to}${f.tree.slice(from.length)}`;
     const configPath = configFileOf(tree, target);
-    if (!configPath) return pathInvalid(target);
+    if (!configPath) return pathInvalid(target, tree.oneTree);
     if (!shownFile(tree, configPath) || configTreeAccess(tree, target) === 'none') return notFound();
     moves.push({ from: f, to: configPath });
   }

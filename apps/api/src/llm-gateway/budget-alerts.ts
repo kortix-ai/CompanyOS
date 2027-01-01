@@ -18,6 +18,7 @@ import { db } from '../shared/db';
 import { escapeHtml } from '../shared/html';
 import { type BudgetCrossing, type Period, startOfBudgetPeriod } from './budgets';
 import { formatUsdAsCredits } from '@kortix/shared';
+import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import { projectsView } from '../workspaces/rows';
 
 const PERIOD_DAYS: Record<Period, number> = { day: 1, week: 7, month: 31 };
@@ -104,7 +105,7 @@ async function emailBudgetManagers(projectId: string, crossing: BudgetCrossing):
   const subject = owner
     ? `${owner} reached ${crossing.threshold}% of a gateway budget in ${projectName}`
     : `${projectName} reached ${crossing.threshold}% of its gateway budget`;
-  const url = `${(config.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '')}/workspaces/${projectId}/admin/models`;
+  const url = `${(config.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '')}${workspaceSettingsPath(projectId, 'models')}`;
   const title = `Gateway budget at ${crossing.threshold}%`;
   const html = renderEmail({
     title,

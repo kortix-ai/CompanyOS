@@ -14,7 +14,6 @@ const KEYS = [
   'artifacts.scope.mine',
   'artifacts.scope.shared',
   'artifacts.scope.pinned',
-  'artifacts.type.doc',
   'artifacts.loadError',
   'artifacts.retry',
   'artifacts.empty',
@@ -50,14 +49,36 @@ const KEYS = [
   'artifacts.removeHint',
   'artifacts.removed',
   'artifacts.more',
+  'artifacts.actionsFor',
+  'artifacts.pinned',
   'artifacts.unavailable',
   'artifacts.askAgent',
   'artifacts.askAgentRemove',
   'artifacts.askAgentLoadError',
   'artifacts.askAgentLoading',
+  'artifacts.open',
+  'artifacts.close',
+  'library.urlCopied',
+  'library.copyUrl',
+  'library.allTypes',
+  'library.view.grid',
+  'library.view.list',
+  'library.filter',
+  'library.sortBy',
+  'library.sort.updated',
+  'library.sort.created',
+  'library.viewSection',
+  'library.sortSection',
+  'library.options',
+  'common.openLinkFailed',
 ];
-// "HTML" is the same word in every locale; Italian says "File" as English does.
-const SAME_IN_EVERY_LOCALE = ['artifacts.type.html', 'artifacts.type.file'];
+// "PDF" is the same word in every locale; French says "Public", German says "Name", and several locales say "App".
+const SAME_IN_SOME_LOCALE = [
+  'library.kind.pdf',
+  'artifacts.public',
+  'library.kind.appSingular',
+  'library.sort.name',
+];
 
 async function instanceFor(locale: string) {
   const i18n = i18next.createInstance();
@@ -90,7 +111,7 @@ describe('artifacts strings', () => {
     test(`${locale} has its own translation of every key`, async () => {
       const i18n = await instanceFor(locale);
       const en = await instanceFor('en');
-      for (const key of [...KEYS, ...SAME_IN_EVERY_LOCALE]) {
+      for (const key of [...KEYS, ...SAME_IN_SOME_LOCALE]) {
         expect(i18n.exists(key, { lng: locale, fallbackLng: false })).toBe(true);
         expect(i18n.t(key).trim().length).toBeGreaterThan(0);
       }

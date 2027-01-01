@@ -96,6 +96,14 @@ export function bindProjectOperationsWorkspace(projectId: string) {
       setExportPaused: (paused: boolean) => P.setConfigExportPaused(projectId, paused),
     },
 
+    /** GitHub sync: the repository's default branch, the config and `/Project` in step, both ways. Off until a person turns it on. */
+    gitSync: {
+      get: () => P.getGitSync(projectId),
+      setEnabled: (enabled: boolean) => P.setGitSyncEnabled(projectId, enabled),
+      run: () => P.runGitSync(projectId),
+      confirmDeletes: (digest: string) => P.confirmGitSyncDeletes(projectId, digest),
+    },
+
     ...bindProjectOperationsReview(projectId),
   };
 }

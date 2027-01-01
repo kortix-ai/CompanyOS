@@ -17,8 +17,10 @@ function stripAuthParams(): void {
   params.delete('auth_event');
   params.delete('auth_method');
   const rest = params.toString();
-  // Replace URL without triggering navigation
-  window.history.replaceState({}, '', `${pathname}${rest ? `?${rest}` : ''}${hash}`);
+  // Keep Next's own history state. Next reads a `replaceState` without it as a
+  // navigation and drops the one in flight: a new sign-up then stayed on the
+  // loader of the page it was leaving.
+  window.history.replaceState(window.history.state, '', `${pathname}${rest ? `?${rest}` : ''}${hash}`);
 }
 
 /**

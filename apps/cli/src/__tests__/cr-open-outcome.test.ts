@@ -1,7 +1,8 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 // `kortix cr open` and `kortix cr show` print one outcome line that tells the
 // agent what to do next. An agent that reads only "Opened CR #N" cannot tell a
@@ -9,7 +10,6 @@ import { join, resolve } from 'node:path';
 // to approve a merged change. The real CLI process runs against a stub API; the
 // stub sends each response shape of the table, and the test reads stdout.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT = 'proj_cr_outcome';
 const CR_ID = '11111111-2222-4333-8444-555555555555';
 const ORIGINAL_ENV = { ...process.env };
@@ -135,7 +135,7 @@ async function runCli(args: string[], configFile: string, extraEnv: Record<strin
   ]) {
     delete env[key];
   }
-  const proc = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn({ cmd: [...cliCommand, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
   const timeout = setTimeout(() => proc.kill(), 15_000);
   const [code, stdout, stderr] = await Promise.all([
     proc.exited,

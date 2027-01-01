@@ -1,4 +1,4 @@
-const { describe, it, expect } = require('bun:test');
+const { describe, it, expect, spyOn } = require('bun:test');
 const { EventEmitter } = require('node:events');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -30,6 +30,7 @@ function recordingActions() {
     openExternal: (url) => calls.push(['open', url]),
     copyText: (text) => calls.push(['copy', text]),
     copyImageAt: (x, y) => calls.push(['copy-image', x, y]),
+    saveImageAs: (url) => calls.push(['save-image', url]),
   };
   return { calls, actions };
 }
@@ -124,10 +125,11 @@ describe('contextMenuTemplate', () => {
       { ...PLAIN, mediaType: 'image', srcURL: 'https://cdn.example.com/a.png' },
       actions,
     );
-    expect(shape(template)).toEqual(['Copy Image', 'Copy Image Address']);
+    expect(shape(template)).toEqual(['Copy Image', 'Save Image As…', 'Copy Image Address']);
     for (const item of template) item.click();
     expect(calls).toEqual([
       ['copy-image', 10, 20],
+      ['save-image', 'https://cdn.example.com/a.png'],
       ['copy', 'https://cdn.example.com/a.png'],
     ]);
   });
@@ -177,6 +179,37 @@ describe('attachContextMenu', () => {
     attachContextMenu(webContents, { Menu, shell: {}, clipboard: {}, getWindow: () => null });
     webContents.emit('context-menu', {}, PLAIN);
     expect(popups).toEqual([]);
+  });
+
+  it('Copy Link and Copy Image Address put the address on the clipboard, and a refused clipboard is only a warning', async () => {
+    const { built, Menu, webContents } = fakeElectron();
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    const copied = [];
+    let refused = false;
+    const clipboard = {
+      writeText: async (text) => {
+        if (refused) throw new Error('no clipboard');
+        copied.push(text);
+      },
+    };
+    attachContextMenu(webContents, { Menu, shell: {}, clipboard, getWindow: () => null });
+    webContents.emit('context-menu', {}, {
+      ...PLAIN,
+      linkURL: 'https://example.com/docs',
+      mediaType: 'image',
+      srcURL: 'https://cdn.example.com/a.png',
+    });
+    const copies = built[0].filter((item) => ['Copy Link', 'Copy Image Address'].includes(item.label));
+    try {
+      for (const item of copies) await item.click();
+      expect(copied).toEqual(['https://example.com/docs', 'https://cdn.example.com/a.png']);
+      expect(warn).not.toHaveBeenCalled();
+      refused = true;
+      for (const item of copies) await item.click();
+      expect(warn.mock.calls).toEqual(Array(2).fill(['[kortix] could not copy: no clipboard']));
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('is wired to the app window and the Quick Entry bar', () => {

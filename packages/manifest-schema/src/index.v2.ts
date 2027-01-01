@@ -29,6 +29,17 @@ export { EVERY_GRANT, isEveryGrant } from './constants';
 import { expectStringOrAbsent, isTable, type ManifestIssue, validateGrantList, validateKortixPermissionFields } from './index';
 import { safeAgentFile, safeToolFile } from './layout';
 import { isMyKortixAgentName } from '@kortix/shared/my-kortix-agent';
+import {
+  PIXEL_BOT_DISPLAY_MODES,
+  PIXEL_BOT_EYE_STYLES,
+  PIXEL_BOT_FINISHES,
+  PIXEL_BOT_GRID_SIZES,
+  PIXEL_BOT_HEX_RE,
+  PIXEL_BOT_ICON_NAME_RE,
+  PIXEL_BOT_LED_PRESETS,
+  PIXEL_BOT_SHAPE_IDS,
+  PIXEL_BOT_WORK_STYLES,
+} from '@kortix/shared/pixel-bot-avatar';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -403,6 +414,10 @@ export function validateAgentMdFrontmatter(
     }
   }
 
+  if (frontmatter.avatar !== undefined) {
+    validateAgentAvatarV2(frontmatter.avatar, `${where}.avatar`, issues);
+  }
+
   if (frontmatter.steps !== undefined) {
     const n = frontmatter.steps;
     if (typeof n !== 'number' || !Number.isInteger(n) || n <= 0) {
@@ -432,6 +447,66 @@ export function validateAgentMdFrontmatter(
       message: '`maxSteps` is not an agent setting — use `steps` instead.',
       severity: 'error',
     });
+  }
+}
+
+const AVATAR_ALLOWED_KEYS = new Set([
+  'kind',
+  'shape',
+  'color',
+  'finish',
+  'grid_size',
+  'led_color',
+  'display_mode',
+  'eye_style',
+  'work_style',
+  'icon_name',
+]);
+
+function validateAgentAvatarV2(value: unknown, where: string, issues: ManifestIssue[]): void {
+  if (!isTable(value)) {
+    issues.push({ path: where, message: 'avatar must be an object.', severity: 'error' });
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (!AVATAR_ALLOWED_KEYS.has(key)) {
+      issues.push({ path: `${where}.${key}`, message: `unknown avatar key "${key}".`, severity: 'error', unknownKey: true });
+    }
+  }
+  if (value.kind !== undefined && value.kind !== 'pixel-bot') {
+    issues.push({ path: `${where}.kind`, message: 'kind must be "pixel-bot".', severity: 'error' });
+  }
+  if (value.shape !== undefined && (typeof value.shape !== 'string' || !(PIXEL_BOT_SHAPE_IDS as readonly string[]).includes(value.shape))) {
+    issues.push({ path: `${where}.shape`, message: 'must be a valid pixel-bot shape id.', severity: 'error' });
+  }
+  if (value.color !== undefined && (typeof value.color !== 'string' || !PIXEL_BOT_HEX_RE.test(value.color))) {
+    issues.push({ path: `${where}.color`, message: 'must be a hex color (e.g. "#2563eb").', severity: 'error' });
+  }
+  if (value.finish !== undefined && (typeof value.finish !== 'string' || !(PIXEL_BOT_FINISHES as readonly string[]).includes(value.finish))) {
+    issues.push({ path: `${where}.finish`, message: `finish must be one of: ${PIXEL_BOT_FINISHES.join(', ')}.`, severity: 'error' });
+  }
+  if (value.grid_size !== undefined && (typeof value.grid_size !== 'number' || !(PIXEL_BOT_GRID_SIZES as readonly number[]).includes(value.grid_size))) {
+    issues.push({ path: `${where}.grid_size`, message: `grid_size must be one of: ${PIXEL_BOT_GRID_SIZES.join(', ')}.`, severity: 'error' });
+  }
+  if (value.led_color !== undefined) {
+    const ok =
+      typeof value.led_color === 'string' &&
+      ((PIXEL_BOT_LED_PRESETS as readonly string[]).includes(value.led_color) || PIXEL_BOT_HEX_RE.test(value.led_color));
+    if (!ok) {
+      issues.push({ path: `${where}.led_color`, message: `led_color must be a hex color or one of: ${PIXEL_BOT_LED_PRESETS.join(', ')}.`, severity: 'error' });
+    }
+  }
+  if (value.display_mode !== undefined && (typeof value.display_mode !== 'string' || !(PIXEL_BOT_DISPLAY_MODES as readonly string[]).includes(value.display_mode))) {
+    issues.push({ path: `${where}.display_mode`, message: `display_mode must be one of: ${PIXEL_BOT_DISPLAY_MODES.join(', ')}.`, severity: 'error' });
+  }
+  if (value.eye_style !== undefined && (typeof value.eye_style !== 'string' || !(PIXEL_BOT_EYE_STYLES as readonly string[]).includes(value.eye_style))) {
+    issues.push({ path: `${where}.eye_style`, message: `eye_style must be one of: ${PIXEL_BOT_EYE_STYLES.join(', ')}.`, severity: 'error' });
+  }
+  if (value.work_style !== undefined && (typeof value.work_style !== 'string' || !(PIXEL_BOT_WORK_STYLES as readonly string[]).includes(value.work_style))) {
+    issues.push({ path: `${where}.work_style`, message: `work_style must be one of: ${PIXEL_BOT_WORK_STYLES.join(', ')}.`, severity: 'error' });
+  }
+  if (value.icon_name !== undefined && (typeof value.icon_name !== 'string' || !PIXEL_BOT_ICON_NAME_RE.test(value.icon_name))) {
+    issues.push({ path: `${where}.icon_name`, message: 'must be a valid icon name (letters, digits, dashes, underscores, up to 64 chars).', severity: 'error' });
   }
 }
 

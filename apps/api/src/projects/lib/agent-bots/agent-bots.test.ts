@@ -9,6 +9,7 @@ import { SLUG_RE } from '@kortix/manifest-schema';
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, stampBotSender } from '@kortix/shared';
 import { agentBotAccess, botVisible, builtinBotRefusedKey } from './access';
 import { applyBotBlock } from './agent-write';
+import { botRosterOf } from './roster';
 import { POINTER_MAX_RETRIES, agentChatPointerKey, pointerRepairAction } from './chat';
 import { agentChatBaseKey, newestFailedAttempt } from './chat-key';
 import { config } from '../../../config';
@@ -16,7 +17,7 @@ import { agentChatNote, agentChatPointerNote, agentChatVersion } from './chat-no
 import { botVisibilityOf } from './grants';
 import { DEFAULT_AGENT_PROFILE, capabilityListToStore } from './profiles';
 import { agentChatStamp } from './session-hooks';
-import { chatTailOf, chatUnread, visibleMessageText, type ChatLogRow } from './last-message';
+import { chatTailOf, chatUnread, visibleMessageText, withFileNames, type ChatLogRow } from './last-message';
 import { runTitleFromBrief, serializeAgentChatRun } from './runs';
 import { botSlugFor } from './slug';
 
@@ -59,6 +60,9 @@ describe('agentChatNote', () => {
     expect(note.length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
     expect(note).toContain('You are Ledger.');
     expect(note).toContain('1-4 short sentences in their language');
+    // Findings are a list, and a finished session is not retold: a wall of text is what people do not read.
+    expect(note).toContain('Never a paragraph of findings.');
+    expect(note).toContain('at most 3 findings, not its report');
     expect(note).toContain('do it, then post the outcome');
     expect(note).toContain('`run_in_background: true`');
     expect(note).toContain('`/drives/agent/Files/`');
@@ -128,7 +132,7 @@ describe('agentChatNote', () => {
     const before = settings.PLATINUM_API_KEY;
     settings.PLATINUM_API_KEY = 'test-key';
     try {
-      const myKortix = { slug: 'mykortix', name: 'My Kortix', title: null, description: '', color: null, model: null, enabled: true, builtin: true, inlinePrompt: null, promptFile: null };
+      const myKortix = { slug: 'mykortix', name: 'My Kortix', title: null, description: '', color: null, avatar: null, model: null, enabled: true, builtin: true, inlinePrompt: null, promptFile: null };
       const { note } = await agentChatStamp({} as never, null, myKortix, { ...DEFAULT_AGENT_PROFILE, driveEnabled: true });
       expect(note).not.toContain('/drives/agent');
       expect(note).toContain('`/workspace/`');
@@ -154,10 +158,25 @@ describe('agentChatNote', () => {
       const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true, threadRootId });
       expect(note).toContain('Its first sentence is the outcome in their words.');
       expect(note).toContain('a Kortix artifact (slides, doc, sheet, page) with `--artifact <id>` (a live preview), a file with `--file <path>`');
+      expect(note).toContain('A page is always an artifact, never an `.html` file.');
+      expect(note).toContain('`kortix agents tabs add <artifact|app|goal|page> "<title>" "<name>"`');
       expect(note).toContain('never sources, zips, notes, review or handoff files');
-      expect(note).toContain('one ```openui block after the first sentence (`kortix-genui` skill)');
+      expect(note).toContain('Figures, comparisons, options, plans, apps to connect: ```openui after the first sentence (`kortix-genui` skill)');
       // Room left under the cap kortixd cuts at, so a longer agent name keeps the last line.
       expect(note.length).toBeLessThan(AGENT_CHAT_NOTE_MAX - 80);
+    }
+  });
+
+  test('memory: the agent is told to save what lasts, and that its pages are shared; with memory_v2 it saves with `kortix memory`', () => {
+    const input = { projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true };
+    const folder = agentChatNote(input);
+    expect(folder).toContain('shared by all your users');
+    expect(folder).toContain('save what lasts, nothing private');
+    for (const threadRootId of [null, '00000000-0000-4000-8000-000000000001']) {
+      const store = agentChatNote({ ...input, name: 'n'.repeat(10_000), memoryV2: true, threadRootId });
+      expect(store).toContain('`kortix memory set <name> --store agent`');
+      expect(store).not.toContain('/drives/agent/Memory');
+      expect(store.length).toBeLessThan(AGENT_CHAT_NOTE_MAX - 80);
     }
   });
 
@@ -183,11 +202,29 @@ describe('agentChatNote', () => {
       expect(note).toContain('a brief whose first sentence is a short title');
       expect(note).toContain('one post per deliverable; never wait for the others.');
       // The full address with the real workspace id, so the link opens the session on web and mobile.
-      expect(note).toContain(`ending with its link \`[<short title>](${WEB_URL}/workspaces/${PROJECT_ID}/sessions/<session_id>)\`; never a bare id.`);
+      expect(note).toContain(`then an empty line and its link \`[<short title>](${WEB_URL}/workspaces/${PROJECT_ID}/sessions/<session_id>)\`; never a bare id.`);
       expect(note).toContain('Asked something while work runs: answer at once; `kortix board history` says what is going on.');
       expect(note).not.toContain('Never mention sessions');
     }
   });
+
+  test('work they did not ask for is offered in the chat, never filed as a task the chat no longer shows', () => {
+    const root = '00000000-0000-4000-8000-000000000001';
+    for (const note of [
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true }),
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: false, threadRootId: root }),
+    ]) {
+      expect(note).toContain('Work they did not ask for: offer it in your post, one line with why now, and start it only once they say yes.');
+      expect(note).not.toContain('kortix board suggest');
+      expect(note).not.toContain('Tasks');
+    }
+  });
+});
+
+test('a chat preview names an attached file by its name, not its path', () => {
+  const stored = 'Make @/drives/me/Pictures/spring poster.png warmer\n<file_ref path="/drives/me/Pictures/spring poster.png" name="/drives/me/Pictures/spring poster.png" />';
+  expect(withFileNames(stored)).toStartWith('Make spring poster.png warmer');
+  expect(withFileNames('mail me @/noon')).toBe('mail me @/noon');
 });
 
 describe('pointerRepairAction', () => {
@@ -222,7 +259,7 @@ describe('agentChatVersion', () => {
     expect(agentChatVersion({ ...base, model: 'anthropic/claude-opus' })).not.toBe(v);
   });
   test('the description is no part of it: editing it never replaces a chat session', async () => {
-    const bot = { slug: 'ledger', name: 'Ledger', title: null, description: 'books', color: null, model: null, enabled: true, builtin: false, inlinePrompt: 'p', promptFile: null };
+    const bot = { slug: 'ledger', name: 'Ledger', title: null, description: 'books', color: null, avatar: null, model: null, enabled: true, builtin: false, inlinePrompt: 'p', promptFile: null };
     const before = await agentChatStamp({} as never, null, bot, DEFAULT_AGENT_PROFILE);
     const after = await agentChatStamp({} as never, null, { ...bot, description: 'ledgers and more' }, DEFAULT_AGENT_PROFILE);
     expect(after.version).toBe(before.version);
@@ -261,7 +298,7 @@ describe('agentChatPointerNote', () => {
 
 describe('agentBotAccess', () => {
   const person = { userId: 'u1', mayWriteAgents: false, sessionBound: false };
-  const facts = { mayRun: true, enabled: true, builtin: false, ownerUserId: null as string | null };
+  const facts = { mayRun: true, hidden: false, enabled: true, builtin: false, ownerUserId: null as string | null };
 
   test('use follows the agent gate and the enabled switch', () => {
     expect(agentBotAccess(facts, person).use).toBe(true);
@@ -274,6 +311,10 @@ describe('agentBotAccess', () => {
     expect(agentBotAccess({ ...facts, ownerUserId: 'u1' }, person)).toEqual({ use: true, configure: true, share: true });
     expect(agentBotAccess({ ...facts, ownerUserId: 'u2' }, person).configure).toBe(false);
     expect(agentBotAccess(facts, { ...person, mayWriteAgents: true }).configure).toBe(true);
+    // Their agent scope hides it: they change it no more than they see it. Its owner still does.
+    const hidden = { ...facts, mayRun: false, hidden: true };
+    expect(agentBotAccess(hidden, { ...person, mayWriteAgents: true })).toEqual({ use: false, configure: false, share: false });
+    expect(agentBotAccess({ ...hidden, ownerUserId: 'u1' }, person).configure).toBe(true);
   });
 
   test('a session-bound credential never configures', () => {
@@ -391,6 +432,71 @@ describe('runs', () => {
       created_at: now.toISOString(),
       finished_at: null,
       steps: [],
+    });
+  });
+});
+
+describe('bot avatar persistence in kortix.yaml blocks', () => {
+  test('applyBotBlock writes normalized avatar and deletes it when set to null', () => {
+    const block: Record<string, unknown> = { title: 'Scout', primary: true };
+    applyBotBlock(block, {
+      avatar: {
+        kind: 'pixel-bot',
+        shape: 'saturn-orb',
+        finish: 'flat2d',
+        color: '#2563eb',
+        grid_size: 28,
+        display_mode: 'icon',
+        icon_name: 'Rocket',
+      },
+    });
+    expect(block.avatar).toEqual({
+      kind: 'pixel-bot',
+      shape: 'saturn-orb',
+      finish: 'flat2d',
+      color: '#2563eb',
+      grid_size: 28,
+      display_mode: 'icon',
+      icon_name: 'Rocket',
+    });
+
+    applyBotBlock(block, { avatar: null });
+    expect(block.avatar).toBeUndefined();
+  });
+
+  test('botRosterOf reads normalized avatar from kortix.yaml agent blocks', () => {
+    const roster = botRosterOf(
+      {
+        path: 'kortix.yaml',
+        commit: 'abc1234',
+        raw: {
+          schema: 3,
+          agents: {
+            scout: {
+              title: 'Scout',
+              primary: true,
+              prompt: 'Help out.',
+              color: '#7c3aed',
+              avatar: {
+                shape: 'vinyl-neko',
+                finish: 'voxel',
+                grid_size: 24,
+                eye_style: 'happy',
+                led_color: 'mint',
+              },
+            },
+          },
+        },
+      } as never,
+      { name: 'test-ws' },
+    );
+    const scout = roster.bots.find((b) => b.slug === 'scout');
+    expect(scout?.avatar).toEqual({
+      shape: 'vinyl-neko',
+      finish: 'voxel',
+      grid_size: 24,
+      eye_style: 'happy',
+      led_color: 'mint',
     });
   });
 });

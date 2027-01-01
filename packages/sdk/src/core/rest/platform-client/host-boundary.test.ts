@@ -501,3 +501,39 @@ test('avatar writes send raw bytes and bearer identity without a caller-selected
   await expect(boundary.deleteProfileAvatar(opts)).rejects.toMatchObject({ status: 503 });
   expect(requests[1]?.init?.method).toBe('DELETE');
 });
+
+describe('mobile handoff issue', () => {
+  test('seals the session server-to-server and forwards the visitor IP', async () => {
+    responseFactory = () => Response.json({ code: 'sealed-handoff-code' });
+    const result = await boundary.issueMobileHandoffCode(
+      {
+        refreshToken: 'synthetic-refresh',
+        state: 'opaque-state.challenge',
+        forwardedFor: '203.0.113.7, 10.0.0.1',
+      },
+      { backendUrl: 'https://api.example.test/v1', accessToken: 'synthetic-access' },
+    );
+
+    expect(result).toEqual({ code: 'sealed-handoff-code' });
+    expect(requests[0]?.url).toBe('https://api.example.test/v1/auth/mobile-handoff/issue');
+    expect(requests[0]?.init?.method).toBe('POST');
+    const headers = new Headers(requests[0]?.init?.headers);
+    expect(headers.get('Authorization')).toBe('Bearer synthetic-access');
+    expect(headers.get('Content-Type')).toBe('application/json');
+    expect(headers.get('x-forwarded-for')).toBe('203.0.113.7, 10.0.0.1');
+    expect(JSON.parse(String(requests[0]?.init?.body))).toEqual({
+      refresh_token: 'synthetic-refresh',
+      state: 'opaque-state.challenge',
+    });
+  });
+
+  test('omits the forwarded IP when the caller has none', async () => {
+    responseFactory = () => Response.json({ code: 'sealed-handoff-code' });
+    await boundary.issueMobileHandoffCode(
+      { refreshToken: 'synthetic-refresh', state: 'opaque-state.challenge' },
+      { backendUrl: 'https://api.example.test/v1', accessToken: 'synthetic-access' },
+    );
+
+    expect(new Headers(requests[0]?.init?.headers).has('x-forwarded-for')).toBe(false);
+  });
+});

@@ -568,4 +568,7 @@ export const MARKETING_RELEASE_TRANSLATION_KEYS = {
   telegramUsersDescription: 'text40fc6fb80433',
   'Kortix {mode}: {step}': 'text94a8aad616b5',
   'Arcadia · {project} → Access': 'text64354af1e35e',
+  'What is Kortix’s SOC 2 and GDPR status?': 'textc387ca55e6a6',
+  'SOC 2 Type II verified. GDPR is a posture we operate, not a certification. We hold no other certification.': 'text47e279aa3086',
+  'Kortix is open source. SOC 2 Type II verified. You choose where it runs: Kortix Cloud, your VPC or your own on-prem network.': 'texta91d166b8b9d',
 } as const;

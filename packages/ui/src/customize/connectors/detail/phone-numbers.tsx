@@ -113,6 +113,7 @@ export function AddPhoneNumberDialog({
   onOpenChange,
   existing,
   managedAvailable,
+  agentName,
   onAdded,
 }: {
   projectId: string;
@@ -122,6 +123,8 @@ export function AddPhoneNumberDialog({
   existing: ReadonlyArray<{ label: string; owner_type: string }>;
   /** The server sells numbers on its own carrier account. */
   managedAvailable: boolean;
+  /** The agent that answers it. Unset: the workspace's default agent. */
+  agentName?: string;
   onAdded: (number: PhoneNumber) => void;
 }) {
   const t = useTranslations('phoneNumbers');
@@ -184,6 +187,7 @@ export function AddPhoneNumberDialog({
         projectId,
         label: draft.label.trim(),
         share,
+        ...(agentName ? { agent_name: agentName } : {}),
         ...(source === 'managed'
           ? picked
             ? { phone_number: picked, country, type: numberType }

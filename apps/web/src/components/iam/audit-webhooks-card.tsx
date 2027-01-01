@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 // Audit-webhook management on the Settings tab. Lets admins ship every
 // audit event to a customer-controlled HTTP endpoint (Splunk, Datadog,
 // internal SIEM). The secret is shown EXACTLY ONCE at creation so it can
@@ -41,10 +41,10 @@ import { ErrorState } from '@kortix/ui/error-state';
 import {
   AccessList,
   CopyRow,
-  formatRelative,
   type KebabItem,
 } from '@kortix/ui/access/access/index';
 import { AccessRow } from '@kortix/ui/access';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import {
   createAuditWebhook,
   type CreatedAuditWebhook,
@@ -61,6 +61,7 @@ interface AuditWebhooksCardProps {
 
 export function AuditWebhooksCard({ accountId, canManage }: AuditWebhooksCardProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<IamAuditWebhook | null>(null);
@@ -197,12 +198,12 @@ export function AuditWebhooksCard({ accountId, canManage }: AuditWebhooksCardPro
                     {h.url}
                   </code>,
                   tI18nComplete('texte80e342954ec', {
-                    value0: formatRelative(h.last_delivered_at),
+                    value0: timeAgo(h.last_delivered_at, locale),
                   }),
                   ...(h.last_error
                     ? [
                         <span key="error" className="text-kortix-red">
-                          {formatRelative(h.last_error_at)}: {h.last_error}
+                          {timeAgo(h.last_error_at, locale)}: {h.last_error}
                         </span>,
                       ]
                     : []),

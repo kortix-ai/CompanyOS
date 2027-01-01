@@ -7,7 +7,7 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
 export const PROVIDERS_KEYS: readonly Binding[] = [
   { id: 'providers.down', scope: 'providers', chords: [{ key: 'j' }, { key: 'down' }], description: 'Move down.' },
@@ -49,7 +49,5 @@ export const PROVIDERS_KEYS: readonly Binding[] = [
 ] as const;
 
 export function matchesProvidersBinding(event: KeyEvent, id: string): boolean {
-  const binding = PROVIDERS_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(PROVIDERS_KEYS, event, id);
 }

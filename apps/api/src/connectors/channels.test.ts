@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { SLACK_CHANNEL_CONNECTOR_SLUG, channelCatalog, channelDefaultSlug, undeclaredChannelArg, withChannelDefaults } from './channels';
+import { SLACK_CHANNEL_CONNECTOR_SLUG, channelArgRefusal, channelCatalog, channelDefaultSlug, undeclaredChannelArg, withChannelDefaults } from './channels';
 import { executeCall } from './call';
 import { type GatewayDeps, handleCall } from './gateway';
 
@@ -104,5 +104,96 @@ describe('Slack curated defaults reach the outgoing request', () => {
 
   test('non-slack platforms and http connectors are untouched', () => {
     expect(withChannelDefaults('teams', 'list_channels', {})).toEqual({});
+  });
+});
+
+describe('Slack send_message reply_broadcast ("Also send to channel")', () => {
+  /** One send_message through the gateway; `body` is what Slack received, null when nothing went out. */
+  async function post(args: Record<string, unknown>) {
+    let body: Record<string, unknown> | null = null;
+    const action = channelCatalog('slack').find((entry) => entry.path === 'send_message');
+    if (!action) throw new Error('send_message action missing');
+    const deps: GatewayDeps = {
+      loadConnectorBySlug: async () => ({
+        connectorId: 'connector-synthetic', slug: SLACK_CHANNEL_CONNECTOR_SLUG,
+        provider: 'channel', platform: 'slack', baseUrl: 'https://slack.com/api',
+        auth: { type: 'bearer', in: 'header', name: null, prefix: null },
+        hasAuth: true, credentialMode: 'shared', enabled: true,
+      }),
+      loadAction: async () => ({ ...action, relPath: 'send_message' }),
+      resolveCredential: async () => 'synthetic-token',
+      loadPolicies: async () => [],
+      recordExecution: async () => 'execution-synthetic',
+      fetchImpl: async (_url, init) => {
+        body = JSON.parse(String(init?.body));
+        return new Response(JSON.stringify({ ok: true, channel: 'C0PUBLIC', ts: '2.000200', message: { subtype: 'thread_broadcast' } }));
+      },
+    };
+    const result = await handleCall(deps, {
+      projectId: 'project-synthetic', accountId: 'account-synthetic',
+      subject: { userId: 'user-synthetic', groupIds: [] },
+      connectorSlug: SLACK_CHANNEL_CONNECTOR_SLUG, actionPath: 'send_message', args,
+    });
+    return { result, body: body as Record<string, unknown> | null };
+  }
+
+  test('the action declares reply_broadcast as a boolean', () => {
+    const action = channelCatalog('slack').find((entry) => entry.path === 'send_message');
+    expect(action?.inputSchema?.properties).toHaveProperty('reply_broadcast.type', 'boolean');
+  });
+
+  test('a thread reply with reply_broadcast: true reaches chat.postMessage with it', async () => {
+    const { result, body } = await post({ channel: 'C0PUBLIC', thread_ts: '1.000100', text: 'hi', reply_broadcast: true });
+    expect(result.status).toBe('ok');
+    expect(body).toMatchObject({ channel: 'C0PUBLIC', thread_ts: '1.000100', reply_broadcast: true });
+  });
+
+  test('reply_broadcast: false is accepted and posts as before', async () => {
+    const { result, body } = await post({ channel: 'C0PUBLIC', thread_ts: '1.000100', text: 'hi', reply_broadcast: false });
+    expect(result.status).toBe('ok');
+    expect(body).toMatchObject({ thread_ts: '1.000100', reply_broadcast: false });
+  });
+
+  test('a call without reply_broadcast sends no reply_broadcast', async () => {
+    const { result, body } = await post({ channel: 'C0PUBLIC', thread_ts: '1.000100', text: 'hi' });
+    expect(result.status).toBe('ok');
+    expect(body).not.toBeNull();
+    expect(body).not.toHaveProperty('reply_broadcast');
+  });
+
+  test('reply_broadcast: true without thread_ts is refused before any post', async () => {
+    for (const args of [
+      { channel: 'C0PUBLIC', text: 'hi', reply_broadcast: true },
+      { channel: 'C0PUBLIC', thread_ts: '', text: 'hi', reply_broadcast: true },
+    ]) {
+      const { result, body } = await post(args);
+      expect(result).toMatchObject({ status: 'denied', reason: 'invalid_args' });
+      expect(result).toHaveProperty('message', expect.stringContaining('reply_broadcast needs thread_ts'));
+      expect(body).toBeNull();
+    }
+  });
+
+  test('a reply_broadcast that is not a boolean is refused before any post', async () => {
+    const { result, body } = await post({ channel: 'C0PUBLIC', thread_ts: '1.000100', text: 'hi', reply_broadcast: 'yes' });
+    expect(result).toMatchObject({ status: 'denied', reason: 'invalid_args' });
+    expect(result).toHaveProperty('message', expect.stringContaining('reply_broadcast must be boolean, not string'));
+    expect(body).toBeNull();
+  });
+
+  test('reply_broadcast: null means not set: accepted, and Slack receives no reply_broadcast', async () => {
+    for (const args of [
+      { channel: 'C0PUBLIC', thread_ts: '1.000100', text: 'hi', reply_broadcast: null },
+      { channel: 'C0PUBLIC', text: 'hi', reply_broadcast: null },
+    ]) {
+      const { result, body } = await post(args);
+      expect(result.status).toBe('ok');
+      expect(body).not.toBeNull();
+      expect(body).not.toHaveProperty('reply_broadcast');
+    }
+  });
+
+  test('the rule is send_message only; an undeclared argument still comes first', () => {
+    expect(channelArgRefusal('slack', 'update_message', { channel: 'C1', ts: '1.1', text: 'x' })).toBeNull();
+    expect(channelArgRefusal('slack', 'send_message', { channel: 'C1', reply_broadcast: true, typo: 1 })).toContain('takes no argument "typo"');
   });
 });

@@ -8,16 +8,34 @@ import {
   v2AgentIsBot,
   v2AgentPageMoves,
 } from './v2-admin-sections';
+import { buildRailPages } from './workspace-settings-rail';
 
 const PID = 'project-test-1';
 const none = new URLSearchParams();
 const listed = (v2: boolean): string[] =>
   WORKSPACE_SETTINGS_GROUPS.flatMap((group) => group.sections).filter((key) => !(v2 && isV2HiddenAdminSection(key)));
 
+describe('the Drill Rail groups', () => {
+  const row = (key: string, href?: string) => ({ key, label: key, icon: () => null, project: true, account: false, href }) as never;
+  const groupsOf = (rows: never[]) =>
+    buildRailPages(rows, (key) => key).map((group) => [group.id, group.pages.map((page) => page.key)] as [string, string[]]);
+
+  test('on: with no Agents row, Skills joins the Workspace group', () => {
+    expect(groupsOf([row('skills'), row('general')])).toEqual([['workspace', ['skills', 'general']]]);
+  });
+
+  test('off: Agents and Skills keep the Agents group', () => {
+    const groups = Object.fromEntries(groupsOf([row('agents'), row('skills'), row('triggers'), row('general')]));
+    expect(groups).toEqual({ agents: ['agents', 'skills', 'triggers'], workspace: ['general'] });
+  });
+});
+
 describe('Workspace settings with kortix_v2_ux', () => {
-  test('on: no Agents, Skills, Triggers, Events or Connectors row; the workspace store stays', () => {
+  test('on: no Agents, Triggers, Events or Connectors row; the workspace store stays', () => {
     const on = listed(true);
-    for (const key of ['agents', 'skills', 'triggers', 'events', 'connectors']) expect(on).not.toContain(key);
+    for (const key of ['agents', 'triggers', 'events', 'connectors']) expect(on).not.toContain(key);
+    // The skill library is a page of its own.
+    expect(on).toContain('skills');
     for (const key of ['models', 'secrets', 'drives', 'members', 'general']) expect(on).toContain(key);
   });
 
@@ -29,8 +47,8 @@ describe('Workspace settings with kortix_v2_ux', () => {
 
 describe('v2AdminRedirectHref', () => {
   test('the agent-level lists open the Agents list', () => {
-    for (const section of ['agents', 'skills', 'triggers', 'events', 'connectors', 'tools']) {
-      expect(v2AdminRedirectHref(PID, section, undefined, none)).toBe(`/workspaces/${PID}/bot`);
+    for (const section of ['agents', 'triggers', 'events', 'connectors', 'tools']) {
+      expect(v2AdminRedirectHref(PID, section, undefined, none)).toBe(`/workspaces/${PID}/agent`);
     }
   });
 
@@ -57,47 +75,47 @@ describe('v2AdminRedirectHref', () => {
     expect(v2AdminRedirectHref(PID, undefined, undefined, none)).toBeNull();
   });
 
-  test("one Agent opens the page or settings dialog for the row its old address named", () => {
+  test("one Agent opens the settings dialog on the row its old address named", () => {
     const href = (query: string) => v2AdminRedirectHref(PID, 'agents', 'support', new URLSearchParams(query));
-    expect(href('')).toBe(`/workspaces/${PID}/bot/support?settings=general`);
-    expect(href('tab=triggers')).toBe(`/workspaces/${PID}/bot/support/automations`);
-    expect(href('tab=files')).toBe(`/workspaces/${PID}/bot/support/knowledge`);
-    expect(href('tab=access&view=connectors')).toBe(`/workspaces/${PID}/bot/support/connections`);
+    expect(href('')).toBe(`/workspaces/${PID}/agent/support?settings=general`);
+    expect(href('tab=triggers')).toBe(`/workspaces/${PID}/agent/support?settings=triggers`);
+    expect(href('tab=files')).toBe(`/workspaces/${PID}/agent/support?settings=files`);
+    expect(href('tab=access&view=connectors')).toBe(`/workspaces/${PID}/agent/support?settings=connections`);
     // A legacy `?section=` names the row too, after `view` and `tab`.
-    expect(href('section=connectors')).toBe(`/workspaces/${PID}/bot/support/connections`);
-    expect(href('tab=model&section=connectors')).toBe(`/workspaces/${PID}/bot/support?settings=model`);
-    expect(href('tab=model')).toBe(`/workspaces/${PID}/bot/support?settings=model`);
-    // A row the simple nav folds into another opens the row that holds it.
-    expect(href('tab=commands')).toBe(`/workspaces/${PID}/bot/support?settings=skills&view=commands`);
+    expect(href('section=connectors')).toBe(`/workspaces/${PID}/agent/support?settings=connections`);
+    expect(href('tab=model&section=connectors')).toBe(`/workspaces/${PID}/agent/support?settings=model`);
+    expect(href('tab=model')).toBe(`/workspaces/${PID}/agent/support?settings=model`);
+    // Commands is a row of its own.
+    expect(href('tab=commands')).toBe(`/workspaces/${PID}/agent/support?settings=commands`);
     // An unknown word opens the settings dialog on General.
-    expect(href('tab=nonsense')).toBe(`/workspaces/${PID}/bot/support?settings=general`);
+    expect(href('tab=nonsense')).toBe(`/workspaces/${PID}/agent/support?settings=general`);
   });
 
   test('a sub-section the old address named rides along as ?view=', () => {
     const href = (query: string) => v2AdminRedirectHref(PID, 'agents', 'support', new URLSearchParams(query));
-    expect(href('tab=files&view=drives')).toBe(`/workspaces/${PID}/bot/support/knowledge?view=drives`);
-    expect(href('tab=general&view=basics')).toBe(`/workspaces/${PID}/bot/support?settings=general&view=basics`);
-    expect(href('view=agents')).toBe(`/workspaces/${PID}/bot/support?settings=kortix&view=agents`);
+    expect(href('tab=files&view=drives')).toBe(`/workspaces/${PID}/agent/support?settings=files&view=drives`);
+    expect(href('tab=general&view=basics')).toBe(`/workspaces/${PID}/agent/support?settings=general&view=basics`);
+    expect(href('view=agents')).toBe(`/workspaces/${PID}/agent/support?settings=kortix&view=agents`);
   });
 
   test('an agent outside the Bot roster (a subagent) keeps its editor; a Bot moves', () => {
     expect(v2AdminRedirectHref(PID, 'agents', 'helper', none, false)).toBeNull();
-    expect(v2AdminRedirectHref(PID, 'agents', 'support', none, true)).toBe(`/workspaces/${PID}/bot/support?settings=general`);
+    expect(v2AdminRedirectHref(PID, 'agents', 'support', none, true)).toBe(`/workspaces/${PID}/agent/support?settings=general`);
     // The list itself still moves, whatever the roster says.
-    expect(v2AdminRedirectHref(PID, 'agents', undefined, none, false)).toBe(`/workspaces/${PID}/bot`);
+    expect(v2AdminRedirectHref(PID, 'agents', undefined, none, false)).toBe(`/workspaces/${PID}/agent`);
   });
 
   test("My Kortix's legacy name opens its Bot page under its Bot id", () => {
-    expect(v2AdminRedirectHref(PID, 'agents', 'meta', none, true)).toBe(`/workspaces/${PID}/bot/mykortix?settings=general`);
+    expect(v2AdminRedirectHref(PID, 'agents', 'meta', none, true)).toBe(`/workspaces/${PID}/agent/mykortix?settings=general`);
     expect(v2AdminRedirectHref(PID, 'agents', 'meta', new URLSearchParams('tab=model'), true)).toBe(
-      `/workspaces/${PID}/bot/mykortix?settings=model`,
+      `/workspaces/${PID}/agent/mykortix?settings=model`,
     );
   });
 
   test('a connector sign-in coming back keeps its grant', () => {
     const query = new URLSearchParams('tab=access&view=connectors&grant=gmail&level=read');
     expect(v2AdminRedirectHref(PID, 'agents', 'support', query)).toBe(
-      `/workspaces/${PID}/bot/support/connections?grant=gmail&level=read`,
+      `/workspaces/${PID}/agent/support?settings=connections&grant=gmail&level=read`,
     );
   });
 });

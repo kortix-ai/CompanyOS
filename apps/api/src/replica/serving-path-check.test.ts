@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from 'bun:test';
 
 mock.module('../lib/logger', () => ({ logger: { info() {}, warn() {}, error() {} } }));
-const { checkServingPathOnce, proveServingPath, POOL_SIZE } = await import('./serving-path-check');
+const { checkServingPathOnce, proveServingPath } = await import('./serving-path-check');
+const { POOL_SIZE } = await import('../shared/db-holders');
 const openPool = async () => {};
 
 const session = (id: string) => ({ sessionId: id, projectId: `p-${id}`, createdBy: `u-${id}` });

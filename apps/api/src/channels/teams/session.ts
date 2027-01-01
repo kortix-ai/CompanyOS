@@ -700,6 +700,7 @@ export async function createOrJoinTeamsConversationSession(input: {
       ...(teamsSenderTrust() === 'untrusted' ? { trust: 'untrusted', trust_reason: 'teams' } : {}),
       teams: {
         tenant_id: tenantId,
+        personal: teamsSessionIsPersonal(activity),
         conversation_id: conversationId,
         user: activity.from?.id,
         activity_id: activity.id,

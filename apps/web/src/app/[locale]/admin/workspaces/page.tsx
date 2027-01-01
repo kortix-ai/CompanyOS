@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations as useI18nTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations as useI18nTranslations } from '@/i18n/use-translations';
 import { ArrowSquareOutIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
@@ -30,7 +30,7 @@ import {
   type AdminProjectsSortDir,
 } from '@/hooks/admin/use-admin-projects';
 import { useDebounce } from '@kortix/ui/internal/hooks/use-debounced-value';
-import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import { cn } from '@kortix/ui';
 
 import { AdminPageShell, AdminRefreshButton } from '../_components/admin-page-shell';
@@ -64,6 +64,7 @@ function shortDate(value: string | null): string {
 
 export default function AdminProjectsPage() {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const [searchInput, setSearchInput] = useState('');
   const search = useDebounce(searchInput);
   const [status, setStatus] = useState<StatusFilter>('all');
@@ -294,7 +295,7 @@ export default function AdminProjectsPage() {
                   </TableCell>
                   <TableCell className="text-muted-foreground text-xs">
                     {project.lastSessionAt
-                      ? relativeTime(project.lastSessionAt)
+                      ? timeAgo(project.lastSessionAt, locale)
                       : tI18nComplete.raw('text3d40a69d3160')}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-xs">

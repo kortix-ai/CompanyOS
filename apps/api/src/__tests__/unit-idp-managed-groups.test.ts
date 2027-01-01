@@ -79,7 +79,7 @@ mock.module('../drives/service', () => ({
   withinPromptFollowBudget: <T,>(run: () => Promise<T>) => run(),
   followRepositoryAccess: async () => {},
   listFolderGrants: async () => [],
-  projectFolderGrantFor: async () => null,
+  projectFolderGrantsFor: async () => [],
   queueProjectFolderRecheck: async () => {},
   readDriveVolume: async (_drive: unknown, _op: unknown, empty: () => unknown) => empty(),
   recordBootedBox: async () => null,

@@ -1,5 +1,5 @@
 'use client';
-import { useAgentGrants } from './use-agent-grants';
+import { useAgentGrants } from '../../access/access/use-agent-grants';
 
 import { useTranslations as useI18nTranslations } from '../../i18n';
 /**
@@ -7,8 +7,8 @@ import { useTranslations as useI18nTranslations } from '../../i18n';
  * to someone else. Asana's shape (Marko, 2026-09-03): a stack of the
  * granted people's avatars, an overflow count, and a Share button.
  *
- * The avatars and Share open one dialog (`AgentShareDialog`): who may use
- * the agent, Edit on each grant, and Grant access. The page owns the
+ * The avatars and Share open one dialog (`AgentAccessDialog`): who can use
+ * the agent. The page owns the
  * dialog's open state, so the Overview's People row and the old
  * `?tab=people` link open the same dialog. Both read the same
  * `qk.project.resourceGrants` list, so a grant made in the dialog shows up
@@ -31,7 +31,7 @@ import { useProjectAccountId } from '@kortix/sdk/react';
 import { ShareNetworkIcon, UsersIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 
-import { AgentShareDialog, grantsForAgent } from './agent-share-dialog';
+import { AgentAccessDialog, grantsForAgent } from '../../access/access/access-dialog-agent';
 
 type Grant = ReturnType<typeof grantsForAgent>[number];
 
@@ -55,11 +55,14 @@ const STACK_LIMIT = 3;
 export function AgentShareControl({
   projectId,
   agentName,
+  agentLabel,
   open,
   onOpenChange,
 }: {
   projectId: string;
   agentName: string;
+  /** The agent's display name. */
+  agentLabel: string;
   /** The Share dialog, owned by the page. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -69,6 +72,7 @@ export function AgentShareControl({
     useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE).allowed === true;
   const accountId = useProjectAccountId(projectId);
   const [stackOpen, setStackOpen] = useState(false);
+  const tSharing = useI18nTranslations('accessSharing');
   const tParticipants = useI18nTranslations('sessionParticipants');
 
   const grantsQuery = useAgentGrants(projectId, canManage);
@@ -81,10 +85,7 @@ export function AgentShareControl({
 
   const shown = assigned.slice(0, STACK_LIMIT);
   const rest = assigned.length - shown.length;
-  const label =
-    assigned.length === 0
-      ? 'No one is granted this agent yet'
-      : `${assigned.length} ${assigned.length === 1 ? 'grant' : 'grants'} — open Share`;
+  const label = tSharing('whoCanUseName', { name: agentLabel });
 
   return (
     <div className="flex items-center gap-2">
@@ -154,7 +155,14 @@ export function AgentShareControl({
         {tI18nComplete.raw('text29887a5ff984')}
       </Button>
 
-      <AgentShareDialog projectId={projectId} agentName={agentName} open={open} onOpenChange={onOpenChange} />
+      <AgentAccessDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        accountId={accountId}
+        projectId={projectId}
+        agentName={agentName}
+        agentLabel={agentLabel}
+      />
     </div>
   );
 }

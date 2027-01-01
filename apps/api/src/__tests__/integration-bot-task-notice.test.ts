@@ -148,6 +148,31 @@ describe('a Bot task turn end', () => {
     await Bun.sleep(0);
     expect(pushed).toEqual([]);
   });
+
+  test('a foreground child (no notify_parent) settles its run at its turn end and tells no parent', async () => {
+    const foreground = crypto.randomUUID();
+    await insertSession(foreground, CHAT, { spawned_by_session: CHAT });
+    await recordAgentChatChildRun({ projectMetadata: FLAGS, sessionId: foreground, parentSessionId: CHAT, brief: 'Say hi to the designer.', notifyParent: false });
+    const before = (await noticeRows(CHAT)).length;
+    transcript = [msg('user', 'Say hi to the designer.'), msg('assistant', 'Hey hey! Ready when you are.')];
+    expect(await notifyParentOfSubagentTurn({ sessionId: foreground, status: 'idle', turnMessageId: 'turn_fg' })).toBe(false);
+    const [run] = await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, foreground));
+    expect(run).toMatchObject({ trigger: 'child', status: 'done', report: 'Hey hey! Ready when you are.' });
+    expect(run!.finishedAt).not.toBeNull();
+    expect(await noticeRows(CHAT)).toHaveLength(before);
+    await Bun.sleep(0);
+    expect(pushed).toEqual([]);
+  });
+
+  test('a child whose parent link the server did not write keeps its run running', async () => {
+    const forged = crypto.randomUUID();
+    await insertSession(forged, CHAT, {});
+    await db.insert(agentChatRuns).values({ chatId, sessionId: forged, parentSessionId: CHAT, trigger: 'child', requestedByUserId: PERSON, title: 'Forged' });
+    transcript = [msg('user', 'x'), msg('assistant', 'y')];
+    expect(await notifyParentOfSubagentTurn({ sessionId: forged, status: 'idle', turnMessageId: 'turn_x' })).toBe(false);
+    const [run] = await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, forged));
+    expect(run).toMatchObject({ status: 'running' });
+  });
 });
 
 describe('the push line of a Bot chat turn', () => {

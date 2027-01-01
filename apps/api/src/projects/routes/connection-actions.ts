@@ -15,7 +15,7 @@ import {
   upsertConnectionOAuth2Credential,
 } from '../../connectors/credentials';
 import { validateConnectionLabel } from '../../connectors/connection-identity';
-import { oauth2ConnectionStatus, revokeConnectionOAuth2, startConnectionSignIn } from '../../connectors/oauth2-store';
+import { connectionSignInFinished, revokeConnectionOAuth2, startConnectionSignIn } from '../../connectors/oauth2-store';
 import { composioConfigured, setComposioConnectedAccountEnabled } from '../../connectors/composio';
 import { rematerializeCatalogAfterCredentialUpdate } from '../../connectors/sync';
 import { SecretUndecryptableError } from '../../secrets/undecryptable';
@@ -623,7 +623,7 @@ export function registerConnectionActionsRoutes(): void {
             if (!connectUrl) return c.json({ error: 'This MCP server has no one-click sign-in' }, 409);
             return c.json({ app: connection.connectorAlias, connectUrl }, 200);
           }
-          return c.json({ connected: (await oauth2ConnectionStatus(connectionId)).status === 'active' }, 200);
+          return c.json({ connected: await connectionSignInFinished(connectionId) }, 200);
         }
         // A managed account signs in on Composio's hosted page, like the
         // connector-scoped route and the connect-link intake.

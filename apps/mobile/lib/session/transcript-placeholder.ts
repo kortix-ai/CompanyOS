@@ -1,6 +1,6 @@
 /**
  * What an existing thread shows while it has no turns. A session is created
- * with its first prompt (`lib/session/create-session.ts`), so a thread with
+ * with its first prompt (`createSessionCommitted` in `@kortix/shared`), so a thread with
  * no turns is still loading, unless a read answered with nothing. The empty
  * "new chat" hero is only for that answered, empty case: it must not stand
  * in for messages that have not arrived yet.

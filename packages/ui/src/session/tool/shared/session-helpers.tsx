@@ -3,12 +3,14 @@
 import { DiffStat, STATUS_BG, STATUS_BORDER, STATUS_TEXT } from '../../../primitives/status';
 import { useToolNavigation } from './infrastructure';
 import { useProjectSessionHref } from '../../../internal/lib/navigation/session-href';
+import { timeAgo } from '../../../internal/lib/relative-time';
+import { formatInTimeZone } from '../../../primitives/local-time';
 import { cn } from '../../../lib/utils';
 import {
   ArrowSquareOutIcon as ExternalLink,
   ChatCircleIcon as MessageCircle,
 } from '@phosphor-icons/react';
-import { useTranslations } from '../../../i18n';
+import { useLocale, useTranslations } from '../../../i18n';
 import { formatUsdAsCredits } from '@kortix/shared';
 import type { ParsedSessionMessage, ParsedSessionMeta } from '@kortix/shared/tool-output';
 import { useEffect, useState } from 'react';
@@ -55,39 +57,18 @@ export {
   parseSessionMetadataOutput,
 } from '@kortix/shared/tool-output';
 
-export function formatSessionTime(timestamp: number): string {
-  const d = new Date(timestamp);
-  const now = Date.now();
-  const diff = now - timestamp;
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  if (days < 7) return `${days}d ago`;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-const sessionTimeFallbackFormat = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-});
-
-export function formatSessionTimeFallback(timestamp: number): string {
-  return sessionTimeFallbackFormat.format(new Date(timestamp));
-}
-
 export function SessionTimeLabel({ timestamp }: { timestamp: number }) {
-  const [label, setLabel] = useState(() => formatSessionTimeFallback(timestamp));
+  const locale = useLocale();
+  const [label, setLabel] = useState(() =>
+    formatInTimeZone(new Date(timestamp), { month: 'short', day: 'numeric' }, 'UTC', locale),
+  );
 
   useEffect(() => {
-    const update = () => setLabel(formatSessionTime(timestamp));
+    const update = () => setLabel(timeAgo(timestamp, locale));
     update();
     const intervalId = window.setInterval(update, 60_000);
     return () => window.clearInterval(intervalId);
-  }, [timestamp]);
+  }, [timestamp, locale]);
 
   return <span suppressHydrationWarning>{label}</span>;
 }

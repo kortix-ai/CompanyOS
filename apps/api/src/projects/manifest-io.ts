@@ -730,6 +730,20 @@ export class ConfigServedFromVolumeError extends ManifestWriteRefusedError {
 }
 
 /**
+ * A change of the default branch that no reader would ever see: 409
+ * `default_branch_not_read`. The workspace keeps its files in Kortix (view
+ * mode: no session gets the repository), and GitHub sync, which would bring
+ * the change in, is off.
+ */
+export class DefaultBranchNotReadError extends ManifestWriteRefusedError {
+  override readonly code: string = 'default_branch_not_read';
+  constructor(branch: string) {
+    super(`This workspace keeps its files in Kortix and GitHub sync is off, so nothing reads ${branch}: this change would reach nobody. Turn on GitHub sync, or make the change in Kortix.`);
+    this.name = 'DefaultBranchNotReadError';
+  }
+}
+
+/**
  * The sentence of {@link ConfigServedFromVolumeError}: the first five of
  * `paths`, and `unnamed` refused paths more by count only (a reader in view
  * mode does not read them: change-request-merge.ts `servedFromVolumeRefusal`).

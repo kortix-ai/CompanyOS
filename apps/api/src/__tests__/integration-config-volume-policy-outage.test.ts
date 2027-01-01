@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (real Postgres, the real app, Platinum faked at `fetch`,
  * git from local bare repositories): a read of the connector rules never
@@ -35,6 +36,7 @@ const { provisionAgentVaults } = await import('../connectors/kortix-agent/provis
 const fake = fakePlatinum();
 const fx = readerFixtures(fake, 'kortix-cv-policy-outage-');
 const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-volume-policy-outage');
@@ -43,6 +45,7 @@ beforeAll(() => {
 afterEach(() => fake.clearFaults());
 afterAll(() => {
   sleep.mockRestore();
+  storageSleep.mockRestore();
   fx.remove();
 });
 

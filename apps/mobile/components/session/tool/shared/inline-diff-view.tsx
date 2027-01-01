@@ -17,6 +17,7 @@ import { useTone } from '@/lib/utils/tone';
 
 import { memo, useMemo } from 'react';
 import { Text as RNText, ScrollView, View } from 'react-native';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
 import { normalizeLanguage } from '@/lib/code-theme';
 import type { CodeLine } from '@/lib/highlight/shiki';
@@ -112,15 +113,15 @@ const DiffLine = memo(function DiffLine({
       <RNText selectable={false} style={[text, { width: webSpace(4), color: signColor }]}>
         {row.type === 'add' ? '+' : row.type === 'del' ? '−' : ' '}
       </RNText>
-      <RNText selectable style={[text, { paddingRight: webSpace(3), color: palette.foreground }]}>
+      <MarkdownText selectable style={[text, { paddingRight: webSpace(3), color: palette.foreground }]}>
         {tokens && tokens.length > 0
           ? tokens.map((token, i) => (
-              <RNText key={i} style={{ color: token.color }}>
+              <MarkdownText key={i} style={{ color: token.color }}>
                 {token.content}
-              </RNText>
+              </MarkdownText>
             ))
           : row.text}
-      </RNText>
+      </MarkdownText>
     </View>
   );
 });

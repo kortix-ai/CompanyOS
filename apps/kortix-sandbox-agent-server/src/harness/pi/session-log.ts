@@ -671,7 +671,7 @@ export function createPiSessionLogPort(read: () => PiSessionSnapshot | null, tar
     /** Every message id of the store; null without a dump. pi deletes no message (entries are append-only). */
     async held() {
       const s = read()
-      return s ? new Set(piSessionLog(s).log.threads.flatMap((t) => t.messages.map((m) => m.message_id))) : null
+      return s ? new Set(piSessionLog(s, { hashes: false }).log.threads.flatMap((t) => t.messages.map((m) => m.message_id))) : null
     },
     live(threadId: string, messageId: string) {
       if (live) return live(threadId, messageId)

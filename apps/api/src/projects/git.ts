@@ -36,6 +36,7 @@ export type {
 } from './git/types';
 
 export {
+  expireProjectMirror,
   invalidateProjectMirror,
   materializeRepoContext,
   type MirrorRefresh,

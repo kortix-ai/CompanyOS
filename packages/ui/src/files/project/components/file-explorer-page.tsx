@@ -1,5 +1,6 @@
 'use client';
 
+import { desktopHasFiles } from '../../../internal/lib/desktop';
 import type { ReactNode } from 'react';
 
 import { Button } from '../../../primitives/button';
@@ -88,6 +89,8 @@ export function FileExplorerPage({ embedded = false, headerStart }: { embedded?:
   }, [isLoading]);
 
   const isRootPath = currentPath === '/' || currentPath === '.' || currentPath === '';
+  // The store opens on `/workspace`, the repository root: Folders, then Files.
+  const atRoot = isRootPath || currentPath === '/workspace';
 
   const { dirs, fileItems } = useSortedListing(files, partial);
 
@@ -114,7 +117,8 @@ export function FileExplorerPage({ embedded = false, headerStart }: { embedded?:
       if (!projectId || !projectRef) return;
       try {
         await downloadFile(projectId, projectRef, node.path, node.name);
-        successToast(tHardcodedUi('i18nComplete.text7eca5e05f915', { value0: node.name }));
+        // The desktop app says it itself, with Open and Show in Finder.
+        if (!desktopHasFiles()) successToast(tHardcodedUi('i18nComplete.text7eca5e05f915', { value0: node.name }));
       } catch {
         errorToast(tHardcodedUi('i18nComplete.textc85c359673e0', { value0: node.name }));
       }
@@ -216,7 +220,7 @@ export function FileExplorerPage({ embedded = false, headerStart }: { embedded?:
 
       <div className="relative min-h-0 flex-1">
         <div className="absolute inset-0 overflow-y-auto">
-          {isLoading && showSkeleton && <ListingSkeleton viewMode={viewMode} />}
+          {isLoading && showSkeleton && <ListingSkeleton viewMode={viewMode} sections={atRoot ? 2 : 1} instant={atRoot} />}
 
           {!!error && !isLoading && (
             <ErrorState

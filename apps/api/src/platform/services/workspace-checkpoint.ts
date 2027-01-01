@@ -98,9 +98,11 @@ async function lookup(name: string, origin?: string): Promise<Volume> {
   }
 }
 
-export async function checkWorkspaceIdentity(name: string, id: string, origin?: string): Promise<void> {
+export async function checkWorkspaceIdentity(name: string, id: string, origin?: string, region?: string): Promise<void> {
   const current = await lookup(id, origin);
-  if (current.id !== id || current.name !== name) throw new Error('Workspace copy no longer matches this session');
+  if (current.id !== id || current.name !== name || (region && current.region !== region)) {
+    throw new Error('Workspace copy no longer matches this session');
+  }
 }
 
 /** A fork gets its own head. Its forked_from pair identifies the snapshot we requested. */

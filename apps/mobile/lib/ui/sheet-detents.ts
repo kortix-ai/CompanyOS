@@ -26,3 +26,9 @@ export function withFullDetent(detents: SheetDetents | undefined): SheetDetents 
 export function detentsKey(detents: SheetDetents | undefined): string | SheetDetents | undefined {
   return Array.isArray(detents) ? (detents as ReadonlyArray<string | number>).join('|') : detents;
 }
+
+/**
+ * The top corner radius of every sheet on Android. iOS has no number here: its
+ * sheets take the system default, which is concentric with the display's corners.
+ */
+export const SHEET_RADIUS = 32;

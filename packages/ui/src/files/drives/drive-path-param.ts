@@ -56,5 +56,14 @@ export function driveFolderHref(projectId: string, path: string): string | null 
   const base = uiRoutes().drive?.(projectId);
   if (!base) return null;
   const param = drivePathToParam(path, null);
-  return param ? `${base}${base.includes('?') ? '&' : '?'}path=${param}` : base;
+  return param ? `${base}${base.includes('?') ? '&' : '?'}path=${param.split('/').map(encodeURIComponent).join('/')}` : base;
+}
+
+/** Opens a Drive file in the existing Files preview. */
+export function driveFileHref(projectId: string, path: string): string | null {
+  const cut = path.lastIndexOf('/');
+  const name = path.slice(cut + 1);
+  if (!name) return null;
+  const base = driveFolderHref(projectId, cut < 0 ? '/' : path.slice(0, cut));
+  return base ? `${base}${base.includes('?') ? '&' : '?'}${new URLSearchParams({ file: name })}` : null;
 }

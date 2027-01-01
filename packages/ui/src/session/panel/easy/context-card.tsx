@@ -42,11 +42,15 @@ import type { StepFamily } from '@kortix/sdk';
 import { familyForTool, narrateFailedStep, narrateStep } from '@kortix/sdk';
 import type { Detail } from './detail-view';
 import { safeHttpUrl } from '@kortix/shared';
-import { ToolParts } from './detail-view';
+import { lazyClient } from '../../../lib/lazy-client';
 import { multiAgentTool } from '../../tool/tools/kortix-tool-card';
 import { PANEL_ROW, PANEL_ROW_ICON, PanelCard } from './panel-card';
 import { STATUS_DOT } from '../../../primitives/status';
 import { StepIcon } from './step-icon';
+
+// Opening a Tools row is the only way this panel ever shows a tool body; keep
+// the tool renderers and their markdown stack out of the session route entry.
+const ToolParts = lazyClient(() => import('./detail-view').then((m) => m.ToolParts));
 
 /** One row = one group of things the agent consulted. */
 interface ContextGroup {

@@ -72,6 +72,11 @@ async function forwarded(
     headers,
     body,
     config.KORTIX_URL ?? '',
+    undefined,
+    undefined,
+    // Admission already authorized this prompt/steer. Materialize its files for
+    // this target only, without turning a parent-session read into a general write.
+    { promptFileDeliverySessionId: input.sessionId },
   );
 }
 

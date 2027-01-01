@@ -15,7 +15,7 @@
 
 import { type SQL, and, asc, desc, eq, getTableColumns, gt, inArray, isNull, like, lt, ne, sql } from 'drizzle-orm';
 import type { ChangeRequest } from '@kortix/api-contract';
-import { changeRequests, configHeldFiles } from '@kortix/db';
+import { changeRequests, configHeldFiles, projectSessions } from '@kortix/db';
 import { agentTreePath, skillTreePath } from '../iam/path-access';
 import { db, withDbTransaction } from '../shared/db';
 import { isUniqueViolation } from '../shared/postgres-errors';
@@ -101,6 +101,8 @@ const AUTO_MERGE_KEY = 'auto_merge';
  * - `last_activity_at`: the last activity (`lastActivitySql`).
  */
 export const OPENED_BY_SESSION_KEY = 'opened_by_session';
+/** Server-resolved author at creation. A session may switch agents later. */
+export const REVIEW_AUTHOR_KEY = 'review_author';
 const LAST_ACTIVITY_KEY = 'last_activity_at';
 /** The move a merge stored before its push (`recordMergePending`). */
 const MERGE_PENDING_KEY = 'merge_pending';
@@ -125,7 +127,7 @@ export const HELD_CHANGE_KEY = 'held_change';
 export const HELD_MERGE_KEY = 'held_merge';
 
 /** Internal keys: auto-merge's are served as the top-level `auto_merge` and `merge_mode`; none is in `metadata`. */
-const INTERNAL_KEYS = [AUTO_MERGE_KEY, AUTO_MERGE_LEASE_KEY, AUTO_MERGE_ORIGIN_KEY, OPENED_BY_SESSION_KEY, LAST_ACTIVITY_KEY, MERGE_PENDING_KEY, HELD_MERGE_KEY];
+const INTERNAL_KEYS = [AUTO_MERGE_KEY, AUTO_MERGE_LEASE_KEY, AUTO_MERGE_ORIGIN_KEY, OPENED_BY_SESSION_KEY, REVIEW_AUTHOR_KEY, LAST_ACTIVITY_KEY, MERGE_PENDING_KEY, HELD_MERGE_KEY];
 
 /** A held config change: its `head_ref` names no branch and its metadata holds the record (P4.4). */
 export function isHeldChangeRequest(row: Pick<ChangeRequestRow, 'headRef' | 'metadata'>): boolean {
@@ -299,6 +301,13 @@ export function autoMergeRecordOf(row: Pick<ChangeRequestRow, 'metadata'>): Auto
   };
 }
 
+/** Whether a merge of the held config change `row` runs at `now`: its claim (`held_merge`) is live. */
+export function heldMergeLive(row: Pick<ChangeRequestRow, 'metadata'>, now = new Date()): boolean {
+  const claim = (row.metadata as Record<string, unknown> | null)?.[HELD_MERGE_KEY] as { expires_at?: unknown } | undefined;
+  const expires = typeof claim?.expires_at === 'string' ? Date.parse(claim.expires_at) : Number.NaN;
+  return Number.isFinite(expires) && expires > now.getTime();
+}
+
 export function serializeChangeRequest(
   row: ChangeRequestRow,
   supersededBy: ChangeRequestRef | null = null,
@@ -340,6 +349,8 @@ export function serializeChangeRequest(
       : autoMerge && (autoMerge.status === 'merged' || row.status === 'open')
         ? { auto_merge: autoMerge }
         : {}),
+    // Optional: only while a merge of a held config change runs.
+    ...(row.status === 'open' && heldMergeLive(row) ? { merging: true as const } : {}),
     // Optional: a request that was never reverted answers what it answered before.
     ...(row.revertCommitSha && row.revertedBy && row.revertedAt
       ? { revert: { commit_sha: row.revertCommitSha, reverted_by: row.revertedBy, reverted_at: row.revertedAt.toISOString() } }
@@ -369,6 +380,8 @@ export interface ListChangeRequestsForProjectOptions {
    * the unfiltered list). This does the filtering at the source instead.
    */
   originSessionId?: string;
+  /** Only the requests opened from a session of this agent (`project_sessions.agent_name`). */
+  agent?: string;
   /** Default CHANGE_REQUEST_LIST_DEFAULT_LIMIT. The route refuses a value
    *  above CHANGE_REQUEST_LIST_MAX_LIMIT; this clamps as a second line. */
   limit?: number;
@@ -416,6 +429,17 @@ export async function listChangeRequestsForProject(
   }
   if (options.originSessionId) {
     whereClauses.push(eq(changeRequests.originSessionId, options.originSessionId));
+  }
+  if (options.agent) {
+    whereClauses.push(
+      inArray(
+        changeRequests.originSessionId,
+        db
+          .select({ id: projectSessions.sessionId })
+          .from(projectSessions)
+          .where(and(eq(projectSessions.projectId, projectId), eq(projectSessions.agentName, options.agent))),
+      ),
+    );
   }
   if (options.cursor != null) {
     whereClauses.push(lt(changeRequests.number, options.cursor));

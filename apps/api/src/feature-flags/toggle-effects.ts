@@ -21,6 +21,7 @@ import { projectFolderMade } from '../drives/project-folder';
 import { enforceDriveMounts } from '../drives/service';
 import { refreshRunningThreadNotes } from '../drives/space-folders';
 import {
+  bringOneTreeToRunningSessions,
   makeConfigExportDue,
   notifyConfigSourceSwitched,
   notifyConfigViewChanged,
@@ -29,6 +30,7 @@ import {
   recordChannelsReenabled,
   releaseProjectEventSubscriptions,
   turnOnChannels,
+  turnRepoSyncOff,
 } from '../projects/surface';
 import { resolveFeatureFlag } from './registry';
 
@@ -70,7 +72,7 @@ async function syncAccessWhenPathAccessTurnsOn({ projectId, accountId, metadata,
 const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
   email_channel: reconcileProjectChannels,
   phone_channel: reconcileProjectChannels,
-  // On or off: three effects, each on its own condition; none skips another.
+  // On or off: the effects below, each on its own condition; none skips another.
   // 1. The workspace's config is now served from the other store (its config volume, or git).
   //    Republish the default branch's config release at once and converge every running session,
   //    so no new box boots the other kind for up to 20 days (Config Volume Plan P3.6). A write that
@@ -87,6 +89,8 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
     if (!unchanged) notifyConfigSourceSwitched(projectId, 'feature-flag:config_volume');
     if (projectFolderMade(metadata)) await enforceDriveMounts({ projectId });
     if (!unchanged && resolveFeatureFlag(metadata, 'config_volume')) await makeConfigExportDue(projectId);
+    // Off: GitHub sync goes off too, and stays off until a person turns it on again.
+    if (!unchanged && !resolveFeatureFlag(metadata, 'config_volume')) await turnRepoSyncOff(projectId);
     // 4. A stored `path_access` on that this write made resolve on: the first access sync.
     await syncAccessWhenPathAccessTurnsOn(ctx);
   },
@@ -99,7 +103,23 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
     const { projectId, metadata, previousMetadata } = ctx;
     const unchanged = previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'path_access') === resolveFeatureFlag(metadata, 'path_access');
     if (!unchanged) notifyConfigViewChanged(projectId, 'feature-flag:path_access', { switched: true });
+    // A write that turned it on may have made the project folder of a workspace that was on without one (projects/config-switch).
+    if (!unchanged && projectFolderMade(metadata)) await enforceDriveMounts({ projectId });
     await syncAccessWhenPathAccessTurnsOn(ctx);
+  },
+  // One tree on (it never goes off again): the repository's files are on the config volume now. Every session's view
+  // holds them, `/Project` leaves its box and `/Memory` comes, and git gets the moved files. Every write that leaves it
+  // on lets the mounts follow again: a box that kept `/Project` loses it.
+  // A running box gets its files in `/workspace` first and loses `/Project` after that, or after a bound.
+  config_one_tree: async ({ projectId, metadata, previousMetadata }) => {
+    if (!resolveFeatureFlag(metadata, 'config_one_tree')) return;
+    const unchanged = previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'config_one_tree');
+    if (!unchanged) {
+      notifyConfigViewChanged(projectId, 'feature-flag:config_one_tree', { switched: true });
+      await bringOneTreeToRunningSessions(projectId);
+    }
+    await enforceDriveMounts({ projectId });
+    if (!unchanged) await makeConfigExportDue(projectId);
   },
   // Bots v1: a primary agent's session mounts its own folder at /drives/agent only while the
   // flag is on (drives/agent-folder.ts). Running sessions gain or lose it now, not at next boot.
@@ -150,9 +170,15 @@ export function runFeatureFlagToggleEffects(ctx: FeatureFlagToggleContext): Prom
 // replica-local: the effects this process started; tests await them (toggleEffectsSettled).
 const inflight = new Set<Promise<void>>();
 
+/** Work that follows a toggle's effects; `run` never throws. */
+export function trackToggleEffect(run: Promise<void>): void {
+  const tracked = run.finally(() => inflight.delete(tracked));
+  inflight.add(tracked);
+}
+
 /** Resolves when every toggle effect this process started has finished. */
 export async function toggleEffectsSettled(): Promise<void> {
-  await Promise.all([...inflight]);
+  while (inflight.size) await Promise.all([...inflight]);
 }
 
 async function runWithRetry(ctx: FeatureFlagToggleContext): Promise<void> {

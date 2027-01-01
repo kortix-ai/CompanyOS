@@ -19,14 +19,6 @@ export function selectComposerModel(key: string, defaultKey: string | null): str
 }
 
 /**
- * The session `model` value of a pick: the bare gateway wire id (the API
- * stores `kortix/<wire>`).
- */
-export function sessionModelRef(model: { providerID: string; modelID: string }): string {
-  return model.modelID;
-}
-
-/**
  * The project offers no model, so a send must not start a session or post a
  * message (KRTX-251; web's `isModelRequiredButUnavailable`). True only once
  * the gateway list has loaded and is empty. While it loads nothing is blocked.

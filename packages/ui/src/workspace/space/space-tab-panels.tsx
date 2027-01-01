@@ -115,7 +115,7 @@ function SpaceIntro({ projectId, space }: { projectId: string; space: ManifestSp
       {agents.length ? (
         <span className="flex -space-x-1">
           {agents.map((name) => (
-            <AgentMark key={name} slug={name} size={21} className="ring-background ring-2" />
+            <AgentMark key={name} slug={name} size={21} className="bg-background ring-background ring-2" />
           ))}
         </span>
       ) : null}

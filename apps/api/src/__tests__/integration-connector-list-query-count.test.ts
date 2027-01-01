@@ -120,10 +120,16 @@ describe('listConnectors issues a bounded number of queries, not O(connector cou
     // Every project holds the built-in computer connector; the first listing
     // creates it once. Measure the steady state.
     await ensureProjectComputer(PROJECT, null);
-    const { list: listed, dbQueryCount } = await runWithContext('GET', '/test/connectors', async () => {
+    const { list: listed, dbQueryCount, timings } = await runWithContext('GET', '/test/connectors', async () => {
       const result = await dbConnectorRouterDeps.listConnectors(PROJECT, USER_A);
-      return { list: result, dbQueryCount: stageSnapshot().db?.count ?? 0 };
+      const timings = stageSnapshot();
+      return { list: result, dbQueryCount: timings.db?.count ?? 0, timings };
     });
+
+    expect(timings.connector_list?.count).toBe(1);
+    expect(timings.connector_computer?.count).toBe(1);
+    expect(timings.connector_icons?.count).toBe(1);
+    expect(timings.connector_channels?.count).toBe(1);
 
     // The fixture pairs no machine, so the built-in computer connector stays
     // out of the list (KRTX-1492) — hidden, not absent from the query plan.

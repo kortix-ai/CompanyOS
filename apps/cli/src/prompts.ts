@@ -222,3 +222,10 @@ export async function selectFrom<T extends string>(
     rl.close();
   }
 }
+
+/** A prompt whose stdin closed answers '': the caller's empty-value refusal (a non-zero exit) runs. */
+export const emptyOnEnd = (read: Promise<string>): Promise<string> =>
+  read.catch((err: unknown) => {
+    if (err instanceof EndOfInputError) return '';
+    throw err;
+  });

@@ -1,7 +1,7 @@
 'use client';
 
-import type { Bot } from '@kortix/sdk';
-import { useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
+import { getProject, type Bot } from '@kortix/sdk';
+import { contract, qk, useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
 import {
   ArrowsDownUpIcon,
   CheckCircleIcon,
@@ -12,11 +12,13 @@ import {
   TextAaIcon,
 } from '@phosphor-icons/react';
 import { SessionStatusMark } from '../../session/list/session-status-mark';
+import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 
-import { useTranslations } from '../../i18n';
+import { ProjectFilesProvider } from '../../files/project/context';
+
+import { useLocale, useTranslations } from '../../i18n';
 import { AgentIcon } from '../../icons';
-import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
@@ -38,7 +40,13 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '../../primitive
 import { Skeleton } from '../../primitives/skeleton';
 import { Switch } from '../../primitives/switch';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
+import { FoldButton } from '../sidebar/fold-button';
+import { SessionBriefCardHost } from '../sidebar/session-brief-hover-card';
+import { UndoMergeHost } from '../../session/prompts/session-change-request-prompt';
+import { NeedsYouHoverCard } from './needs-you-hover-card';
 import { needsYouHref } from './bot-needs-you-section';
+import { needsVerb } from './agent-row-line';
+import { relativeTime } from '../../internal/lib/relative-time';
 import {
   setBotRailAgentShown,
   setBotRailView,
@@ -47,6 +55,8 @@ import {
   type BotRailSort,
   type BotRailStatus,
 } from './bot-rail-state';
+import { StatusDot } from '../../primitives/status';
+import { BOT_SIGNAL_TONE } from './bot-status';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { BotSidebarRow, botIdFromPath } from './bot-sidebar-list';
 
@@ -84,10 +94,11 @@ function botTouchedAt(bot: Bot): string {
 }
 
 /** The Agents in the panel's order and state filter. My Kortix keeps the first place in both orders. Pure. */
-function arrangeAgents(bots: readonly Bot[], sort: BotRailSort, status: BotRailStatus, openBotId: string | null): Bot[] {
+export function arrangeAgents(bots: readonly Bot[], sort: BotRailSort, status: BotRailStatus, openBotId: string | null): Bot[] {
   const kept = bots.filter((bot) => {
     // The open Agent's row marks where the person is: it stays.
     if (status === 'all' || bot.bot_id === openBotId) return true;
+    if (status === 'unread') return bot.unread === true;
     if (status === 'needs_you') return (bot.needs_you_count ?? 0) > 0 || bot.status === 'waiting';
     return (bot.working_count ?? 0) > 0 || bot.status === 'working';
   });
@@ -102,9 +113,11 @@ function arrangeAgents(bots: readonly Bot[], sort: BotRailSort, status: BotRailS
  * The Agents panel's view options, in the title row before +. Sort: last
  * updated or name. Filter: which Agents the list keeps (one checkbox each) and
  * their state (all, working, needs you). Compact view: one line per Agent.
- * The button reads active while a filter is on.
+ * The button reads active while a filter is on. The state choices carry the
+ * marks the rows draw, so the filter is also their key. `extra`: a host's own
+ * rows after the view options (the sidebar's New section, All agents).
  */
-export function BotRailAgentFilter({ projectId }: { projectId: string }) {
+export function BotRailAgentFilter({ projectId, extra }: { projectId: string; extra?: ReactNode }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const tRail = useTranslations('sidebar.iconRail');
   const tFilter = useTranslations('sidebar.filter');
@@ -122,8 +135,9 @@ export function BotRailAgentFilter({ projectId }: { projectId: string }) {
   const byName = view.sort === 'name';
   const statusLabels: Record<BotRailStatus, string> = {
     all: tFilter('section.all'),
-    working: tBot('status.working'),
-    needs_you: tBot('status.waiting'),
+    needs_you: tBot('sidebar.stateWaiting', { count: 1 }),
+    unread: tBot('sidebar.stateReply'),
+    working: tBot('sidebar.stateWorking', { count: 1 }),
   };
   // A choice keeps the menu open: the list behind it shows the change.
   const stay = (event: Event) => event.preventDefault();
@@ -180,9 +194,10 @@ export function BotRailAgentFilter({ projectId }: { projectId: string }) {
           </MenuFacet>
           <MenuFacet icon={<CheckCircleIcon />} name={t.raw('text920e413c7d41') as string} value={statusLabels[view.status]}>
             <DropdownMenuRadioGroup value={view.status} onValueChange={(value) => setBotRailView({ status: value as BotRailStatus })}>
-              {(['all', 'working', 'needs_you'] as const).map((choice) => (
+              {(['all', 'needs_you', 'unread', 'working'] as const).map((choice) => (
                 <DropdownMenuRadioItem key={choice} value={choice} onSelect={stay}>
-                  {statusLabels[choice]}
+                  <span className="min-w-0 flex-1 truncate">{statusLabels[choice]}</span>
+                  {choice === 'all' ? null : <StatusDot tone={BOT_SIGNAL_TONE[choice]} className="size-2" />}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -201,6 +216,7 @@ export function BotRailAgentFilter({ projectId }: { projectId: string }) {
           {/* The row is the control: the switch only shows its state. */}
           <Switch checked={view.compact} tabIndex={-1} aria-hidden className="pointer-events-none" />
         </DropdownMenuItem>
+        {extra}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -318,44 +334,32 @@ function RowGlyph({ children }: { children: ReactNode }) {
   return <span className="flex size-4 shrink-0 items-center justify-center">{children}</span>;
 }
 
-/** A count after a label: a bullet, then the number, with one even gap on each side of the bullet. */
-function BulletCount({ count }: { count: number }) {
-  return (
-    <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs tabular-nums">
-      <span aria-hidden>•</span>
-      {count}
-    </span>
-  );
-}
-
-/** A section's heading and its fold: a click shows or hides the rows under it. The caret shows on hover. */
-function SectionHeading({ children, count, open, onToggle }: { children: ReactNode; count?: number; open: boolean; onToggle: () => void }) {
-  return (
-    <h3 className="text-xs font-normal">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="group/heading text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast flex h-7 w-full cursor-pointer items-center gap-2 rounded-lg px-2 transition-colors outline-none focus-visible:ring-2"
-      >
-        <span className="truncate">{children}</span>
-        {count ? <BulletCount count={count} /> : null}
-        <CaretRightSolidIcon
-          aria-hidden
-          className={cn('size-3.5 shrink-0 opacity-0 group-hover/heading:opacity-100 group-focus-visible/heading:opacity-100', open && 'rotate-90')}
-        />
-      </button>
-    </h3>
-  );
-}
-
 /**
  * What waits on the viewer: the open Agent's items, or every Agent's with
  * none open. Drawn only while something waits, under a rule; a row opens the
  * place that answers it.
  */
-function NeedsYouSection({ projectId, botId }: { projectId: string; botId: string | null }) {
+export function NeedsYouSection(props: { projectId: string; botId: string | null }) {
+  const { projectId } = props;
+  const project = useQuery({ queryKey: qk.project.summary(projectId), queryFn: () => getProject(projectId), ...contract('config') });
+  const branch = project.data?.default_branch;
+  return (
+    <ProjectFilesProvider value={{ projectId, ref: branch ?? 'main', defaultBranch: branch }}>
+      {/* Above the rows: Undo merge asks after the merged row, or the whole section, left. */}
+      <UndoMergeHost>
+        <NeedsYouRows {...props} />
+        <SessionBriefCardHost />
+      </UndoMergeHost>
+    </ProjectFilesProvider>
+  );
+}
+
+function NeedsYouRows({ projectId, botId }: { projectId: string; botId: string | null }) {
   const tText = useTranslations('hardcodedUi.i18nComplete');
+  const t = useTranslations('botPage.sidebar');
+  const locale = useLocale();
+  // With no Agent open, a row names its Agent by its mark.
+  const bots = useBots(botId ? null : projectId, { archived: true });
   const feed = useNeedsYou(projectId, botId ? { bot: botId } : undefined);
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState(true);
@@ -367,26 +371,38 @@ function NeedsYouSection({ projectId, botId }: { projectId: string; botId: strin
       {/* A rule between the Agents and what waits, from one edge of the panel to the other. */}
       <div role="separator" className="border-border -mx-2 border-t" />
       <section>
-      <SectionHeading count={items.length} open={open} onToggle={() => setOpen((value) => !value)}>
-        {tText.raw('text74b6abdf5969')}
-      </SectionHeading>
-      <SidebarMenu className={cn('gap-px', !open && 'hidden')}>
+      <h3 className="group/heading relative flex h-8 items-center font-normal select-none">
+        <FoldButton
+          name={tText.raw('text74b6abdf5969')}
+          folded={!open}
+          count={items.length}
+          holdsOpen={false}
+          tone="warning"
+          onFold={(folded) => setOpen(!folded)}
+        />
+      </h3>
+      <SidebarMenu data-agent-links="waits" className={cn('gap-px', !open && 'hidden')}>
         {shown.map((item) => {
           const href = needsYouHref(projectId, item);
+          const from = item.bot_id ? bots.data?.find((bot) => bot.bot_id === item.bot_id) : undefined;
           const body = (
             <>
               <RowGlyph>
-                <SessionStatusMark status="needs-you" waitingOn={/^(review|cr):/.test(item.id) ? 'review' : 'answer'} />
+                {from ? <BotMarkTile bot={from} tile={18} /> : <SessionStatusMark status="needs-you" waitingOn={/^(review|cr):/.test(item.id) ? 'review' : 'answer'} />}
               </RowGlyph>
-              <span className="min-w-0 flex-1 truncate">{item.title}</span>
+              {/* What to do first, then with what. */}
+              <span className="min-w-0 flex-1 truncate">{t(`needs.${needsVerb(item.kind)}`, { title: item.title })}</span>
+              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{relativeTime(item.created_at, locale)}</span>
             </>
           );
           return (
             <SidebarMenuItem key={item.id}>
               {href ? (
-                <SidebarMenuButton asChild className="text-sidebar-foreground" title={item.title}>
-                  <Link href={href}>{body}</Link>
-                </SidebarMenuButton>
+                <NeedsYouHoverCard projectId={projectId} item={item} href={href}>
+                  <SidebarMenuButton asChild className="text-sidebar-foreground">
+                    <Link href={href}>{body}</Link>
+                  </SidebarMenuButton>
+                </NeedsYouHoverCard>
               ) : (
                 <div className="text-sidebar-foreground flex h-8 items-center gap-2 px-2 text-sm">{body}</div>
               )}

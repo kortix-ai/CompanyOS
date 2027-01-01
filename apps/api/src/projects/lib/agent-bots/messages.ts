@@ -29,17 +29,17 @@
  */
 import type { BotMessage, BotMessageAuthor, BotMessageSource, BotMessagesQuery, BotMessagesResponse, PostChatMessageBody } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
-import { sessionTurns } from '@kortix/db';
+import { sessionLifecycleCommands, sessionSandboxes, sessionTurns } from '@kortix/db';
 import { agentChatMessages, agentChatRuns, agentChats, agentChatTasks, artifacts, projectSessions } from '@kortix/db/schema';
 import { parseArtifactUrl } from '@kortix/sdk';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
-import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, lt, not, or, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
-import { getArtifact, mayView, type Viewer } from '../../../artifacts/service';
+import { artifactsAtPath, getArtifact, mayView, type Viewer } from '../../../artifacts/service';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
-import { db } from '../../../shared/db';
+import { db, withDbTransaction } from '../../../shared/db';
 import { captureProductEvent } from '../../../shared/product-analytics';
 import { qualifiedColumn } from '../../../shared/sql-qualified-column';
 import { isUuid, UUID_IN_TEXT_PATTERN } from '../../../shared/validate';
@@ -48,8 +48,12 @@ import type { ProjectRow } from '../serializers';
 import { turnPromptSource } from '../notification-recipients';
 import { readLastTurnAnswer } from '../session-last-answer';
 import type { SessionInvocationSource } from '../../session-lifecycle/types';
+import { stoppedByUserSql } from '../../session-lifecycle/delivery-state';
 import { storedSandboxTurns } from '../../session-turn-ledger';
+import { typedInWorker } from './last-message';
+import { readMessageOrigins } from './message-origin';
 import { genuiPostProblem } from './post-genui';
+import { finishAgentChatRun } from './runs';
 import { botKindOf } from './task-events';
 import { AgentBotError, botForbidden, botInvalid, botNotFound, type BotActor, loggedError } from './types';
 
@@ -113,6 +117,17 @@ export function postedFilePath(raw: string): string | null {
   const normal = posix.normalize(path);
   return FILE_ROOTS.some((root) => normal.startsWith(root) && normal.length > root.length) ? normal : null;
 }
+
+/**
+ * Why a posted file cannot go out as it is, or null: a page shown as a lone
+ * `.html` file has no styles, images or link, so it goes out as an artifact.
+ * The server refuses it too, for a sandbox with an older CLI. Pure.
+ */
+export function postedPageProblem(path: string): string | null {
+  if (!/\.html?$/i.test(path)) return null;
+  return `${posix.basename(path).slice(0, 200)}: a page goes out as an artifact, never as an .html file. Run kortix artifacts publish <the page's folder, or the .html file when it is self-contained>, then post it with --artifact <id>. If they asked for the source, post a .zip.`;
+}
+
 /**
  * Prompts that only report to the agent: such a turn may end with nothing to
  * say. Every other prompt continues what the person asked for, also one the
@@ -377,7 +392,8 @@ export async function insertPersonMessage(input: {
       sessionId: input.sessionId,
       runId: chat.runId,
       taskId: null,
-      // A prompt sent to a thread's worker directly (an older client) is a reply in its thread.
+      // A prompt typed in a thread's worker joins that thread, so every session of the Agent reads it (`kortix board history`).
+      // The person's own view of the chat leaves it out (`typedInWorker`): it shows in the session it was typed in.
       threadRootId: chat.threadRootId,
       text: input.text.trim().slice(0, BOT_LIMITS.message_text_max),
       files: promptFiles(input.parts),
@@ -417,9 +433,10 @@ function likeLiteral(text: string): string {
 /**
  * One page of a chat's DM: the newest `limit` messages before `before`
  * (exclusive), oldest first. `q`: only messages whose text contains it,
- * case-insensitive. `has_more`: an older matching message exists.
+ * case-insensitive. `has_more`: an older matching message exists. `onScreen`:
+ * the page a person looks at, without what they typed in a worker's session.
  */
-export async function listChatMessages(chatId: string, projectId: string, query: BotMessagesQuery): Promise<BotMessagesResponse> {
+export async function listChatMessages(chatId: string, projectId: string, query: BotMessagesQuery, { onScreen = false } = {}): Promise<BotMessagesResponse> {
   const limit = Math.min(Math.max(1, query.limit ?? 50), BOT_LIMITS.messages_page_max);
   const q = query.q?.trim();
   const rows = await db
@@ -428,6 +445,7 @@ export async function listChatMessages(chatId: string, projectId: string, query:
     .where(
       and(
         eq(agentChatMessages.chatId, chatId),
+        onScreen ? not(typedInWorker(sql`${agentChatMessages}`)) : undefined,
         query.before !== undefined ? lt(agentChatMessages.seq, query.before) : undefined,
         q ? ilike(agentChatMessages.text, `%${likeLiteral(q)}%`) : undefined,
         query.thread_root_id
@@ -437,7 +455,10 @@ export async function listChatMessages(chatId: string, projectId: string, query:
     )
     .orderBy(desc(agentChatMessages.seq))
     .limit(limit + 1);
-  return { messages: rows.slice(0, limit).reverse().map((row) => serializeChatMessage(row, projectId)), has_more: rows.length > limit };
+  const page = rows.slice(0, limit).reverse();
+  const posts = page.filter((row) => row.author === 'agent' && row.source !== 'notice');
+  const origins = new Map((await readMessageOrigins(chatId, posts)).map((origin, index) => [posts[index]!.messageId, origin]));
+  return { messages: page.map((row) => ({ ...serializeChatMessage(row, projectId), origin: origins.get(row.messageId) ?? null })), has_more: rows.length > limit };
 }
 
 /**
@@ -479,15 +500,24 @@ export async function listSessionChatMessages(project: ProjectRow, actor: BotAct
 export async function namedArtifacts(projectId: string, refs: readonly string[], viewer: Viewer | null): Promise<string[]> {
   const ids: string[] = [];
   for (const raw of refs) {
-    const unavailable = () => botInvalid(`No artifact ${raw.trim().slice(0, 200)} is available to this session in this workspace. Pass the id or URL of an artifact of this workspace.`);
-    const ref = artifactRefOf(raw);
-    if (!ref || (ref.projectId && ref.projectId !== projectId.toLowerCase()) || !viewer) throw unavailable();
-    if (ids.includes(ref.artifactId)) continue;
-    const row = await getArtifact(projectId, ref.artifactId);
-    if (!row || !(await mayView(row, viewer))) throw unavailable();
-    ids.push(ref.artifactId);
+    const id = await availableArtifactId(projectId, raw, viewer);
+    if (!ids.includes(id)) ids.push(id);
   }
   return ids;
+}
+
+/** The id of the artifact `raw` names (its id, its URL, or its path in Files), when `viewer` may view it; else `400 bot_invalid`. */
+export async function availableArtifactId(projectId: string, raw: string, viewer: Viewer | null): Promise<string> {
+  const ref = artifactRefOf(raw);
+  if (viewer && ref && (!ref.projectId || ref.projectId === projectId.toLowerCase())) {
+    const row = await getArtifact(projectId, ref.artifactId);
+    if (row && (await mayView(row, viewer))) return ref.artifactId;
+  } else if (viewer && !ref && raw.trim().startsWith('/')) {
+    for (const row of await artifactsAtPath(projectId, posix.normalize(raw.trim()))) {
+      if (await mayView(row, viewer)) return row.artifactId.toLowerCase();
+    }
+  }
+  throw botInvalid(`No artifact ${raw.trim().slice(0, 200)} is available here in this workspace. Pass the id or URL of an artifact of this workspace: kortix artifacts ls --search <title> lists them.`);
 }
 
 /** No earlier message of `chatId` carries the outer `artifacts` row (one jsonb containment probe). */
@@ -561,6 +591,8 @@ export async function postAgentMessage(
     if (!file.path.trim() || file.path.length > FILE_PATH_MAX) throw botInvalid(`A file path is 1-${FILE_PATH_MAX} characters.`);
     const path = postedFilePath(file.path);
     if (!path) throw botInvalid(`A posted file lies under ${FILE_ROOTS.join(' or ')}: ${file.path.slice(0, 200)}`);
+    const pageProblem = postedPageProblem(path);
+    if (pageProblem) throw botInvalid(pageProblem);
     files.push({ path, kind: fileKindOf(path) });
   }
   const named = await namedArtifacts(chat.projectId, body.artifacts ?? [], opts.artifactViewer ?? null);
@@ -700,14 +732,38 @@ export async function postStoppedNotice(chatId: string, root: string, sessionId:
  * A computer stop (`POST …/stop`) ends the box with its turn, and the box is
  * often gone before its end frame arrives: for each turn a thread's worker was
  * running, its thread says it stopped. A frame that still arrives writes the
- * same row. What the turn had written stays in its session. Never throws.
+ * same row. Settle the worker even with no captured turn: otherwise the chat
+ * keeps showing Working until the stale-run sweep. What the turn had written
+ * stays in its session. `stoppedAt` identifies the confirmed stop generation;
+ * a resumed session or a later stop must not be settled by this callback. Never throws.
  */
-export async function noteStoppedTurns(sessionId: string, metadata: Record<string, unknown> | null | undefined): Promise<void> {
-  const turns = storedSandboxTurns(metadata).filter((turn) => turn.messageId);
-  if (turns.length === 0) return;
+export async function noteStoppedTurns(sessionId: string, metadata: Record<string, unknown> | null | undefined, stoppedAt: Date): Promise<void> {
   try {
     const chat = await agentChatOfSession(sessionId);
     if (!chat?.flagOn || chat.trigger !== 'thread' || !chat.threadRootId) return;
+    await withDbTransaction(async () => {
+      // Same lock order as stop/wake: a resume cannot commit between this
+      // generation check and the run update, even if either has to wait.
+      await db.select({ sessionId: projectSessions.sessionId }).from(projectSessions)
+        .where(eq(projectSessions.sessionId, sessionId)).for('update');
+      const [sandbox] = await db.select({ status: sessionSandboxes.status, metadata: sessionSandboxes.metadata })
+        .from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)).for('update');
+      if (sandbox?.status !== 'stopped' || sandbox.metadata?.stoppedAt !== stoppedAt.toISOString() || sandbox.metadata?.runtimeWakeId) return;
+      // A reply reopens the run before claiming a wake. The session lock
+      // fences new enqueues through their FK; already accepted work must also
+      // survive this stop, unless Stop held it out of the delivery queue.
+      const [next] = await db.select({ commandId: sessionLifecycleCommands.commandId }).from(sessionLifecycleCommands).where(and(
+        eq(sessionLifecycleCommands.sessionId, sessionId),
+        eq(sessionLifecycleCommands.commandType, 'continue_session'),
+        not(stoppedByUserSql),
+        or(inArray(sessionLifecycleCommands.status, ['queued', 'running']),
+          and(eq(sessionLifecycleCommands.status, 'succeeded'), gte(sessionLifecycleCommands.createdAt, stoppedAt))),
+      )).limit(1);
+      if (!next) await finishAgentChatRun(sessionId, 'done');
+    });
+    // These captured turns belong to the confirmed stop, even if a newer wake
+    // now owns the session. Fence settlement only, not their historical notice.
+    const turns = storedSandboxTurns(metadata).filter((turn) => turn.messageId);
     for (const turn of turns) await postStoppedNotice(chat.chatId, chat.threadRootId, sessionId, turn.messageId!);
   } catch (error) {
     warn('stop not noted', sessionId)(error);

@@ -2524,7 +2524,7 @@ flow(
   {
     domain: 'sessions',
     requires: ['database'],
-    routes: ['GET /v1/workspaces/:projectId/sessions'],
+    routes: ['GET /v1/workspaces/:projectId/sessions', 'GET /v1/workspaces/:projectId/sessions/:sessionId'],
   },
   async (ctx) => {
     const team = await ctx.fixtures.team();
@@ -2632,6 +2632,20 @@ flow(
     await ctx.step('without the new params the list stays the flat legacy list (old clients)', async () => {
       const flat = await rows(owner, {});
       if (flat.length !== 6) throw new Error(`flat ${flat.length}`);
+    });
+
+    await ctx.step('a Slack-started session is in the unfiltered root list and its search, and opens by its id, not archived (KRTX-5918)', async () => {
+      const slackChat = await seed({
+        userId: ctx.P.OWNER.userId!,
+        visibility: 'project',
+        initiator: { type: 'channel', id: 'slack' },
+        metadata: { source: 'slack', name: 'Channel discussion' },
+      });
+      const all = await rows(owner, { parent: 'root' });
+      if (!all.some((row) => row.session_id === slackChat)) throw new Error('Slack session missing from the root list');
+      expectIds(await rows(owner, { parent: 'root', q: 'channel discussion' }), [slackChat], 'q slack');
+      const one = await owner.get('/v1/workspaces/:projectId/sessions/:sessionId', { params: { projectId: project.id, sessionId: slackChat } });
+      one.status(200).body().has('$.session_id', slackChat).has('$.metadata.source', 'slack').has('$.archived_at', null);
     });
   },
 );

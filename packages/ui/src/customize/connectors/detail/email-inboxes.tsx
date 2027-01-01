@@ -110,6 +110,7 @@ export function AddEmailInboxDialog({
   open,
   onOpenChange,
   existing,
+  agentName,
   onAdded,
 }: {
   projectId: string;
@@ -117,6 +118,8 @@ export function AddEmailInboxDialog({
   onOpenChange: (open: boolean) => void;
   /** The profile's accounts, for a free name and the "already used" check. */
   existing: ReadonlyArray<{ label: string; owner_type: string }>;
+  /** The agent its mail starts. Unset: the workspace's default agent. */
+  agentName?: string;
   onAdded: (inbox: EmailInbox) => void;
 }) {
   const t = useTranslations('emailInboxes');
@@ -166,6 +169,7 @@ export function AddEmailInboxDialog({
             <EmailConnectForm
               projectId={projectId}
               account={{ label: draft.label, share }}
+              agentName={agentName}
               onConnected={async (inbox) => {
                 // The inbox exists either way. A failed share says so once,
                 // instead of an error toast beside a success toast.

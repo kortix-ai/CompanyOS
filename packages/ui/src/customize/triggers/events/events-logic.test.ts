@@ -36,13 +36,13 @@ describe('the Events view URL', () => {
   });
 
   test('an event link opens the Events page at that event', () => {
-    expect(workspaceEventHref('ws-1', 'e1')).toBe('/workspaces/ws-1/admin/events?event=e1');
-    expect(workspaceEventHref('ws-1')).toBe('/workspaces/ws-1/admin/events');
+    expect(workspaceEventHref('ws-1', 'e1')).toBe('/workspaces/ws-1/settings/events?event=e1');
+    expect(workspaceEventHref('ws-1')).toBe('/workspaces/ws-1/settings/events');
   });
 
   test('an old Triggers link with ?view=events lands on the Events page with its filters', () => {
     expect(legacyEventsRedirect('ws-1', 'view=events&event=e1&types=lead.*&id=x')).toBe(
-      '/workspaces/ws-1/admin/events?event=e1&types=lead.*',
+      '/workspaces/ws-1/settings/events?event=e1&types=lead.*',
     );
     expect(legacyEventsRedirect('ws-1', 'type=cron')).toBeNull();
   });

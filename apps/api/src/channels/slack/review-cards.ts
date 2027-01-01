@@ -18,6 +18,11 @@ export interface ReviewCardItem {
   risk: 'none' | 'low' | 'medium' | 'high';
   title: string;
   summary: string;
+  /**
+   * An output (`work`) is decided in Kortix, next to its files: the card links
+   * to this path and carries no verdict buttons, and the turn goes on.
+   */
+  review_path?: string;
 }
 
 const ACTION_PREFIX = 'review_';
@@ -90,6 +95,17 @@ export function buildReviewCardBlocks(
         : null;
   if (riskNote) {
     blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: riskNote }] });
+  }
+
+  if (item.review_path) {
+    const open = {
+      type: 'button',
+      style: 'primary',
+      text: { type: 'plain_text', text: 'Review in Kortix', emoji: true },
+      action_id: reviewActionId(item.review_item_id, 'view'),
+      url: opts.webUrl,
+    };
+    return [...blocks, { type: 'actions', elements: [open] }];
   }
 
   const elements: Array<Record<string, unknown>> = [

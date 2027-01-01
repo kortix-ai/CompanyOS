@@ -3,11 +3,13 @@ import { describe, expect, test } from 'bun:test';
 import {
   foldedSectionAnchor,
   isSettingsPageKey,
+  isSimpleOnlySection,
   isWideSettingsPage,
   isWorkspaceSettingsPath,
   resolveSettingsTarget,
   SETTINGS_PAGES,
   settingsPageHref,
+  settingsHrefForAdminPath,
   settingsPageHrefForHubHref,
   settingsPageOf,
   settingsPageTabs,
@@ -20,6 +22,8 @@ import {
   simpleSettingsHrefForAdminHref,
   simpleSettingsHrefForAdminSection,
 } from './simple-settings';
+import { WORKSPACE_SETTINGS_SECTIONS, workspaceSettingsPath } from '@kortix/shared/workspace-settings';
+import { SETTINGS_PAGE_OF_SECTION } from '../../lib/routes';
 
 const PID = 'project-test-1';
 
@@ -98,14 +102,14 @@ describe('hrefs', () => {
       `/workspaces/${PID}/settings/people?request=r1#x`,
     );
     expect(simpleSettingsHrefForAdminSection(PID, 'groups')).toBe(`/workspaces/${PID}/settings/people?tab=groups`);
-    expect(simpleSettingsHrefForAdminSection(PID, 'drives')).toBe(`/workspaces/${PID}/settings/sandbox?tab=drives`);
+    expect(simpleSettingsHrefForAdminSection(PID, 'drives')).toBe(`/workspaces/${PID}/settings/folders`);
   });
 
   test('an old /admin id keeps its anchor and never becomes a Personal section', () => {
     // General's sign-in half is Security › Rules, the Security page's first tab.
     expect(simpleSettingsHrefForAdminSection(PID, 'security')).toBe(`/workspaces/${PID}/settings/security#general-sign-in`);
     expect(simpleSettingsHrefForAdminSection(PID, 'legal')).toBe(`/workspaces/${PID}/settings/security#general-compliance`);
-    expect(simpleSettingsHrefForAdminSection(PID, 'repository')).toBe(`/workspaces/${PID}/settings/repository`);
+    expect(simpleSettingsHrefForAdminSection(PID, 'repository')).toBe(`/workspaces/${PID}/settings/code`);
   });
 
   test('an unknown /admin section opens the default; a retired one stays', () => {
@@ -134,6 +138,33 @@ describe('hrefs', () => {
     expect(simpleSettingsHrefForAdminHref(`/workspaces/${PID}/admin/agents/helper`)).toBeNull();
     expect(simpleSettingsHrefForAdminHref(`/workspaces/${PID}/files`)).toBeNull();
     expect(simpleSettingsHrefForAdminHref(`/accounts/a1?tab=billing`)).toBeNull();
+  });
+});
+
+describe('settingsHrefForAdminPath: an old /admin address', () => {
+  test('a section opens its settings page, a page below it keeps its path, query and anchor', () => {
+    expect(settingsHrefForAdminPath(PID, ['members'], '?invite=1')).toBe(`/workspaces/${PID}/settings/people?invite=1`);
+    expect(settingsHrefForAdminPath(PID, ['agents', 'inbox triage'], '?tab=triggers', '#x')).toBe(`/workspaces/${PID}/settings/agents/inbox%20triage?tab=triggers#x`);
+    expect(settingsHrefForAdminPath(PID, ['eval-datasets', 'suite', 'smoke'])).toBe(`/workspaces/${PID}/settings/eval-datasets/suite/smoke`);
+    expect(settingsHrefForAdminPath(PID, [])).toBe(`/workspaces/${PID}/settings`);
+    expect(settingsHrefForAdminPath(PID, ['tools'])).toBe(`/workspaces/${PID}/settings/agents`);
+  });
+
+  test('the page names in lib/routes are the pages that open on those sections', () => {
+    const renamed = SETTINGS_PAGES.filter((page) => page.group === 'workspace' || page.key === 'keys')
+      .filter((page) => page.key !== page.tabs[0] && !isSimpleOnlySection(page.tabs[0]))
+      .map((page) => [page.tabs[0], page.key]);
+    expect(Object.fromEntries(renamed)).toEqual({ ...SETTINGS_PAGE_OF_SECTION });
+  });
+});
+
+describe('the links the API, the CLI and the apps print (workspaceSettingsPath)', () => {
+  test('every section opens the page this panel shows it on, without a second move', () => {
+    expect(workspaceSettingsPath(PID)).toBe(settingsSectionHref(PID));
+    for (const section of WORKSPACE_SETTINGS_SECTIONS) {
+      expect(workspaceSettingsPath(PID, section)).toBe(settingsSectionHref(PID, section));
+      expect(workspaceSettingsPath(PID, section, { q: '1' })).toBe(settingsSectionHref(PID, section, { q: '1' }));
+    }
   });
 });
 
@@ -174,9 +205,8 @@ describe('paths', () => {
 
   test('workspace tools have direct links and keep old Agents bookmarks', () => {
     const rows = SETTINGS_PAGES.filter((page) => page.group === 'agents').map((page) => page.key);
-    expect(rows).toEqual(['agents', 'connectors', 'triggers', 'events']);
-    expect(settingsSectionHref(PID, 'skills')).toBe(`/workspaces/${PID}/settings/agents?tab=skills`);
-    for (const key of ['connectors', 'triggers', 'events'] as const) {
+    expect(rows).toEqual(['agents', 'skills', 'connectors', 'triggers', 'events']);
+    for (const key of ['skills', 'connectors', 'triggers', 'events'] as const) {
       expect(settingsSectionHref(PID, key)).toBe(`/workspaces/${PID}/settings/${key}`);
       expect(resolveSettingsTarget('agents', key)).toEqual({ page: key });
     }
@@ -211,19 +241,21 @@ describe('the Drill Rail: pages and their tabs', () => {
     'feature-flags': ['feature-flags', 'feature-flags'],
     agents: ['agents', 'agents'],
     connectors: ['connectors', 'connectors'],
-    skills: ['agents', 'skills'],
+    skills: ['skills', 'skills'],
     triggers: ['triggers', 'triggers'],
     events: ['events', 'events'],
     models: ['models', 'models'],
     apps: ['models', 'apps'],
     'api-keys': ['keys', 'api-keys'],
-    secrets: ['keys', 'secrets'],
+    secrets: ['secrets', 'secrets'],
     oauth: ['keys', 'oauth'],
     sandbox: ['sandbox', 'sandbox'],
-    drives: ['sandbox', 'drives'],
-    repo: ['repository', 'repo'],
-    git: ['repository', 'git'],
-    versions: ['repository', 'versions'],
+    drives: ['folders', 'drives'],
+    repo: ['code', 'repo'],
+    git: ['git', 'git'],
+    'git-people': ['git', 'git-people'],
+    'git-local': ['git', 'git-local'],
+    versions: ['git', 'versions'],
     members: ['people', 'members'],
     groups: ['people', 'groups'],
     roles: ['people', 'roles'],
@@ -276,7 +308,13 @@ describe('the Drill Rail: pages and their tabs', () => {
     expect(resolveSettingsTarget('audit')).toEqual({ page: 'audit' });
     expect(resolveSettingsTarget('feature-flags')).toEqual({ page: 'feature-flags' });
     expect(resolveSettingsTarget('billing')).toEqual({ page: 'billing' });
-    expect(resolveSettingsTarget('repository')).toEqual({ page: 'repository' });
+  });
+
+  test('old Repository links open Code, and its Git and Versions tabs open Git', () => {
+    expect(resolveSettingsTarget('repository')).toEqual({ page: 'code', tab: 'repo' });
+    expect(resolveSettingsTarget('repository', 'repo')).toEqual({ page: 'code', tab: 'repo' });
+    expect(resolveSettingsTarget('repository', 'git')).toEqual({ page: 'git' });
+    expect(resolveSettingsTarget('repository', 'versions')).toEqual({ page: 'git', tab: 'versions' });
   });
 
   test('old ids of a section still land, by tab too', () => {
@@ -290,8 +328,8 @@ describe('the Drill Rail: pages and their tabs', () => {
     expect(resolveSettingsTarget('billing', 'transactions')).toEqual({ page: 'billing', tab: 'usage' });
   });
 
-  test('OAuth apps are a tab of Keys and secrets; old addresses land on it', () => {
-    expect(settingsPageTabs('keys')).toEqual(['api-keys', 'secrets', 'oauth']);
+  test('OAuth apps are a tab of API keys; old addresses land on it', () => {
+    expect(settingsPageTabs('keys')).toEqual(['api-keys', 'oauth']);
     expect(isSettingsPageKey('oauth')).toBe(false);
     expect(settingsSectionHref(PID, 'oauth')).toBe(`/workspaces/${PID}/settings/keys?tab=oauth`);
     expect(resolveSettingsTarget('keys', 'oauth')).toEqual({ page: 'keys', tab: 'oauth' });
@@ -299,11 +337,29 @@ describe('the Drill Rail: pages and their tabs', () => {
     expect(simpleSettingsHrefForAdminSection(PID, 'oauth')).toBe(`/workspaces/${PID}/settings/keys?tab=oauth`);
   });
 
-  test('Models, Workspaces, People, Audit log and Billing use the wide column; every other page the form column', () => {
+  test('Secrets and Folders are pages of their own; old tab addresses land on them', () => {
+    expect(settingsPageTabs('secrets')).toEqual(['secrets']);
+    expect(settingsPageTabs('folders')).toEqual(['drives']);
+    expect(settingsPageTabs('sandbox')).toEqual(['sandbox']);
+    expect(resolveSettingsTarget('keys', 'secrets')).toEqual({ page: 'secrets' });
+    expect(resolveSettingsTarget('sandbox', 'drives')).toEqual({ page: 'folders', tab: 'drives' });
+    expect(resolveSettingsTarget('drives')).toEqual({ page: 'folders', tab: 'drives' });
+    expect(settingsSectionHref(PID, 'secrets')).toBe(`/workspaces/${PID}/settings/secrets`);
+    expect(settingsSectionHref(PID, 'drives')).toBe(`/workspaces/${PID}/settings/folders`);
+    expect(simpleSettingsHrefForAdminSection(PID, 'secrets')).toBe(`/workspaces/${PID}/settings/secrets`);
+    expect(simpleSettingsHrefForAdminSection(PID, 'drives')).toBe(`/workspaces/${PID}/settings/folders`);
+  });
+
+  test('Workspaces, People, Audit log and Billing use the wide column; every other page the form column', () => {
     const wide = SETTINGS_PAGES.map((page) => page.key).filter((key) => isWideSettingsPage(key));
-    expect(wide.sort()).toEqual(['audit', 'billing', 'models', 'people', 'workspaces']);
-    expect(isWideSettingsPage('keys')).toBe(false);
+    expect(wide.sort()).toEqual(['audit', 'billing', 'people', 'workspaces']);
     expect(isWideSettingsPage(undefined)).toBe(false);
+  });
+
+  test('General, Models, API keys, Secrets and Sandbox share one column: switching between them never moves the content', () => {
+    for (const page of ['general', 'models', 'keys', 'secrets', 'sandbox']) {
+      expect({ page, wide: isWideSettingsPage(page) }).toEqual({ page, wide: false });
+    }
   });
 
   test("a ?tab= that is not the page's belongs to the pane and opens the first tab", () => {

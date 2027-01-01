@@ -23,6 +23,7 @@ import { BEDROCK_PROVIDER_ID, BEDROCK_REGION_NAME } from '../secrets/llm-credent
 import { SUBSCRIPTION_PROVIDERS, SubscriptionAccountSchema, SubscriptionUsageSchema, refreshSubscriptionUsage, storedSubscriptionUsage, subscriptionAccount } from '../llm-gateway/subscription-usage';
 import { AccountIdParam, accountsRouter, getMembership } from './core/app';
 import { readJsonObject } from '../shared/http-body';
+import { MODEL_REFUSED } from '../secrets/account-routing';
 import { projectInAccount } from '../secrets/project-account';
 import { listLegacySubscriptionConnections, refreshLegacySubscriptionUsage } from '../llm-gateway/legacy-subscription-usage';
 import { accountIdParam } from '../shared/route-params';
@@ -172,7 +173,8 @@ async function view(row: ResourceRow, actorId: string, projectId?: string) {
     status: probeAccountSecret(row.accountId, row.valueEnc),
     verification: row.verifyStatus && row.verifiedAt
       ? {
-          status: row.verifyStatus as 'verified' | 'invalid' | 'unknown',
+          // A ChatGPT account OpenAI refused a model on reads as `invalid`, with OpenAI's reason.
+          status: (row.verifyStatus === MODEL_REFUSED ? 'invalid' : row.verifyStatus) as 'verified' | 'invalid' | 'unknown',
           message: row.verifyMessage ?? '',
           checked_at: row.verifiedAt.toISOString(),
         }

@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { accountModelPreferences, projectLlmRoutingPolicies } from '@kortix/db';
 import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
+import { getProjectRoutingPolicy, setAgentFallback } from '../repositories/project-routing-policies';
 import { registerAuthorizationMatrix, type AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
 
 async function changeModels(cell: AuthorizationMatrixCell, operation: string, input: Parameters<AuthorizationMatrixCell['request']>[1], check: (changed: boolean) => Promise<void>) {
@@ -43,6 +44,13 @@ registerAuthorizationMatrix('workspaces-model-writes', {
     await changeModels(cell, 'model_enablement.set', { body: { modelOverrides: { 'anthropic/claude-sonnet-4-6': true } } }, async changed => {
       const rows = await db.select({ overrides: projectLlmRoutingPolicies.modelOverrides }).from(projectLlmRoutingPolicies).where(eq(projectLlmRoutingPolicies.projectId, cell.projectId));
       expect(rows).toEqual(changed ? [{ overrides: { 'anthropic/claude-sonnet-4-6': true } }] : []);
+    });
+  },
+  'gateway.routing_policy.agent.delete': async cell => {
+    const chain = { models: ['matrix/backup'], fallbackOn: 'transient' as const };
+    await setAgentFallback({ projectId: cell.projectId, agentName: 'reviewer', fallback: chain, updatedBy: cell.userId });
+    await changeModels(cell, 'gateway.routing_policy.agent.delete', { params: { agentName: 'reviewer' } }, async changed => {
+      expect((await getProjectRoutingPolicy(cell.projectId))?.agentFallbacks).toEqual(changed ? {} : { reviewer: chain });
     });
   },
   'model_defaults.set': async cell => {

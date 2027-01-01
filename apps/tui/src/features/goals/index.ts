@@ -24,7 +24,5 @@ export {
 export { editText } from './edit-text.ts';
 export {
   GOALS_KEYS,
-  type ScreenBinding,
-  type ScreenScope,
   matchesGoalsBinding,
 } from './keys.ts';

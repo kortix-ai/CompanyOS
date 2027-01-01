@@ -17,6 +17,7 @@ import {
   assertProjectCapability,
   loadProjectForUser,
 } from '../lib/access';
+import { CONFIG_VOLUME_ROUTE, sessionReadsConfigOnly } from '../lib/http-project-access';
 import { loadProjectDetailConfig } from '../lib/project-detail-config';
 import { ProjectSchema, projectsApp } from '../lib/app';
 import { normalizeString, serializeProject, serializeProjectGitConnection } from '../lib/serializers';
@@ -86,12 +87,12 @@ export async function readProjectRecord(c: Context<AppEnv>, projectId: string) {
     projectRole: loaded.projectRole,
     effectiveRole: loaded.effectiveRole,
   });
-  return {
-    loaded,
-    project: repositoryVisible
-      ? project
-      : { ...project, repo_url: '', git_origin_url: '', default_branch: '', manifest_path: '' },
-  };
+  return { loaded, project: repositoryVisible ? project : withoutRepositoryFields(project) };
+}
+
+/** A serialized project without its repository fields: what a session without repository access reads. */
+function withoutRepositoryFields<P extends object>(project: P): P {
+  return { ...project, repo_url: '', git_origin_url: '', default_branch: '', manifest_path: '' };
 }
 
 /** A ref made only of hex characters: git reads it as a commit id when no branch has that name. */
@@ -167,7 +168,11 @@ export function registerProjectDetailRoutes(): void {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
+      // In view mode the detail is the config volume head's (M1 is git only): a session gets the shell, the agents and
+      // skills at its level, and no file list, raw manifest or repository field (`sessionReadsConfigOnly`). Outside it a
+      // session without repository access is refused, as before.
+      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row, CONFIG_VOLUME_ROUTE);
+      const configOnly = sessionReadsConfigOnly(c);
       // A page view: serve the warm git mirror, refresh it behind the response.
       allowStaleMirrorReads();
 
@@ -179,12 +184,14 @@ export function registerProjectDetailRoutes(): void {
       // loads (2026-11-04). The summary below, and `manifest_raw` for the
       // agent editor, are what the readers use.
       const { manifest: _parsedManifest, ...wireConfig } = config;
+      const project = serializeProject(loaded.row, {
+        projectRole: loaded.projectRole,
+        effectiveRole: loaded.effectiveRole,
+      });
       return c.json({
-        project: serializeProject(loaded.row, {
-          projectRole: loaded.projectRole,
-          effectiveRole: loaded.effectiveRole,
-        }),
-        git_connection: serializeProjectGitConnection(await getProjectGitConnection(projectId)),
+        // The record a session without repository access reads (`readProjectRecord`): no repository field.
+        project: configOnly ? withoutRepositoryFields(project) : project,
+        git_connection: configOnly ? null : serializeProjectGitConnection(await getProjectGitConnection(projectId)),
         config: wireConfig,
         file_count,
         files,

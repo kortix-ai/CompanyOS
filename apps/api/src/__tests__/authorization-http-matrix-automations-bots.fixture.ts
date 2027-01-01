@@ -123,6 +123,14 @@ export const primary = {
     const [profile] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, cell.projectId), eq(agentProfiles.agentName, 'fixture-agent')));
     expect(profile?.capabilities ?? null).toEqual(permitted ? ['vault', 'payments', 'browser'] : null);
   },
+  'bots.delete': async cell => {
+    // The fixture's agent is the workspace default, so a permitted caller reaches the domain rule and the agent stays for the next cell.
+    const permitted = !cell.sessionCaller && cell.caller === 'person' && ['owner', 'manager'].includes(cell.role);
+    await prepare(cell);
+    const response = await cell.request('bots.delete', { params: { botId: 'fixture-agent' } });
+    expect(response.status).toBe(permitted ? 409 : 403);
+    if (permitted) expect(await response.json()).toMatchObject({ code: 'bot_is_default' });
+  },
   'bots.tasks.list': async cell => {
     const chat = await ownChat(cell);
     const [task] = await db.insert(agentChatTasks).values({ taskId: crypto.randomUUID(), chatId: chat.chatId, title: 'Synthetic pending task', state: 'started', origin: 'suggestion' }).returning();
@@ -181,7 +189,9 @@ export const primary = {
       expect(response.status).toBe(ran ? 200 : 403);
       if (ran) expect(await response.json()).toMatchObject({ session_id: sessionId, steps });
     }
-    expect((await db.select().from(agentChatRuns).where(eq(agentChatRuns.runId, run.runId)))[0]?.steps).toEqual(ran ? steps : []);
+    // The server stamps when each finished step ended.
+    const saved = steps.map((step) => ({ ...step, finished_at: expect.any(String) }));
+    expect((await db.select().from(agentChatRuns).where(eq(agentChatRuns.runId, run.runId)))[0]?.steps).toEqual(ran ? saved : []);
   },
 } satisfies Record<string, (cell: AuthorizationMatrixCell) => Promise<void>>;
 

@@ -11,6 +11,7 @@ import {
   ShowContentRenderer,
   showDomain,
 } from '../../../files/renderers/show-content-renderer';
+import { useDriveLink } from '../../../files/actions/use-drive-link';
 import { getFileCategory } from '../../../files/viewer/preview-policy';
 import { binaryBlobKeys } from '../../../files/runtime/hooks/use-binary-blob';
 import { fileContentKeys } from '../../../files/runtime/hooks/use-file-content';
@@ -66,7 +67,10 @@ import { useCallback } from 'react';
 
 export { ShowCarousel, ShowContentRenderer, showDomain };
 
-/** A `show` item that points at an HTML file the static file server can serve. */
+/**
+ * A `show` item that points at an HTML file the static file server can serve.
+ * @deprecated The web `show` tool no longer uses it: it serves HTML from the sandbox's static server, which wakes a stopped computer. Kept for published consumers.
+ */
 export function isShowHtmlFile(type: string, path: string): boolean {
   return !!path && getFileCategory(path) === 'html' && (type === 'file' || type === 'html');
 }
@@ -166,6 +170,10 @@ export function showFileTypeIcon(
   return showTypeIcon(type, className);
 }
 
+/**
+ * Opens a `show` item in a tab; an HTML file opens on the static server.
+ * @deprecated The web `show` tool no longer uses it: it serves HTML from the sandbox's static server, which wakes a stopped computer. Kept for published consumers.
+ */
 export function useShowOpenInTab(props: {
   type: string;
   url: string;
@@ -242,6 +250,10 @@ export function useShowOpenInTab(props: {
   ]);
 }
 
+/**
+ * The static-server URL of a file.
+ * @deprecated The web `show` tool no longer uses it: it serves HTML from the sandbox's static server, which wakes a stopped computer. Kept for published consumers.
+ */
 export function buildHtmlStaticUrl(filePath: string): string {
   return buildStaticFileLocalUrl(filePath);
 }
@@ -279,7 +291,8 @@ export function ShowFileActions({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
-  const { openPreview, embedded, owner } = useFilePreview();
+  const { openPreview, openInPanel: openPanel, embedded, owner } = useFilePreview();
+  const driveLink = useDriveLink(path, owner);
 
   /**
    * A `show` reads its bytes through one of two caches depending on the file:
@@ -290,7 +303,7 @@ export function ShowFileActions({
    */
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    const keys = owner ? [sessionFilesKey(owner)] : [fileContentKeys.all, binaryBlobKeys.all];
+    const keys = owner ? [sessionFilesKey(owner)] : [fileContentKeys.all, binaryBlobKeys.all, ['drive-file-link']];
     void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey }))).finally(() =>
       setRefreshing(false),
     );
@@ -307,12 +320,12 @@ export function ShowFileActions({
   }, [path, openPreview]);
 
   const openFullScreen = useCallback(() => {
-    openPreview(path);
+    openPanel(path);
     // Expand AFTER requesting the open: the detail's own `openDetail` resets
     // the panel split, and `isExpanded` outranks the split, so setting it here
     // survives that reset regardless of which lands first.
     if (!embedded) useKortixComputerStore.getState().setIsExpanded(true);
-  }, [path, openPreview, embedded]);
+  }, [path, openPanel, embedded]);
 
   const previewButton = !inPanel && (
     <Hint label={tI18nComplete.raw('textbb59775ca8ea')} side="top">
@@ -335,6 +348,7 @@ export function ShowFileActions({
       refreshButtonClassName="active:scale-[0.96]"
       secondaryButtonClassName="active:scale-[0.96]"
       secondaryIconClassName="size-4"
+      driveLink={driveLink}
       primary={previewButton}
     />
   );

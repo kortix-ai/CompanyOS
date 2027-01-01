@@ -83,6 +83,16 @@ flow(
         }
       });
 
+      await ctx.step('origin=runtime lists the same runtime rows without the kortix.yaml rows or fields', async () => {
+        const full = (await owner.get(ALL, { params })).status(200).json<{ triggers: TriggerRow[] }>().triggers;
+        const only = (await owner.get(ALL, { params, query: { origin: 'runtime' } })).status(200).json<Record<string, unknown>>();
+        if (JSON.stringify(Object.keys(only)) !== '["triggers"]') throw new Error(`runtime-only keys: ${Object.keys(only).join(',')}`);
+        if (JSON.stringify(only.triggers) !== JSON.stringify(full.filter((row) => row.origin === 'runtime'))) {
+          throw new Error(`runtime-only rows differ: ${JSON.stringify(only.triggers).slice(0, 600)}`);
+        }
+        (await ctx.client.as(ctx.P.ANON).get(ALL, { params, query: { origin: 'runtime' } })).status(401);
+      });
+
       await ctx.step('runtime rows without a spec do not break the combined list', async () => {
         const slugs = ['trigger.missing-spec', 'automation.null-spec'];
         try {

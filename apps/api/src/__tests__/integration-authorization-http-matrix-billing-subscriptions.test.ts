@@ -54,7 +54,7 @@ registerAuthorizationMatrix('billing-subscriptions', Object.fromEntries(Object.e
     const inputs: Record<string, unknown> = {
       'billing.plan.set': { ...checkoutInput, monthlyUsd: 50, locale: undefined },
       'billing.plan.preview': { accountId: cell.accountId, monthlyUsd: 50 },
-      'billing.trial.start': { ...checkoutInput, userId: cell.userId, locale: undefined },
+      'billing.trial.start': { ...checkoutInput, userId: cell.userId, locale: undefined, embedded: false },
       'billing.portal_sessions.create': { returnUrl: 'https://example.test/billing' },
       'billing.subscription.sync': null,
       'billing.enterprise_offer.checkout': checkoutInput,

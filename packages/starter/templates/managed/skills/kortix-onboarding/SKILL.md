@@ -15,7 +15,7 @@ Tell this in their terms, in 2–3 sentences, never a feature list: Kortix is th
 |---|---|
 | Data | Knowledge/files/context: personal/company Memory, Drive, read connectors |
 | Software | Act in existing software via 3,000+ one-click connectors (credentials never enter the machine); build missing internal tools/dashboards as hosted, signed-in Apps |
-| Operations | Parallel isolated-machine sessions, triggers/loops, Slack/Teams |
+| Operations | Parallel isolated-machine sessions, triggers, Slack/Teams |
 | Control | Session work reaches `main` through a change request. Merge is default-deny for agents. Per-person/agent permissions, recorded actions |
 
 
@@ -133,8 +133,8 @@ personal path below is conditional on that writable personal mount.
 - `cat /drives/me/Memory/MEMORY.md`: what you already know about this person
   (`kortix-user-memory`).
 - `ls /drives/me/Memory/company /drives/me/Company`: what the company
-  workspace already holds. `ls /drives/project/Memory` (with a project
-  folder) or `ls memory/`: the workspace brain (`kortix-memory`).
+  workspace already holds. The workspace brain: list the folder that
+  the `<where>` section of `kortix-memory` names.
 - `kortix access ls`: who is in the workspace. More than one member → this
   person may be a teammate (see **Teammates**).
 - `kortix channels status`: Slack or Microsoft Teams already connected.
@@ -207,7 +207,7 @@ Propose three tasks from their answers as GenUI `RankedList`; ask those three + 
 
 For a workspace agent's task, use `agent` (default `session: "separate"`): it starts, waits and returns the result. Require final result/file paths; deliver through `kortix-artifacts` or channel attachment rules. Never delegate/wait using `kortix sessions new`, `kortix sessions wait-for` or `kortix sessions cp`.
 
-Offer a trigger schedule or later loop (`kortix loop`); set it up on yes. Explain this as one piece of their company running itself.
+Offer a workspace trigger or a later check-in (`kortix triggers add "…" --in 24h`); set it up on yes. Explain this as one piece of their company running itself.
 
 ## Stage 7: close
 

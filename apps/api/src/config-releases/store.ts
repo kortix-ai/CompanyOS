@@ -28,6 +28,7 @@
  *     bytes.
  */
 
+import { markTiming } from '../lib/server-timing';
 import { config } from '../config';
 import { ObjectStore, type PutOutcome } from '../object-store/s3';
 import { isUuid } from '../shared/validate';
@@ -113,8 +114,11 @@ export class S3ConfigArchiveStore implements ConfigArchiveStore {
    */
   async downloadUrl(key: string, ttlSeconds: number): Promise<string | null> {
     const objectKey = this.objectKey(key);
+    markTiming('archive-store-head');
     if (!(await this.objects.head(objectKey))) return null;
+    markTiming('archive-store-sign');
     const { url } = await this.objects.presignDownload(objectKey, ttlSeconds);
+    markTiming('archive-store-ready');
     return url;
   }
 
@@ -136,7 +140,7 @@ export class S3ConfigArchiveStore implements ConfigArchiveStore {
 }
 
 /** The bucket, endpoint and credentials of the config archive store. */
-function configArchiveTarget() {
+export function configArchiveTarget() {
   return {
     name: 'config archive',
     bucket: config.KORTIX_CONFIG_ARCHIVE_S3_BUCKET,

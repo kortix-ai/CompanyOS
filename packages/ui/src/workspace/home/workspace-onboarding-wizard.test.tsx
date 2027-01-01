@@ -1,4 +1,4 @@
-import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 import type {
   AdminConnector,
   DiscoverConnector,
@@ -57,6 +57,9 @@ const catalog = (): DiscoverConnector[] => [
   ...extraCatalog,
   ...["GitHub", "Gmail", "Notion", "Figma"].map((name): DiscoverConnector => ({ id: name.toLowerCase(), slug: name.toLowerCase(), name, kind: "composio", description: null, url: null, icon: null, domain: "example.test", categories: [], feeds: [], popularity: null, installed: managedInstalled[name.toLowerCase()] ?? [] })),
 ];
+const detailOf = async (id: string) => ({ item: catalog().find((item) => item.id === id), variants: detailVariants, installed: installedProfiles ?? catalog().find((item) => item.id === id)?.installed });
+/** The server's answer to one app detail read. */
+let readDetail: (id: string) => Promise<unknown> = detailOf;
 const saveProfile = mock(async (_id: string, profile: OnboardingProfile) =>
   project({ onboarding: profile }),
 );
@@ -93,17 +96,9 @@ function project(metadata: Record<string, unknown>): KortixProject {
   } as unknown as KortixProject;
 }
 
-/** The rename the name step sends; an Error is thrown instead. */
-let renameOutcome: Error | null = null;
-const rename = mock(async (_id: string, input: { name?: string }) => {
-  if (renameOutcome) throw renameOutcome;
-  return { ...project({}), name: input.name } as KortixProject;
-});
-
 const sdk = await import("@kortix/sdk");
 mock.module("@kortix/sdk", () => ({
   ...sdk,
-  updateProject: rename,
   setWorkspaceOnboardingProfile: saveProfile,
   setWorkspaceOnboardingComplete: stamp,
   inviteWorkspaceMember: invite,
@@ -111,7 +106,7 @@ mock.module("@kortix/sdk", () => ({
   listDiscoverConnectors: async () => ({ items: catalog(), hasMore: false }),
   listDiscoverSections: async () => ({ popular: [], categories: [], sections: [] }),
   listConnectToolkits: async (_id: string, query: { q?: string }) => ({ provider: 'composio', toolkits: query.q === 'Slack' ? [{ slug: 'Slack', name: 'Slack', connected: false, isNoAuth: false, logo: null }] : query.q === 'Figma' ? [{ slug: 'figma', name: 'Figma', connected: false, isNoAuth: false, logo: null }] : [], hasMore: false }),
-  getDiscoverConnector: async (_id: string, id: string) => ({ item: catalog().find((item) => item.id === id), variants: detailVariants, installed: installedProfiles ?? catalog().find((item) => item.id === id)?.installed }),
+  getDiscoverConnector: (_id: string, id: string) => readDetail(id),
   getSlackInstallation: async () => slackInstallation,
   getSlackMode: async () => ({
     oauth_available: true,
@@ -171,11 +166,7 @@ const openCheckout = mock(async () => {
 const signOut = mock(() => {});
 const CHECKOUT = { open: openCheckout, signOut };
 
-async function render(
-  saved: OnboardingProfile = {},
-  projectId = PROJECT,
-  checkout?: typeof CHECKOUT & { askName?: boolean },
-) {
+async function render(saved: OnboardingProfile = {}, projectId = PROJECT, checkout?: typeof CHECKOUT) {
   renderedClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(renderedClient);
   await act(async () =>
@@ -193,7 +184,7 @@ async function render(
           <TestUiHost viewerId="synthetic-user">
             <WorkspaceOnboardingWizard
               projectId={projectId}
-              project={{ ...project({ onboarding: saved }), project_id: projectId, name: "Synthetic workspace" }}
+              project={{ ...project({ onboarding: saved }), project_id: projectId }}
               onFinished={onFinished}
               checkout={checkout}
             />
@@ -207,6 +198,10 @@ async function render(
 
 const settle = () =>
   act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+/** Moves the fake clock on in steps, so each step's reads answer and render. */
+async function advance(ms: number) {
+  for (let passed = 0; passed < ms; passed += 100) await act(async () => void jest.advanceTimersByTime(100));
+}
 const heading = () => document.querySelector("[data-testid=workspace-onboarding] h1")?.textContent;
 const text = () => document.querySelector("[data-testid=workspace-onboarding]")?.textContent ?? "";
 const button = (name: string) =>
@@ -243,6 +238,7 @@ async function type(input: HTMLInputElement, value: string) {
 }
 
 afterEach(async () => {
+  jest.useRealTimers();
   await act(async () => root.render(null));
   for (const client of clients.splice(0)) {
     await client.cancelQueries();
@@ -253,6 +249,7 @@ afterEach(async () => {
   extraCatalog = [];
   installedProfiles = undefined;
   detailVariants = [];
+  readDetail = detailOf;
   managedInstalled = {};
   slackInstallation = null;
   teamsInstallation = null;
@@ -269,8 +266,6 @@ afterEach(async () => {
   openCheckout.mockClear();
   signOut.mockClear();
   checkoutOpens = [];
-  rename.mockClear();
-  renameOutcome = null;
 });
 afterAll(async () => {
   await act(async () => root.unmount());
@@ -330,6 +325,50 @@ test("a new workspace starts on the profile; one pick saves it and moves on", as
   expect(saveProfile).toHaveBeenCalledWith(PROJECT, { use_case: "engineering" });
   expect(heading()).toBe("Which tools does your team use?");
   expect(progress()).toBe("Step 2 of 3");
+});
+
+test("the use case's apps, then the picked ones, are read one after another: the API admits one detail read at a time", async () => {
+  let running = 0;
+  let peak = 0;
+  const read: string[] = [];
+  readDetail = async (id) => {
+    peak = Math.max(peak, ++running);
+    await Promise.resolve();
+    running -= 1;
+    read.push(id);
+    return detailOf(id);
+  };
+  await render({ use_case: "engineering" });
+  await waitForRow("GitHub");
+  expect(read).toEqual(["github", "linear", "sentry", "atlassian", "vercel", "supabase"].map((slug) => `kortix:${slug}`));
+  expect(peak).toBe(1);
+
+  read.length = 0;
+  await pickAndContinue("GitHub", "Notion", "Figma");
+  expect(read).toEqual(["github", "notion", "figma"]);
+  expect(peak).toBe(1);
+});
+
+test("an app whose detail read was refused as busy is asked again after 5 s and then leads; the grid does not wait for it", async () => {
+  let sentryReads = 0;
+  const refusal = Promise.withResolvers<never>();
+  readDetail = async (id) => {
+    if (id !== "kortix:sentry") return detailOf(id);
+    if (++sentryReads === 1) return refusal.promise;
+    return { item: { ...catalog()[0], id, slug: "sentry", name: "Sentry" }, variants: [], installed: [] };
+  };
+  const firstTile = () => document.body.querySelector("ul button")?.textContent;
+  await render({ use_case: "engineering" });
+  jest.useFakeTimers();
+  refusal.reject(Object.assign(new Error("busy"), { status: 429, code: "cost_read_busy" }));
+
+  await advance(4_900);
+  expect(firstTile()).toBe("GitHub");
+  expect(sentryReads).toBe(1);
+
+  await advance(2_500);
+  expect(sentryReads).toBe(2);
+  expect(firstTile()).toBe("Sentry");
 });
 
 test("switching workspace resets the step", async () => {
@@ -417,7 +456,7 @@ test("Teams picked on /signup links to the Channels page until its install is li
   await render({ use_case: "founder" });
   expect(heading()).toBe("Add Kortix to Microsoft Teams");
   expect(link("Set up Teams")?.getAttribute("href")).toBe(
-    `/workspaces/${PROJECT}/admin/connectors?scope=channels`,
+    `/workspaces/${PROJECT}/settings/connectors?scope=channels`,
   );
   expect(text()).not.toContain("Connected");
 
@@ -780,86 +819,6 @@ test("with a checkout, the last action goes there: nothing is stamped, and invit
   expect(text()).toContain("ada@example.test");
   await click("Sign out");
   expect(signOut).toHaveBeenCalledTimes(1);
-});
-
-/** The name step's field, the last step before the checkout when the host asks for it. */
-const nameField = () =>
-  document.querySelector<HTMLInputElement>('[data-testid=workspace-onboarding] input[aria-label="Workspace name"]')!;
-const named = () => tracked.filter((entry) => entry.event === "onboarding_workspace_named").map((entry) => entry.properties);
-
-test("askName adds the name step after the invites: a typed name is saved, then the checkout opens", async () => {
-  canInvite = true;
-  await render({ use_case: "sales" }, PROJECT, { ...CHECKOUT, askName: true });
-  expect(progress()).toBe("Step 3 of 6");
-  await click("Continue");
-  expect(heading()).toBe("Invite your team");
-  // The invites are no longer the last step: Continue, not the trial.
-  expect(button("Start free trial")).toBeUndefined();
-  await click("Continue");
-
-  expect(heading()).toBe("Name your workspace");
-  expect(progress()).toBe("Step 6 of 6");
-  expect(tracked.at(-1)).toEqual({ event: "onboarding_step_viewed", properties: { step: "name", position: 6, total: 6 } });
-  // Empty, with the name it has now as the hint: nothing to save yet.
-  expect(nameField().value).toBe("");
-  expect(nameField().placeholder).toBe("Synthetic workspace");
-  expect(button("Start free trial")?.disabled).toBe(true);
-  expect(text()).toContain("A card is required. No charge today.");
-
-  await type(nameField(), "Synthetic/team");
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe(
-    "Use only letters, numbers, spaces, hyphens, underscores or dots",
-  );
-  expect(button("Start free trial")?.disabled).toBe(true);
-
-  await type(nameField(), "  Synthetic team ");
-  await click("Start free trial");
-  expect(rename.mock.calls).toEqual([[PROJECT, { name: "Synthetic team" }]]);
-  expect(openCheckout).toHaveBeenCalledTimes(1);
-  expect(rename.mock.invocationCallOrder[0]!).toBeLessThan(openCheckout.mock.invocationCallOrder[0]!);
-  expect(named()).toEqual([{ named: true }]);
-  expect(stamp).not.toHaveBeenCalled();
-});
-
-test("Skip on the name step keeps the name: nothing is renamed and the checkout opens", async () => {
-  await render({ use_case: "sales" }, PROJECT, { ...CHECKOUT, askName: true });
-  // No right to invite: the name step follows the apps.
-  expect(progress()).toBe("Step 3 of 5");
-  await click("Continue");
-  expect(heading()).toBe("Name your workspace");
-  await click("Skip for now");
-  expect(rename).not.toHaveBeenCalled();
-  expect(openCheckout).toHaveBeenCalledTimes(1);
-  expect(named()).toEqual([{ named: false }]);
-});
-
-test("a refused rename keeps the name step with the reason, and the checkout does not open", async () => {
-  renameOutcome = new Error("Config write refused");
-  await render({ use_case: "sales" }, PROJECT, { ...CHECKOUT, askName: true });
-  await click("Continue");
-  await type(nameField(), "Synthetic team");
-  await click("Start free trial");
-  expect(heading()).toBe("Name your workspace");
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe(
-    "Could not rename the workspace. Config write refused",
-  );
-  expect(openCheckout).not.toHaveBeenCalled();
-  expect(named()).toEqual([]);
-
-  renameOutcome = null;
-  await click("Start free trial");
-  expect(openCheckout).toHaveBeenCalledTimes(1);
-  expect(named()).toEqual([{ named: true }]);
-});
-
-test("without askName the setup ends as before: no name step, the invites start the trial", async () => {
-  canInvite = true;
-  await render({ use_case: "sales" }, PROJECT, CHECKOUT);
-  expect(progress()).toBe("Step 3 of 5");
-  await click("Continue");
-  await click("Start free trial");
-  expect(openCheckout).toHaveBeenCalledTimes(1);
-  expect(rename).not.toHaveBeenCalled();
 });
 
 test("no checkout for this workspace after all: the setup ends as usual and the waiting invites go out", async () => {

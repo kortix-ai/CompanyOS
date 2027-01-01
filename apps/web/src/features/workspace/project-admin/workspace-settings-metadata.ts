@@ -12,7 +12,7 @@ import { createClient } from '@/lib/supabase/server';
 import { workspaceSettingsSectionLabelKey, workspaceSettingsTabTitle } from './workspace-settings-title';
 
 /**
- * Tab titles for `/workspaces/[id]/admin/**`. They live in the route's
+ * Tab titles for `/workspaces/[id]/settings/**`. They live in the route's
  * layouts, not in a client effect: React re-asserts the metadata-owned
  * `<title>` after client effects run, so a `document.title` write on load is
  * overwritten (see `session-tab-title-server.ts`).

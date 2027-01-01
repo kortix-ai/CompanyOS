@@ -53,6 +53,16 @@
  * written, on the first read after it is 60 s old; a one-shot timer closes it
  * at 60 s when no read follows. No loop runs: the timer exists while a window
  * holds reads. A failure in the counter never fails the read.
+ *
+ * After the per-project lines, a closed window writes one JSON line to stdout
+ * (never to Better Stack), the sum of the window over every project:
+ *
+ *   {"kortix_metric":"config_git_reads","reads":11,"projects":2,"window_s":60,"process_role":"web"}
+ *
+ * A CloudWatch metric filter cannot read a number out of a `config git reads`
+ * line (it is not a JSON event); it reads `reads` from this line. The filter
+ * and the alarm on it are `config-watch-alarms.tf` in
+ * `infra/terraform/compliance-monitoring`.
  */
 import { config } from '../config';
 import { logger } from './logger';
@@ -130,6 +140,16 @@ export function setConfigGitReadsScheduler(scheduler?: Scheduler): void {
   schedule = scheduler ?? realScheduler;
 }
 
+/** Write one metric line. Stdout only: the CloudWatch log group reads it, Better Stack does not. */
+type MetricWriter = (line: string) => void;
+const stdoutWriter: MetricWriter = (line) => void process.stdout.write(`${line}\n`);
+let writeMetric: MetricWriter = stdoutWriter;
+
+/** For tests: where the metric line goes; no argument restores stdout. */
+export function setConfigGitReadsMetricWriter(writer?: MetricWriter): void {
+  writeMetric = writer ?? stdoutWriter;
+}
+
 const MAX_STORES = 20_000;
 // replica-local: the stores live on this replica's disk.
 const storeProjects = new Map<string, string>();
@@ -172,14 +192,20 @@ export function flushConfigGitReads(now = Date.now()): void {
     reads.clear();
     const windowSeconds = Math.max(1, Math.round((now - (windowStartedAt ?? now)) / 1000));
     windowStartedAt = undefined;
+    const role = processRole ?? config.KORTIX_PROCESS_ROLE;
+    let windowReads = 0;
     // The logger adds the fields of the request that happens to flush: this line belongs to none.
     runOutsideRequestContext(() => {
       for (const [projectId, byOp] of closed) {
         let total = 0;
         for (const count of byOp.values()) total += count;
-        logger.info('config git reads', { project_id: projectId, reads: total, by_op: Object.fromEntries(byOp), window_s: windowSeconds, process_role: processRole ?? config.KORTIX_PROCESS_ROLE });
+        windowReads += total;
+        logger.info('config git reads', { project_id: projectId, reads: total, by_op: Object.fromEntries(byOp), window_s: windowSeconds, process_role: role });
       }
     });
+    if (closed.length > 0) {
+      writeMetric(JSON.stringify({ kortix_metric: 'config_git_reads', reads: windowReads, projects: closed.length, window_s: windowSeconds, process_role: role }));
+    }
   } catch {
     // A log that cannot be written changes nothing for the caller; this window's counts are lost.
     cancelTimer = undefined;

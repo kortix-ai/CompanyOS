@@ -3,7 +3,7 @@
 import { CreditCardIcon as CreditCard, InfoIcon, PencilSimpleIcon as Pencil, PlusIcon as Plus, TrashIcon as Trash } from '@phosphor-icons/react';
 import { ConnectorApprovalPendingError, runConnector, type Connection } from '@kortix/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { Alert, AlertDescription, AlertTitle } from '../../primitives/alert';
@@ -53,12 +53,24 @@ export function PaymentCardsSection({
   slug,
   wallets,
   disabled,
+  title,
+  emptyText,
+  control,
+  startAdding = false,
 }: {
   projectId: string;
   slug: string;
   /** The wallet accounts this person may use. */
   wallets: readonly Connection[];
   disabled?: boolean;
+  /** An agent's settings: its own heading, and the risk notice inside the add dialog instead of above the list. */
+  title?: string;
+  /** One quiet line for an empty list, in place of the drawing. */
+  emptyText?: string;
+  /** Drawn after Add in the heading. */
+  control?: ReactNode;
+  /** Open the add dialog at once: the wallet was made for this card. */
+  startAdding?: boolean;
 }) {
   const t = useTranslations('connectorPages');
   const queryClient = useQueryClient();
@@ -76,7 +88,7 @@ export function PaymentCardsSection({
   const cards = cardsQuery.data?.cards ?? [];
   const refresh = () => void queryClient.invalidateQueries({ queryKey: cardsKey });
 
-  const [dialog, setDialog] = useState<{ card: PaymentCardView | null } | null>(null);
+  const [dialog, setDialog] = useState<{ card: PaymentCardView | null } | null>(startAdding ? { card: null } : null);
   const [removeTarget, setRemoveTarget] = useState<PaymentCardView | null>(null);
   const remove = useMutation({
     mutationFn: (card: PaymentCardView) => runConnector(projectId, slug, 'remove_card', { card: card.id }, { account: account! }),
@@ -95,25 +107,27 @@ export function PaymentCardsSection({
     <section className="space-y-3" data-testid="payment-cards">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1">
-          <Label>{t('paymentsTitle')}</Label>
-          <Hint label={t('paymentsDescription')}>
-            <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('paymentsDescription')}>
-              <InfoIcon className="size-4" />
-            </Button>
-          </Hint>
+          <Label>{title ?? t('paymentsTitle')}</Label>
+          {title ? null : (
+            <Hint label={t('paymentsDescription')}>
+              <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('paymentsDescription')}>
+                <InfoIcon className="size-4" />
+              </Button>
+            </Hint>
+          )}
         </div>
-        {wallet ? (
-          <Button variant="outline" onClick={() => setDialog({ card: null })} disabled={disabled}>
-            <Plus className="size-4" />
-            {t('paymentsAddCard')}
-          </Button>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-3">
+          {wallet ? (
+            <Button variant="outline" onClick={() => setDialog({ card: null })} disabled={disabled}>
+              <Plus className="size-4" />
+              {t('paymentsAddCard')}
+            </Button>
+          ) : null}
+          {control}
+        </div>
       </div>
 
-      <Alert variant="warning" data-testid="payments-wip">
-        <AlertTitle>{t('paymentsWipTitle')}</AlertTitle>
-        <AlertDescription className="text-sm">{t('paymentsWipNotice')}</AlertDescription>
-      </Alert>
+      {title ? null : <PaymentsRiskNotice />}
 
       {!wallet ? (
         <EmptyState size="sm" icon={CreditCard} title={t('paymentsNoWallet')} description={t('paymentsNoWalletHint')} />
@@ -144,7 +158,7 @@ export function PaymentCardsSection({
               action={<Button variant="outline" onClick={() => void cardsQuery.refetch()}>{t('vaultRetry')}</Button>}
             />
           ) : cards.length === 0 ? (
-            <EmptyState size="sm" icon={CreditCard} title={t('paymentsEmpty', { wallet: wallet.label })} />
+            emptyText ? <p className="text-muted-foreground text-sm">{emptyText}</p> : <EmptyState size="sm" icon={CreditCard} title={t('paymentsEmpty', { wallet: wallet.label })} />
           ) : (
             <ul className="bg-popover divide-border divide-y rounded-lg border">
               {cards.map((card) => (
@@ -187,6 +201,7 @@ export function PaymentCardsSection({
           account={wallet.connection_id}
           walletName={wallet.label}
           card={dialog.card}
+          showNotice={title !== undefined}
           onOpenChange={(open) => !open && setDialog(null)}
           onSaved={refresh}
         />
@@ -203,6 +218,17 @@ export function PaymentCardsSection({
         isPending={remove.isPending}
       />
     </section>
+  );
+}
+
+/** What storing a card here means. Seen before every add: `acknowledge_risk` says so. */
+function PaymentsRiskNotice() {
+  const t = useTranslations('connectorPages');
+  return (
+    <Alert variant="warning" data-testid="payments-wip">
+      <AlertTitle>{t('paymentsWipTitle')}</AlertTitle>
+      <AlertDescription className="text-sm">{t('paymentsWipNotice')}</AlertDescription>
+    </Alert>
   );
 }
 
@@ -246,7 +272,7 @@ export function parseExpiryText(text: string): { exp_month: string; exp_year: st
  * Give an agent a card, or change one: one form for both. The number, expiry
  * and CVC are write-only: editing leaves them empty, and an empty field keeps
  * the stored value. The work-in-progress notice sits above the wallet on the
- * panel, so adding sends `acknowledge_risk` (an API or CLI caller that never
+ * panel, or in this dialog (`showNotice`), so adding sends `acknowledge_risk` (an API or CLI caller that never
  * saw the panel is refused with the notice text).
  */
 function PaymentCardDialog({
@@ -255,6 +281,7 @@ function PaymentCardDialog({
   account,
   walletName,
   card,
+  showNotice,
   onOpenChange,
   onSaved,
 }: {
@@ -264,6 +291,8 @@ function PaymentCardDialog({
   account: string;
   walletName: string;
   card: PaymentCardView | null;
+  /** The panel does not show the risk notice: show it here when adding or replacing a card. */
+  showNotice: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }) {
@@ -329,6 +358,7 @@ function PaymentCardDialog({
         >
           <ModalBody className="max-h-[60vh] overflow-y-auto pt-1">
             <FieldGroup>
+              {showNotice ? <PaymentsRiskNotice /> : null}
               <Field>
                 <FieldLabel htmlFor="pay-label">{t('paymentsLabel')}</FieldLabel>
                 <Input id="pay-label" value={draft.label} placeholder={t('paymentsLabelPlaceholder')} onChange={(e) => set({ label: e.target.value })} autoFocus />

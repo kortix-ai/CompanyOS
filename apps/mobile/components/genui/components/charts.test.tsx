@@ -15,6 +15,7 @@ const flatten = (style: unknown): Record<string, unknown> =>
 mock.module('react-native', () => ({
   AccessibilityInfo: { announceForAccessibility: () => {} },
   StyleSheet: { flatten, create: (s: unknown) => s },
+  useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
   View: host('view'),
   Text: host('rntext'),
   Pressable: host('pressable'),
@@ -29,10 +30,11 @@ const translate = (_key: string, options: string | Record<string, unknown>) =>
     ? options
     : String(options.defaultValue).replace(/{{(\w+)}}/g, (_m, name: string) => String(options[name]));
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }));
+mock.module('@/components/markdown/markdown-text', () => ({ MarkdownText: host('text') }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/components/ui/separator', () => ({ Separator: host('separator') }));
 // `layout.tsx` pulls in gesture handler and the markdown stack; the chart needs only its `kids`.
-mock.module('./layout', () => ({ kids: (value: unknown) => (Array.isArray(value) ? value : []) }));
+mock.module('./layout', () => ({ TRANSCRIPT_EDGE: 16, kids: (value: unknown) => (Array.isArray(value) ? value : []) }));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: host('loader') }));
 mock.module('@gorhom/bottom-sheet', () => ({ BottomSheetScrollView: host('sheet-scroll') }));
 /** The sheet renders its content only once presented, as gorhom's modal does. */
@@ -47,12 +49,15 @@ mock.module('@/components/kortix/sheet', () => ({
 let GenuiChart: typeof import('./charts').GenuiChart;
 let GenuiPending: typeof import('./pending').GenuiPending;
 let parseGenui: typeof import('@kortix/sdk/genui').parseGenui;
+let THEME: typeof import('@/lib/utils/theme').THEME;
+let withAlpha: typeof import('@/lib/utils/theme').withAlpha;
 
 beforeAll(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   ({ GenuiChart } = await import('./charts'));
   ({ GenuiPending } = await import('./pending'));
   ({ parseGenui } = await import('@kortix/sdk/genui'));
+  ({ THEME, withAlpha } = await import('@/lib/utils/theme'));
 });
 
 let tree: ReactTestRenderer | undefined;
@@ -106,6 +111,21 @@ const pie = (variant: string | null, slices: readonly (readonly [string, number]
   slices.map(([label, value], i) => `s${i} = Slice("${label}", ${value})`).join('\n');
 
 describe('mobile genui chart', () => {
+  test('a title says what the chart shows; the source is a line under the plot, and one series needs no legend', () => {
+    const root = render('root = Stack([c])\nc = BarChart(["Q1", "Q2"], [rev], "billing export", "USD", "Revenue fell in Q2")\nrev = Series("Revenue", [1200, 900])');
+    const seen = texts(root);
+    expect(seen[0]).toBe('Revenue fell in Q2');
+    expect(seen.at(-1)).toBe('billing export · USD');
+    expect(seen).not.toContain('Revenue');
+  });
+
+  test('bars whose names do not fit become rows: every name in full, its value, one shared scale', () => {
+    const root = render('root = Stack([c])\nc = BarChart(["Search engine optimization", "Paid social campaigns", "Email newsletter"], [v], "export", null, "Visits by channel")\nv = Series("Visits", [4000, 2000])');
+    for (const text of ['Search engine optimization', 'Paid social campaigns', 'Email newsletter', '4,000', '2,000', '—']) expect(texts(root)).toContain(text);
+    expect(root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'bar-row').map((n) => (n.props.style as { width: string }).width)).toEqual(['100%', '50%']);
+    expect(all(root, 'svg')).toHaveLength(0);
+  });
+
   test('the header row comes first: the source and unit as the title, then Show data; the legend sits under it, above the plot', () => {
     const root = render(BARS);
     const shown = texts(root);
@@ -257,7 +277,12 @@ d = Series("C", [3])
 e = Series("D", [4])`);
     layOut(root, 300);
     const fills = all(root, 'svg-path').map((n) => n.props.fill).filter(Boolean);
-    expect(fills).toEqual(['hsla(30.1, 100%, 44.1%, 1)', 'hsla(23.8, 100%, 29.6%, 1)', 'hsla(0, 0%, 12.2%, 1)', 'hsla(47, 100%, 59.4%, 1)']);
+    expect(fills).toEqual([
+      'hsla(30.1, 100%, 44.1%, 1)',
+      'hsla(23.8, 100%, 29.6%, 1)',
+      withAlpha(THEME.light.foreground, 1),
+      'hsla(47, 100%, 59.4%, 1)',
+    ]);
   });
 
   test('an all-zero chart shows no made-up axis max', () => {
@@ -353,7 +378,7 @@ s = Series("Visits", [1200, 1500, 1100])`);
     for (const variant of [undefined, 'donut', 'ring', 'treemap', 'gauge', 'stack', 'focus']) {
       const root = renderNode('PieChart', { source: 'cost report', unit: 'USD', variant, slices: [] });
       expect([variant, all(root, 'loader').length, all(root, 'svg').length, texts(root)]).toEqual([variant, 1, 0, []]);
-      expect(flatten(all(root, 'view')[0]!.props.style).height).toBe(264);
+      expect(flatten(all(root, 'view')[0]!.props.style).height).toBe(232);
       act(() => tree!.unmount());
       tree = undefined;
     }
@@ -389,11 +414,11 @@ s = Series("Visits", [1200, 1500, 1100])`);
     expect(arcs(focus)).toEqual([1, 1, 1, 1]);
   });
 
-  test('every pie layout, donut and ring included, sits in one fixed 200pt block', () => {
+  test('every pie layout, donut and ring included, sits in one 168pt block; donut and ring may grow for a long name', () => {
     for (const variant of ['donut', 'ring', 'treemap', 'gauge', 'stack', 'focus']) {
       const root = render(pie(variant));
       const blocks = all(root, 'view').filter((n) => n.props.testID === 'pie-block');
-      expect([variant, blocks.map((n) => flatten(n.props.style).height)]).toEqual([variant, [200]]);
+      expect([variant, blocks.map((n) => flatten(n.props.style).height ?? flatten(n.props.style).minHeight)]).toEqual([variant, [168]]);
       act(() => tree!.unmount());
       tree = undefined;
     }
@@ -409,7 +434,7 @@ s = Series("Visits", [1200, 1500, 1100])`);
       return height;
     };
     // Each number is the arithmetic in pending.tsx; the asserts below pin the classes it sums.
-    expect(['Table', 'BarChart', 'LineChart', 'PieChart', 'Map'].map(reserved)).toEqual([144, 284, 284, 264, 320]);
+    expect(['Table', 'BarChart', 'LineChart', 'PieChart', 'Map'].map(reserved)).toEqual([144, 284, 284, 232, 320]);
 
     const bars = render(BARS);
     expect(flatten(all(bars, 'view')[0]!.props.style).minHeight).toBe(284);
@@ -421,7 +446,7 @@ s = Series("Visits", [1200, 1500, 1100])`);
     act(() => tree!.unmount());
 
     const donut = render(pie('donut'));
-    expect(flatten(all(donut, 'view')[0]!.props.style).minHeight).toBe(264);
+    expect(flatten(all(donut, 'view')[0]!.props.style).minHeight).toBe(232);
   });
 
   test('a missing line value is a gap: the line breaks there and the tap draws no dot for it', () => {

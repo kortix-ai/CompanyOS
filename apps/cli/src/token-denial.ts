@@ -37,6 +37,8 @@ interface RecordedDenial {
   reason?: string;
   /** The exact `kortix access ask …` line the server sent: a grant fixes this refusal. */
   ask?: string;
+  /** The server's sentence: what is missing and who grants it. A program (My Kortix) shows it. */
+  message?: string;
   /** The credential the refused request carried (host + token, memory only).
    *  The footer resolves the identity FROM it. The active host's identity is a
    *  DIFFERENT credential — inside a sandbox it is the injected session token
@@ -57,6 +59,8 @@ export interface DenialDetail {
   reason?: string;
   /** The `kortix access ask …` line of a refusal a grant can fix (`request_access`). */
   ask?: string;
+  /** The server's message: what is missing and who grants it. */
+  message?: string;
 }
 
 let denial: RecordedDenial | null = null;
@@ -98,6 +102,7 @@ export function recordPermissionDenial(
     ...(typeof detail?.check === 'string' ? { check: detail.check } : {}),
     ...(typeof detail?.reason === 'string' ? { reason: detail.reason } : {}),
     ...(typeof detail?.ask === 'string' ? { ask: detail.ask } : {}),
+    ...(typeof detail?.message === 'string' ? { message: detail.message } : {}),
     ...(credential ? { credential } : {}),
   };
 }
@@ -132,6 +137,7 @@ export function denialDetailFromBody(body: unknown): DenialDetail {
     ...(check ? { check } : {}),
     ...(reason ? { reason } : {}),
     ...(ask ? { ask } : {}),
+    ...(message ? { message } : {}),
   };
 }
 
@@ -360,6 +366,7 @@ export async function printPermissionDenialIdentity(): Promise<void> {
       ...(pending.code ? { code: pending.code } : {}),
       ...(pending.action ? { action: pending.action } : {}),
       ...(pending.ask ? { ask: pending.ask } : {}),
+      ...(pending.message ? { message: pending.message } : {}),
     });
     return;
   }

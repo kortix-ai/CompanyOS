@@ -57,6 +57,14 @@ describe('harness prompt', () => {
     expect(prompt).not.toContain('cloud dev environment')
   })
 
+  test('generative UI: the prompt only names the skill, and holds no block or rule', () => {
+    const prompt = harnessSystemPrompt({ skills: [], instructions: 'You are Ledger.' })
+    expect(prompt.match(/genui/g)).toHaveLength(1)
+    expect(prompt).toContain('load the `kortix-genui` skill before you write an answer')
+    expect(prompt).not.toMatch(/openui|root = |ConnectApps/)
+    expect(prompt.endsWith('You are Ledger.')).toBe(true)
+  })
+
   test('a dev-environment box says where the repo, its setup and the session branch are', () => {
     const prompt = harnessSystemPrompt({ skills: [], devEnv: { setupNotePath: '/tmp/kortix/workspace-setup.md', branch: 's-123' } })
     expect(prompt).toContain("It is also the person's cloud dev environment. /workspace is kept for this session")

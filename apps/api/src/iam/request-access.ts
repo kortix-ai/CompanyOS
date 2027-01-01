@@ -5,6 +5,7 @@
  * (`POST /workspaces/:id/grant-requests`, `kortix access ask`). Every 403
  * that a grant can fix carries `request_access` with the exact request body,
  * and `ask` with the CLI line, so an agent asks once without guessing.
+ * A session a member may not read answers 404 with the same fields.
  * A refusal that no grant can fix (a person-only action, a ceiling, an
  * untrusted session) carries neither.
  */
@@ -21,6 +22,7 @@ export const REQUESTABLE_RESOURCE_TYPES = [
   'extension',
   'tool',
   'role',
+  'session',
 ] as const;
 export type RequestableResourceType = (typeof REQUESTABLE_RESOURCE_TYPES)[number];
 

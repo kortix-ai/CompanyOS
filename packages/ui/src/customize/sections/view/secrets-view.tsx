@@ -16,7 +16,7 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UiLink as Link, useUiViewerId } from '../../../providers/ui-provider';
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';
@@ -63,7 +63,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../primitives/select';
-import { Skeleton } from '../../../primitives/skeleton';
+import { Skeleton, SkeletonText } from '../../../primitives/skeleton';
+import { SettingsListSkeleton, SkeletonButton, SkeletonSwitch } from '../../shared/settings-list-skeleton';
 import {
   SplitSheet,
   SplitSheetBody,
@@ -90,7 +91,6 @@ import { CapabilityPageShell } from '../../shared/capability-page-shell';
 import {
   CountSkeleton,
   KeylineListSkeleton,
-  ListRowsSkeleton,
   useLoadReveal,
 } from '../../shared/capability-skeleton';
 import { VaultPointer } from '../vault-items';
@@ -101,7 +101,7 @@ import {
   grantOrphans,
   type ResourceScope,
 } from '../../shared/agent-resource-scope';
-import { AudienceFields } from '../add-account-fields';
+import { AudienceFields } from '../../../access/access/audience-fields';
 import { NewEntityMenu } from '../../shared/new-entity-menu';
 import {
   newConfigPrompt,
@@ -183,7 +183,7 @@ import {
   rollbackOptimisticProjectSecretSave,
 } from './secret-optimistic-cache';
 
-import { AudienceBadge } from './audience-badge';
+import { AudienceBadge, AudienceText } from './audience-badge';
 import { UndecryptableValue } from './undecryptable-value';
 import { audienceVisibility } from './connector-connections';
 import {
@@ -344,7 +344,8 @@ export function SecretsView({
   // The settings page's one column: the table drops its
   // Value and Access columns into the identifier's second line, and the
   // search and New sit in a count row under the tabs, as on API keys.
-  const compact = useSettingsPageColumn() !== null;
+  // The agent's settings draw the same card, with the agent's switch on each row.
+  const compact = useSettingsPageColumn() !== null || !!agentGrant;
   // The search only renders over a non-empty list; focus it once it does.
   const searchRef = useRef<HTMLInputElement>(null);
   useSlashFocus(searchRef, showContent && allRows.length > 0);
@@ -407,17 +408,31 @@ export function SecretsView({
     </>
   );
 
-  return (
-    <SplitSheet
-      open={dialogOpen}
-      onOpenChange={(next) => {
-        if (!next && editorSaving) return;
-        setDialogOpen(next);
-      }}
-      size="lg"
-      className="flex-1"
-    >
-    <SplitSheetMain>
+  const tableHead = (
+    <TableHeader>
+      <TableRow className="hover:bg-transparent">
+        <TableHead>{tI18nComplete.raw('text9b10587f84a2')}</TableHead>
+        {/* The settings page's one column: Value and Access read on the identifier's second line. */}
+        {compact ? null : <TableHead>{tI18nComplete.raw('text8e37953d23da')}</TableHead>}
+        {compact ? null : <TableHead>{tI18nComplete.raw('textec5ba0abb717')}</TableHead>}
+        <TableHead>{tSharing('whoCanUse')}</TableHead>
+        <TableHead className="w-[52px]">
+          <span className="sr-only">{tI18nComplete.raw('textff8059dc6752')}</span>
+        </TableHead>
+      </TableRow>
+    </TableHeader>
+  );
+
+  const editorProps = {
+    open: dialogOpen,
+    onOpenChange: setDialogOpen,
+    projectId,
+    row: dialogRow,
+    connectors: connectorsQuery.data?.connectors ?? [],
+    connectorsLoading: connectorsQuery.isLoading,
+    onSaved: refreshSecretsAndProviders,
+  };
+  const page = (
     <CapabilityPageShell
       title={tI18nComplete.raw('textd8707d411d99')}
       description={
@@ -428,8 +443,8 @@ export function SecretsView({
           <GrantModeTabs grant={withCatalog(agentGrant, allRows.map((r) => r.identifier))} label={tAgentScope('secretsAccess')} />
         ) : undefined
       }
-      search={compact ? undefined : searchField}
-      titleAddon={<SecretsAccessInfo />}
+      search={compact ? undefined : secretsQuery.isLoading ? <SkeletonButton className="w-full" /> : searchField}
+      titleAddon={agentGrant ? undefined : <SecretsAccessInfo />}
       action={compact ? undefined : newAction}
     >
       <div className="space-y-4">
@@ -442,17 +457,28 @@ export function SecretsView({
                 title={<CountSkeleton className="w-20" />}
                 action={
                   <div className="flex items-center gap-2">
-                    <Skeleton className="h-[29px] w-52 rounded-lg py-0" />
-                    <Skeleton className="h-[29px] w-20 rounded-lg py-0" />
+                    <Skeleton className="h-[29px] w-56 rounded-lg py-0" />
+                    <Skeleton className="h-[29px] w-23.5 rounded-lg py-0" />
                   </div>
                 }
               />
-              <KeylineListSkeleton rows={3} />
+              {agentGrant ? <SettingsListSkeleton rows={3} line control={<SkeletonSwitch />} /> : <KeylineListSkeleton rows={3} />}
             </div>
           ) : (
-            <div aria-busy>
-              <ListRowsSkeleton />
-            </div>
+            <Table className="overflow-hidden rounded-lg" aria-busy>
+              {tableHead}
+              <TableBody>
+                {[0, 1, 2, 3].map((i) => (
+                  <TableRow key={i} className="hover:bg-transparent">
+                    <TableCell><SkeletonText className="text-sm" barClassName="w-36" /></TableCell>
+                    {compact ? null : <TableCell><SkeletonButton /></TableCell>}
+                    {compact ? null : <TableCell><SkeletonText className="text-xs" barClassName="w-20" /></TableCell>}
+                    <TableCell><SkeletonText className="text-xs" barClassName="w-28" /></TableCell>
+                    <TableCell />
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )
         ) : secretsQuery.isError ? (
           <ErrorState
@@ -530,19 +556,7 @@ export function SecretsView({
                 </ul>
               ) : (
               <Table className="overflow-hidden rounded-lg">
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>{tI18nComplete.raw('text9b10587f84a2')}</TableHead>
-                    {/* The settings page's one column: Value and Access read on the identifier's second line. */}
-                    {compact ? null : <TableHead>{tI18nComplete.raw('text8e37953d23da')}</TableHead>}
-                    {compact ? null : <TableHead>{tI18nComplete.raw('textec5ba0abb717')}</TableHead>}
-                    <TableHead>{tSharing('whoCanUse')}</TableHead>
-                    {grantSwitch ? <TableHead className="w-24 text-right">{tAgentScope('thisAgent')}</TableHead> : null}
-                    <TableHead className="w-[52px]">
-                      <span className="sr-only">{tI18nComplete.raw('textff8059dc6752')}</span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
+                {tableHead}
                 <TableBody>{secretRows}</TableBody>
               </Table>
               )
@@ -575,23 +589,40 @@ export function SecretsView({
         isPending={removeShared.isPending}
       />
     </CapabilityPageShell>
-    </SplitSheetMain>
-    {/* The editor takes a column beside the table (Jay, 2026-10-14: "inside
-        a split sheet"). Keyed by row so switching rows starts a fresh form. */}
-    <SplitSheetContent>
-      <SecretDialog
-        key={dialogRow?.identifier ?? 'new'}
-        presentation="sheet"
-        onSavingChange={setEditorSaving}
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        projectId={projectId}
-        row={dialogRow}
-        connectors={connectorsQuery.data?.connectors ?? []}
-        connectorsLoading={connectorsQuery.isLoading}
-        onSaved={refreshSecretsAndProviders}
-      />
-    </SplitSheetContent>
+  );
+
+  // The agent editor is itself a dialog: a split sheet inside it broke its
+  // layout. There the editor opens as a second, stacked modal.
+  if (agentGrant) {
+    return (
+      <AgentSecretsRows.Provider value>
+        {page}
+        <SecretDialog key={dialogRow?.identifier ?? 'new'} presentation="modal" {...editorProps} />
+      </AgentSecretsRows.Provider>
+    );
+  }
+
+  return (
+    <SplitSheet
+      open={dialogOpen}
+      onOpenChange={(next) => {
+        if (!next && editorSaving) return;
+        setDialogOpen(next);
+      }}
+      size="lg"
+      className="flex-1"
+    >
+      <SplitSheetMain>{page}</SplitSheetMain>
+      {/* The editor takes a column beside the table (Jay, 2026-10-14: "inside
+          a split sheet"). Keyed by row so switching rows starts a fresh form. */}
+      <SplitSheetContent>
+        <SecretDialog
+          key={dialogRow?.identifier ?? 'new'}
+          presentation="sheet"
+          onSavingChange={setEditorSaving}
+          {...editorProps}
+        />
+      </SplitSheetContent>
     </SplitSheet>
   );
 }
@@ -691,6 +722,13 @@ function SecretsAccessInfo() {
   );
 }
 
+/**
+ * The agent editor's Secrets pane: rows of the settings card, as on its General
+ * page. The name with who can use it under it, then the agent's switch on the
+ * row's right edge. No delivery: every row there reaches the sandbox.
+ */
+export const AgentSecretsRows = createContext(false);
+
 function statusLabel(row: SecretRow): string {
   if (row.system) return row.configured ? 'Managed by Kortix' : 'Not set';
   return row.configured ? 'Set' : 'Not set';
@@ -758,9 +796,11 @@ const IDENTIFIER_CELL_COMPACT = 'min-w-0 flex-1';
  * an `li`, its cells are blocks. Elsewhere they stay table rows and cells.
  */
 function SecretRowEl({ compact, children }: { compact: boolean; children: ReactNode }) {
+  const agentRows = useContext(AgentSecretsRows);
   if (!compact) return <TableRow>{children}</TableRow>;
   return (
-    <li data-slot="secret-row" className="flex min-h-16 items-center gap-4 px-4 py-3">
+    // An agent's rows stand as tall as a two-line `SettingsRow` (its General page), with or without the second line.
+    <li data-slot="secret-row" className={cn('flex items-center gap-4 px-4 py-3', agentRows ? 'min-h-16.75' : 'min-h-16')}>
       {children}
     </li>
   );
@@ -793,6 +833,15 @@ function SecretCellEl({
   );
 }
 
+/** A secret's name: a row title in the agent's settings, code in the tables. */
+function SecretName({ agentRows, children }: { agentRows: boolean; children: string }) {
+  return agentRows ? (
+    <span className="text-foreground truncate text-sm font-medium">{children}</span>
+  ) : (
+    <code className="text-foreground truncate font-mono text-xs">{children}</code>
+  );
+}
+
 /**
  * A granted identifier the project no longer declares: its name, the Missing
  * mark, and the grant checkbox to revoke it. It has no value, delivery or
@@ -807,13 +856,14 @@ function MissingSecretRow({
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const control = grantSwitch?.(identifier);
-  const compact = useSettingsPageColumn() !== null;
+  const agentRows = useContext(AgentSecretsRows);
+  const compact = useSettingsPageColumn() !== null || agentRows;
   return (
     <SecretRowEl compact={compact}>
       <SecretCellEl compact={compact} className={cn(compact ? IDENTIFIER_CELL_COMPACT : 'max-w-[260px]', 'align-middle')}>
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex min-w-0 items-center gap-1.5">
-            <code className="text-foreground truncate font-mono text-xs">{identifier}</code>
+            <SecretName agentRows={agentRows}>{identifier}</SecretName>
             <Badge variant="destructive" size="xs">
               {tI18nComplete.raw('text6be36ca49ee8')}
             </Badge>
@@ -870,7 +920,21 @@ export function SecretTableRow({
   // The settings page's one column: the identifier takes
   // what the other columns leave, its second line carries the value and the
   // access, and the audience wraps, so the row menu stays inside the column.
-  const compact = useSettingsPageColumn() !== null;
+  const agentRows = useContext(AgentSecretsRows);
+  const compact = useSettingsPageColumn() !== null || agentRows;
+  const agentNames =
+    row.agents == null
+      ? null
+      : tSecrets('agentAccess', {
+          agents: row.agents === 'all' ? tSecrets('allAgents') : row.agents.join(', ') || tSecrets('noAgents'),
+        });
+  // An unset secret's one next step: Set value, on the row's end. No "Not set" word beside it.
+  const setValueButton =
+    !row.configured && canManageShared && !row.undecryptable && !row.mineUndecryptable ? (
+      <Button variant="secondary" onClick={onEdit}>
+        {tI18nComplete.raw('text58bf3410b028')}
+      </Button>
+    ) : null;
 
   // The viewer's own override first: it is what their sessions read, and
   // only they can delete it. A broken shared value shows once it is gone.
@@ -883,14 +947,8 @@ export function SecretTableRow({
     />
   ) : row.undecryptable ? (
     <UndecryptableValue onAction={canManageShared ? onEdit : undefined} />
-  ) : !row.configured && canManageShared ? (
-    // An unset secret's one next step, on the row rather than only in the menu.
-    <span className="flex items-center gap-2">
-      {statusLabel(row)}
-      <Button variant="ghost" onClick={onEdit}>
-        {tI18nComplete.raw('text58bf3410b028')}
-      </Button>
-    </span>
+  ) : setValueButton ? (
+    compact ? null : setValueButton
   ) : (
     statusLabel(row)
   );
@@ -914,20 +972,41 @@ export function SecretTableRow({
           read as fifteen. `→ key` still gets its own muted line, but only on
           the rows where the key actually differs from the identifier. */}
       <SecretCellEl compact={compact} className={cn(compact ? IDENTIFIER_CELL_COMPACT : 'max-w-[260px]', 'align-middle')}>
-        <div className="flex min-w-0 flex-col gap-0.5">
+        <div className={cn('flex min-w-0 flex-col', agentRows ? 'gap-0' : 'gap-0.5')}>
           <div className="flex min-w-0 items-center gap-1.5">
-            <code className="text-foreground truncate font-mono text-xs">{row.identifier}</code>
+            <SecretName agentRows={agentRows}>{row.identifier}</SecretName>
             <SecretMarks row={row} />
           </div>
           {distinctKey && (
             <code className="text-muted-foreground truncate font-mono text-xs">→ {row.key}</code>
           )}
-          {compact ? (
+          {agentRows ? (
+            <>
+              {row.mineUndecryptable || row.undecryptable ? (
+                <span className="text-muted-foreground flex items-center gap-2 text-xs">{valueContent}</span>
+              ) : row.configured ? (
+                <span className="text-muted-foreground truncate text-xs leading-normal">
+                  {row.system ? (
+                    statusLabel(row)
+                  ) : (
+                    <AudienceText visibility={audienceVisibility(row.sharedWith, viewerId)} labels={row.sharedWith.map((share) => share.label)} />
+                  )}
+                  {agentNames ? ` · ${agentNames}` : null}
+                  {row.usable ? null : ` · ${tSharing('notSharedWithYou')}`}
+                </span>
+              ) : null}
+              {deliveryWarnings}
+            </>
+          ) : compact ? (
             <>
               <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-                {/* The Value cell's own content (an unset or unreadable value keeps its action), then the delivery. */}
-                <span className="flex shrink-0 items-center gap-2">{valueContent}</span>
-                <span aria-hidden="true">·</span>
+                {/* The Value cell's own content (an unreadable value keeps its action), then the delivery. */}
+                {valueContent ? (
+                  <>
+                    <span className="flex shrink-0 items-center gap-2">{valueContent}</span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                ) : null}
                 <span className="truncate">{delivery.label}</span>
               </div>
               {deliveryWarnings}
@@ -950,24 +1029,24 @@ export function SecretTableRow({
           </TableCell>
         </>
       )}
+      {compact && setValueButton ? <SecretCellEl compact={compact}>{setValueButton}</SecretCellEl> : null}
       <SecretCellEl compact={compact} className={cn('align-middle', compact && 'max-w-[45%] whitespace-normal')}>
-        {row.configured ? (
+        {agentRows ? null : row.configured ? (
           <div className="flex flex-col items-start gap-1">
             <AudienceBadge
               visibility={audienceVisibility(row.sharedWith, viewerId)}
               labels={row.sharedWith.map((share) => share.label)}
             />
-            {row.agents != null && (
+            {agentNames && (
               <span className="text-muted-foreground text-xs">
-                {tSecrets('agentAccess', { agents: row.agents === 'all'
-                  ? tSecrets('allAgents') : row.agents.join(', ') || tSecrets('noAgents') })}
+                {agentNames}
               </span>
             )}
             {row.usable ? null : (
               <span className="text-muted-foreground text-xs">{tSharing('notSharedWithYou')}</span>
             )}
           </div>
-        ) : (
+        ) : compact && setValueButton ? null : (
           // No value, so nobody receives it yet: say so instead of a blank cell.
           <Hint label={tSecrets('deliveredOnceSet')} side="top">
             <span className="text-muted-foreground text-xs">
@@ -977,14 +1056,6 @@ export function SecretTableRow({
           </Hint>
         )}
       </SecretCellEl>
-      {grantSwitch ? (
-        <SecretCellEl compact={compact} className="text-right align-middle">
-          <Switch
-            {...grantSwitch(row.identifier)}
-            aria-label={tI18nComplete('textd4170e74c3b0', { value0: row.identifier })}
-          />
-        </SecretCellEl>
-      ) : null}
       <SecretCellEl compact={compact}>
         {/* In the card a row without the menu keeps its width, so every row's audience ends on one edge. */}
         {!canManageShared ? (compact ? <span aria-hidden className="block w-[29px]" /> : null) : (
@@ -1023,6 +1094,15 @@ export function SecretTableRow({
           </DropdownMenu>
         )}
       </SecretCellEl>
+      {/* On the row's right edge, in one column with every other switch of the settings. */}
+      {grantSwitch ? (
+        <SecretCellEl compact={compact} className="flex items-center">
+          <Switch
+            {...grantSwitch(row.identifier)}
+            aria-label={tI18nComplete('textd4170e74c3b0', { value0: row.identifier })}
+          />
+        </SecretCellEl>
+      ) : null}
     </SecretRowEl>
   );
 }
@@ -1599,8 +1679,7 @@ function SecretDialog({
                 projectId={projectId}
                 value={audience}
                 onChange={setAudience}
-                canShare
-                accountId={accountId}
+                disabledAudiences={accountId ? undefined : ['members']}
                 everyoneLabel={tSharing('everyone', { project: projectName })}
                 disabled={save.isPending}
               />
@@ -1957,7 +2036,7 @@ function SecretDialog({
             </ModalHeader>
             <form onSubmit={handleSubmit} autoComplete="off">
               <ModalBody className="max-h-[60vh] space-y-4 overflow-y-auto">{fields}</ModalBody>
-              <ModalFooter className="sm:justify-between">
+              <ModalFooter>
                 {cancelButton}
                 {saveButton}
               </ModalFooter>

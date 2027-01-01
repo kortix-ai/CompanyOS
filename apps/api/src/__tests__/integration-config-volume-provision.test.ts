@@ -104,7 +104,8 @@ const actualStore = await import('../config-releases/store');
 mock.module('../config-releases/store', () => ({ ...actualStore, getConfigArchiveStore: () => archive }));
 
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, configVolumes, platinumVolumeDeletions, projectGitConnections, projectMembers, projects } = await import('@kortix/db');
+const { projectFolderCopyOf } = await import('../drives/project-folder');
+const { accountMembers, configVolumes, drives, platinumVolumeDeletions, projectGitConnections, projectMembers, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { app } = await import('../index');
@@ -120,11 +121,14 @@ const { runProvision } = await import('../projects/provision-core');
 const { deleteProjectRows, projectsView } = await import('../workspaces/rows');
 
 const NOT_CONFIGURED = { error: 'Managed git provider "github" is not configured on this server' };
-/** The starter files that are no config path: they stay out of the config volume. */
+/** The starter files that are no config path: they are in `/Project`, not on the config volume. */
 const NOT_CONFIG = ['.gitignore', 'README.md', 'memory/MEMORY.md'];
 const STARTER_AUTHOR = { kind: 'system', id: 'starter', label: 'Kortix' };
 
 const fake = fakePlatinum();
+// Files too: `/Project` holds what the config volume does not.
+fake.opensDrives = true;
+fake.storesDriveWrites = true;
 const saved = { configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
 const root = mkdtempSync(join(tmpdir(), 'kortix-config-volume-provision-'));
 const previousCacheDir = process.env.KORTIX_GIT_CACHE_DIR;
@@ -231,9 +235,12 @@ describe('no managed git backend, config volumes the default', () => {
     expect((await projectsOf(o.accountId)).map((p) => p.projectId)).toEqual([projectId]);
     expect(await connectionOf(projectId)).toBeNull();
 
-    // One new volume; its head holds every starter file that is a config path, byte for byte.
-    expect(fake.volumes.size).toBe(volumesBefore + 1);
+    // Two new volumes: the config volume, whose head holds every starter file that is a config path, byte for byte,
+    // and Files, whose /Project holds the others.
+    expect(fake.volumes.size).toBe(volumesBefore + 2);
     const row = await volumeOf(projectId);
+    const [files] = await db.select({ volume: drives.platinumVolumeName }).from(drives).where(eq(drives.projectId, projectId));
+    expect(volumeState(files!.volume).paths).toEqual(['Project/.gitignore', 'Project/Memory/MEMORY.md', 'Project/README.md']);
     expect(row?.headVersionId).toMatch(/^vc_/);
     // The volume keeps every version (plan task P2.2): storage's default keeps only the newest 50 and the last 7 days.
     expect(fake.retentions.get(row!.volumeId)).toEqual({ mode: 'never_expire' });
@@ -252,6 +259,7 @@ describe('no managed git backend, config volumes the default', () => {
     const metadata = stored!.metadata as Record<string, any>;
     expect(metadata.git).toEqual({ seed: expect.objectContaining({ seeded: true, expected: true, reason: 'seeded' }) });
     expect(metadata.experimental).toMatchObject({ config_volume: true });
+    expect(projectFolderCopyOf(metadata)).toEqual({ copied: '', copying: [] });
     expect(metadata.default_agent).toBeTruthy();
     expect(metadata.default_agent).toBe(defaultAgentFromSeedFiles(starter.files, 'kortix.yaml'));
 
@@ -360,7 +368,8 @@ describe('no managed git backend, config volumes the default', () => {
     expect(again.status).toBe(201);
     // The replay reads the caller's role from its grant: the create made the caller the workspace's manager.
     expect(again.body).toMatchObject({ project_id: first.body.project_id, repo_url: '', push_token: null, repo_id: null, seeded: true, project_role: 'manager' });
-    expect(fake.volumes.size).toBe(volumesBefore + 1);
+    // The config volume and Files, once.
+    expect(fake.volumes.size).toBe(volumesBefore + 2);
   });
 
   test('a retry while the first create still runs: 409 provision_in_flight; the first then answers 201', async () => {
@@ -801,4 +810,70 @@ describe('created with path_access on: the workspace starts closed (AD55)', () =
     expect((stored!.metadata as Record<string, any>).experimental).not.toHaveProperty('path_access');
     expect(await grantsOf(created.body.project_id)).toEqual([]);
   });
+});
+
+
+describe('fresh eval trial workspace (KRTX-5923)', () => {
+  for (const mode of ['volume', 'volume-opt-out', 'git']) {
+    const volumeBacked = mode !== 'git';
+    const pathAccess = mode !== 'volume-opt-out';
+    test(`seeds config before copying flags: ${mode} job`, async () => {
+      const { prepareTrialWorkspace } = await import('../projects/evals/trial-workspace');
+      const { EvalJobConfigSchema } = await import('@kortix/api-contract');
+      const { evalJobs, evalTrials } = await import('@kortix/db');
+      backendConfigured = true;
+      config.KORTIX_CONFIG_VOLUMES = '';
+      const bare = join(root, `trial-${++seq}.git`);
+      execFileSync('git', ['init', '-q', '--bare', '--initial-branch=main', bare]);
+      nextRepo = `file://${bare}`;
+      const o = await owner();
+      const created = await provision(o.secret, { name: 'Eval job', starter_template: 'minimal' });
+      expect(created.status).toBe(201);
+      const [jobProject] = await db.select().from(projectsView).where(eq(projectsView.projectId, created.body.project_id));
+      if (!jobProject) throw new Error('missing job project');
+      if (volumeBacked) {
+        const { writeProjectFeatureFlag } = await import('../feature-flags/write');
+        await writeProjectFeatureFlag(jobProject.projectId, 'config_volume', true, { operatorChecked: true });
+        expect(await volumeOf(jobProject.projectId)).not.toBeNull();
+      }
+      // Deliberately put path_access first: stored JSON order is not dependency order.
+      jobProject.metadata = { experimental: volumeBacked ? { path_access: pathAccess, config_volume: true } : {} };
+      const [job] = await db.insert(evalJobs).values({ projectId: jobProject.projectId, accountId: o.accountId, jobName: 'synthetic-fresh', config: EvalJobConfigSchema.parse({}), folder: '/Evals/synthetic', status: 'running', createdBy: o.userId }).returning();
+      if (!job) throw new Error('missing eval job');
+      const [trial] = await db.insert(evalTrials).values({ jobId: job.jobId, projectId: jobProject.projectId, trialName: 'synthetic-fresh', taskName: 'seeded', taskRef: { kind: 'repo', path: 'evals/seeded' }, agent: 'worker', attempt: 1, status: 'starting' }).returning();
+      if (!trial) throw new Error('missing eval trial');
+      const seed = [{ path: 'kortix.yaml', content: 'project:\n  name: Seeded trial\ndefault_agent: seeded\nagents:\n  seeded:\n    prompt: Answer briefly.\n' }];
+      // Exercise real provisioning, seed commits and imports; skip only the billing step.
+      const input = { trialId: trial.trialId, jobId: job.jobId, jobProject, ownerUserId: o.userId, task: { name: 'seeded', kortix: { workspace: 'fresh' as const, budgetUsd: null, flags: [] } }, seed };
+      const { trialWorkspaceIds } = await import('../projects/evals/trial-workspace');
+      const ids = trialWorkspaceIds(trial.trialId);
+      // prepare's provisioning step uses the same real local git backend.
+      await prepareTrialWorkspace(input, null);
+      const provisioned = await prepareTrialWorkspace(input, { account_id: ids.accountId, project_id: ids.projectId, funded: true });
+      const prepared = await prepareTrialWorkspace(input, provisioned.state);
+      expect(prepared.state).toMatchObject({ funded: true, provisioned: true, flags_set: true, seeded: true });
+      if (!prepared.project) throw new Error('missing trial project');
+      const projectId = prepared.project.projectId;
+      const volume = await volumeOf(projectId);
+      if (volumeBacked) {
+        expect(volume).not.toBeNull();
+        if (!volume?.headVersionId) throw new Error('missing trial volume head');
+        const files = fake.volumes.get(volume.volumeId)?.get(volume.headVersionId);
+        if (!files) throw new Error('missing volume files');
+        if (pathAccess) {
+          expect([...files.keys()]).toContain('agents/seeded.yaml');
+          const agent = files.get('agents/seeded.yaml');
+          expect(typeof agent === 'string' ? agent : new TextDecoder().decode(agent)).toContain('Answer briefly.');
+        } else {
+          expect([...files.keys()]).not.toContain('agents/seeded.yaml');
+          const manifest = files.get('kortix.yaml');
+          expect(typeof manifest === 'string' ? manifest : new TextDecoder().decode(manifest)).toBe(seed[0]?.content ?? '');
+          expect(prepared.project.metadata).toMatchObject({ experimental: { path_access: false, config_volume: true } });
+        }
+      } else {
+        expect(volume).toBeNull();
+        expect(execFileSync('git', ['--git-dir', bare, 'show', 'main:kortix.yaml']).toString()).toBe(seed[0]?.content ?? '');
+      }
+    });
+  }
 });

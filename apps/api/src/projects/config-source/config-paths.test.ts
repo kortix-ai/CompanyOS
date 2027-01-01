@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { CONFIG_PATH_CONTROL_CHARACTER } from '@kortix/api-contract';
 import { KORTIX_JSON_SCHEMA, readEvalSuites, resolveManifestImports, validateManifest, walkRepositoryPaths } from '@kortix/manifest-schema';
 import { canonicalTreePath } from '../../shared/config-folders';
-import { configPathClass, configPathsByName, configReferences, contentDeclarations, isCanonicalPath, isConfigPath, isContentPath, levelOpensPath, manifestReferences, misspelledReferences, namesContent, openedPath, type ConfigPathRules } from './config-paths';
+import { BOX_COMMAND_KEYS, boxCommandKeys, configPathClass, configPathsByName, configReferences, contentDeclarations, isCanonicalPath, isConfigPath, isContentPath, levelOpensPath, manifestReferences, misspelledReferences, namesContent, openedPath, type ConfigPathRules } from './config-paths';
 
 const classes = (paths: string[], rules?: ConfigPathRules) => Object.fromEntries(paths.map((p) => [p, configPathClass(p, rules)]));
 const notConfig = (paths: string[], rules?: ConfigPathRules) => paths.filter((p) => isConfigPath(p, rules));
@@ -637,5 +637,17 @@ describe('the text of a command the config runs is no boundary (A4.9, decision A
 
   test('the schema-driven pin: every command field of the manifest schema names where it runs (COMMAND_EXECUTORS)', () => {
     expect(schemaCommandFields()).toEqual(Object.keys(COMMAND_EXECUTORS).sort());
+  });
+
+  test('BOX_COMMAND_KEYS is every command field that runs in a box: the schema\'s but an App\'s own, and sandbox.on_boot', () => {
+    const fields = schemaCommandFields().filter((field) => !field.startsWith('apps.'));
+    const keys = fields.map((field) => field.replace(/\.setup\[\*\].*$/, '.setup').replaceAll('[*]', '.*'));
+    expect([...new Set([...keys, 'sandbox.on_boot'])].sort()).toEqual([...BOX_COMMAND_KEYS].sort());
+  });
+
+  test('boxCommandKeys: each key that is set, whatever its shape; a blank or empty one and an App command are none', () => {
+    expect(boxCommandKeys({ ...everyCommand('x', 'y'), sandbox: { on_boot: 'x', templates: [{ slug: 'a', entrypoint: 'x' }] } })).toEqual([...BOX_COMMAND_KEYS]);
+    expect(boxCommandKeys({ environments: { base: { setup: 'pnpm i' } }, agents: { a: { run: { odd: true } } } })).toEqual(['agents.*.run', 'environments.*.setup']);
+    expect(boxCommandKeys({ sandbox: { on_boot: '  ' }, environments: { base: { setup: [], entrypoint: null }, none: null }, agents: { a: { workspace: 'branch' } }, apps: { site: { command: ['x'], build_command: 'x' } } })).toEqual([]);
   });
 });

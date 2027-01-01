@@ -1,9 +1,9 @@
 'use client';
 
 import { sessionLogTurns, type SessionLogTurn } from '@kortix/sdk';
-import { useSessionView } from '@kortix/sdk/react';
+import { useSessionPrompts, useSessionView } from '@kortix/sdk/react';
 import { CaretDownIcon, ChatsCircleIcon } from '@phosphor-icons/react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { ProjectScope } from '../../internal/project-scope';
@@ -13,8 +13,11 @@ import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import Loading from '../../primitives/loading';
 import { Skeleton } from '../../primitives/skeleton';
+import { usePlanInChat } from '../thread/plan-surface';
+import { TranscriptFloatContext, TranscriptFloatRow } from '../thread/transcript-float';
 import { SessionTurn } from '../thread/transcript';
 import { SESSION_TRANSCRIPT_CLASS } from '../thread/session-transcript-class';
+import { planAnchorOf, usePublishSessionPlan } from '../turn/session-plan';
 import '../tool/tools/register';
 
 /** The live thread is read at most once per this window while a turn streams. */
@@ -39,6 +42,7 @@ export function SessionPeek({
   working = false,
   onActivity,
   density = 'default',
+  showPending = false,
   className,
 }: {
   projectId: string;
@@ -49,14 +53,21 @@ export function SessionPeek({
   onActivity?: () => void;
   /** `compact`: the narrow gutters of a side sheet, as `SessionThread`'s density. */
   density?: 'default' | 'compact';
+  /** Draw a message the session accepted before its log holds it: the host has a composer under the view. */
+  showPending?: boolean;
   className?: string;
 }) {
   const t = useTranslations('multiAgent.subagent');
-  const view = useSessionView(projectId, sessionId, { throttleMs: PEEK_THROTTLE_MS });
+  const inbox = useSessionPrompts(projectId, sessionId, { enabled: showPending });
+  const view = useSessionView(projectId, sessionId, { throttleMs: PEEK_THROTTLE_MS, ...(showPending ? { prompts: inbox } : {}) });
   const turns = useMemo<SessionLogTurn[]>(
     () => (view.thread ? sessionLogTurns(view.thread, { foldCompactions: true, busy: working }) : []),
     [view.thread, working],
   );
+  const float = useContext(TranscriptFloatContext);
+  const threadId = view.thread?.thread_id ?? sessionId;
+  usePublishSessionPlan(threadId, turns);
+  const planAnchorId = planAnchorOf(turns, usePlanInChat());
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   // Scrolled up by more than half a screen: a round button brings the reader back to the newest message.
@@ -109,7 +120,7 @@ export function SessionPeek({
           <EmptyState size="sm" icon={ChatsCircleIcon} title={t('emptyTitle')} description={t('emptyDescription')} />
         </div>
       ) : (
-        <ProjectScope projectId={projectId} sessionId={sessionId}>
+        <ProjectScope key={`${projectId}:${sessionId}`} projectId={projectId} sessionId={sessionId} embedded>
           <div
             ref={scrollRef}
             onScroll={(event) => {
@@ -119,10 +130,11 @@ export function SessionPeek({
               setAway(gap > node.clientHeight / 2);
             }}
             data-testid="session-peek-scroll"
+            data-embedded-session=""
             // \`relative\`: an absolute node deep in the transcript (an \`sr-only\` label) scrolls with it, never spills out of it.
             className="relative min-h-0 flex-1 overflow-y-auto"
           >
-            <div className={cn(SESSION_TRANSCRIPT_CLASS, 'pb-6')}>
+            <div className={cn(SESSION_TRANSCRIPT_CLASS, float ? 'pb-14' : 'pb-6')}>
               {view.hasOlder && (
                 <div className="mb-4 flex justify-center">
                   <Button
@@ -147,10 +159,10 @@ export function SessionPeek({
                       key={turn.id}
                       turn={turn}
                       turnOutcome={TURN_OUTCOME}
-                      sessionId={view.thread?.thread_id ?? sessionId}
+                      sessionId={threadId}
                       sessionStatus={undefined}
                       isLast={last}
-                      ownsPlan={false}
+                      ownsPlan={turn.id === planAnchorId}
                       permissions={NO_REQUESTS}
                       questions={NO_REQUESTS}
                       isFirstTurn={index === 0}
@@ -172,28 +184,33 @@ export function SessionPeek({
         </ProjectScope>
       )}
       {view.status === 'ready' && (
-        <div className={cn('absolute inset-x-0 bottom-3 z-20 flex justify-center', !away && 'pointer-events-none')}>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={t('scrollToBottom')}
-            aria-hidden={!away}
-            tabIndex={away ? undefined : -1}
-            data-testid="session-peek-to-bottom"
-            className={cn(
-              'hit-area-2 bg-popover hover:bg-muted rounded-full',
-              'transition-[opacity,scale] ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transition-opacity',
-              away ? 'duration-normal scale-100 opacity-100' : 'duration-fast scale-[0.97] opacity-0',
-            )}
-            onClick={() => {
-              const node = scrollRef.current;
-              if (!node) return;
-              pinned.current = true;
-              node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' });
-            }}
-          >
-            <CaretDownIcon className="size-4" />
-          </Button>
+        <div className={cn('pointer-events-none absolute inset-x-0 z-20 flex justify-center', float ? 'bottom-2' : 'bottom-3')}>
+          <TranscriptFloatRow
+            float={float}
+            button={
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={t('scrollToBottom')}
+                aria-hidden={!away}
+                tabIndex={away ? undefined : -1}
+                data-testid="session-peek-to-bottom"
+                className={cn(
+                  'hit-area-2 bg-background hover:bg-background dark:bg-background dark:hover:bg-background rounded-full',
+                  'transition-[opacity,scale] ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transition-opacity',
+                  away ? 'duration-normal pointer-events-auto scale-100 opacity-100' : 'duration-fast pointer-events-none scale-[0.97] opacity-0',
+                )}
+                onClick={() => {
+                  const node = scrollRef.current;
+                  if (!node) return;
+                  pinned.current = true;
+                  node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' });
+                }}
+              >
+                <CaretDownIcon className="size-4" />
+              </Button>
+            }
+          />
         </div>
       )}
     </div>

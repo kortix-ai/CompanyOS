@@ -108,6 +108,7 @@ import { buildDenialError } from '../iam/denial-message';
 import { logger } from '../lib/logger';
 import { db, withDbTransaction } from '../shared/db';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
+import { TimeoutError, withTimeout } from '../shared/with-timeout';
 import type { MergeChangeRequestResult, MergeRefusal } from './change-request-merge';
 import {
   HELD_CHANGE_KEY,
@@ -115,6 +116,7 @@ import {
   HELD_MERGE_KEY,
   OPENED_BY_SESSION_KEY,
   PERSON_HELD_HEAD_REF,
+  heldMergeLive,
   insertChangeRequest,
   isHeldChangeRequest,
   recordChangeRequestMerge,
@@ -518,13 +520,6 @@ function descriptionAfter(previous: string, message: string): string {
   return boundConfigMessage(`${previous}\n${message}`, CONFIG_CHANGE_MAX_MESSAGE_BYTES, ATTRIBUTION_LIMITS.message);
 }
 
-/** A live merge claim (`held_merge`) on the row at `now`. */
-function mergeClaimLive(row: Pick<ChangeRequestRow, 'metadata'>, now: Date): boolean {
-  const claim = (row.metadata as Record<string, unknown> | null)?.[HELD_MERGE_KEY] as { expires_at?: unknown } | undefined;
-  const expires = typeof claim?.expires_at === 'string' ? Date.parse(claim.expires_at) : Number.NaN;
-  return Number.isFinite(expires) && expires > now.getTime();
-}
-
 /** One row a hold writes: a path's bytes and mode (null for a remove) and the version its write read. */
 interface HeldRow {
   path: string;
@@ -614,7 +609,7 @@ export async function holdConfigChange(input: {
       if (!lock?.locked) return busy(`Another config write of this ${sessionId ? 'session' : 'person'} is being held right now. Nothing was saved. Try again.`);
       const now = new Date();
       const open = await openHeldChange(project.projectId, key, { forUpdate: true });
-      if (open && mergeClaimLive(open, now)) {
+      if (open && heldMergeLive(open, now)) {
         return busy(`A person is merging change request #${open.number} right now. Nothing was saved. Try again after the merge.`);
       }
       // A held copy that is no longer the open held change (merged, closed, or another one): the write reads again.
@@ -885,6 +880,17 @@ export type HeldMergeRefusal = Omit<MergeRefusal, 'status'> & { status: MergeRef
 
 function refuse<S extends HeldMergeRefusal['status']>(status: S, code: string, body: Record<string, unknown>): HeldMergeRefusal & { status: S } {
   return { ok: false, status, code, body: { ...body, code } };
+}
+
+/**
+ * 409 `CR_HELD_MERGE_BUSY`, the answer of a merge that outlasts its request
+ * (the deadline): it runs on under its claim, as a second merge hears. The
+ * request reads `merging` until it ends.
+ */
+export function heldMergeRunsOn(cr: Pick<ChangeRequestRow, 'number'>): HeldMergeRefusal & { status: 409 } {
+  return refuse(409, 'CR_HELD_MERGE_BUSY', {
+    error: `Change request #${cr.number} is still merging. Read it again: it is merged once its status says so, and it can merge again once it is open and no longer merging.`,
+  });
 }
 
 /** 404 `config_file_not_found`: the merging person's agent and skill scope hides a held path. As a file route answers a hidden path, no path is named. */
@@ -1574,6 +1580,8 @@ export interface HeldDiff {
   deletions: number;
   patch: string;
   patch_truncated: boolean;
+  /** Open only: the `ref` the file routes serve the proposed files at ({@link heldFilesRef}). */
+  files_ref?: string;
 }
 
 /** A refusal is 409: `CR_HELD_FILES_GONE` or `CR_HELD_BASE_UNAVAILABLE`. A volume outage throws (503). */
@@ -1640,15 +1648,68 @@ export async function heldChangeDiff(
       if (!record.version_id) return filesGone(cr);
       return { ok: true, diff: await versionDiff(cv, project, record.version_id, hide, viewHides) };
     }
-    const files = await heldFilesOf(cr.crId);
-    if (files.length === 0) return filesGone(cr);
-    const scoped = hide ? await hiddenInHeldChange(cv, () => heldChangeHead(cv), project, record, files, hide) : null;
-    const hidden = eitherHides(scoped, viewHides);
-    return { ok: true, diff: await openDiff(cv, record.base, hidden ? files.filter((f) => !hidden(f.path)) : files) };
+    const files = await visibleHeldFiles(cv, project, cr, record, hide, viewHides);
+    if (!files) return filesGone(cr);
+    return { ok: true, diff: { ...(await openDiff(cv, record.base, files)), files_ref: heldFilesRef(cr.crId, files) } };
   } catch (error) {
     if (isUnknownVersion(error)) return baseUnavailable(cr);
     throw volumeReadUnavailable(project.projectId, error) ?? error;
   }
+}
+
+/** The files of open held request `cr` its caller sees (`hide`, `viewHides`: {@link heldChangeDiff}); null when it holds none. */
+async function visibleHeldFiles(
+  cv: ConfigVolume,
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
+  cr: ChangeRequestRow,
+  record: HeldChangeRecord,
+  hide: HeldScope | undefined,
+  viewHides: HiddenPaths,
+): Promise<HeldFile[] | null> {
+  const files = await heldFilesOf(cr.crId);
+  if (files.length === 0) return null;
+  const scoped = hide ? await hiddenInHeldChange(cv, () => heldChangeHead(cv), project, record, files, hide) : null;
+  const hidden = eitherHides(scoped, viewHides);
+  return hidden ? files.filter((f) => !hidden(f.path)) : files;
+}
+
+/**
+ * The `ref` of the files open held request `crId` proposes: `held:<cr_id>:`
+ * and a digest of the paths and bytes the caller sees. A later write to one
+ * of them makes another ref, so a client never keeps the earlier text.
+ */
+function heldFilesRef(crId: string, visible: HeldFile[]): string {
+  const digest = createHash('sha256');
+  for (const f of visible) digest.update(`${f.path}\0${heldDigest(f.content)}\0`);
+  return `${HELD_HEAD_REF_PREFIX}${crId}:${digest.digest('hex').slice(0, 16)}`;
+}
+
+/** The change request a `held:` ref names ({@link heldFilesRef}), or `person` or a session id for a `head_ref`, which names no files. */
+export function heldRefTarget(ref: string): string | null {
+  return ref.startsWith(HELD_HEAD_REF_PREFIX) ? ref.slice(HELD_HEAD_REF_PREFIX.length).replace(/:.*/, '') : null;
+}
+
+/**
+ * The bytes held request `cr` proposes at `path`, for the file routes. Null,
+ * a missing file, unless `ref` is the {@link heldFilesRef} of what the caller
+ * sees now: so it serves no path the diff leaves out (`hide`, `viewHides`:
+ * {@link heldChangeDiff}), and no text a diff read earlier did not show.
+ */
+export async function heldChangeFile(
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
+  cr: ChangeRequestRow,
+  ref: string,
+  path: string,
+  hide: HeldScope,
+  viewHides: HiddenPaths,
+): Promise<Uint8Array | null> {
+  const record = cr.status === 'open' ? heldChangeOf(cr) : null;
+  const cv = record && (await findConfigVolume(project.projectId));
+  if (!record || !cv) return null;
+  // ponytail: reads the whole change per file (at most 500 files, 25 MiB), digest it in SQL and read one row if previews get slow.
+  const files = await visibleHeldFiles(cv, project, cr, record, hide, viewHides);
+  if (!files || heldFilesRef(cr.crId, files) !== ref) return null;
+  return files.find((f) => f.path === path)?.content ?? null;
 }
 
 async function openDiff(cv: ConfigVolume, base: string, held: HeldFile[]): Promise<HeldDiff> {
@@ -1744,6 +1805,18 @@ async function versionDiff(
   };
 }
 
+/**
+ * How long a preview waits for the config volume. Reading a change request
+ * must not hang on storage: past this, the answer says it was not checked.
+ */
+const PREVIEW_BUDGET_MS = 3_000;
+let previewBudgetMs = PREVIEW_BUDGET_MS;
+
+/** Tests set a budget of a few ms; null sets it back. */
+export function setHeldPreviewBudgetForTests(ms: number | null): void {
+  previewBudgetMs = ms ?? PREVIEW_BUDGET_MS;
+}
+
 /** The merge preview route's body for a held change. */
 export interface HeldMergePreview {
   base_sha: string;
@@ -1753,22 +1826,56 @@ export interface HeldMergePreview {
   can_merge: boolean;
   conflicts: string[];
   is_up_to_date: boolean;
+  /** The config volume did not answer: nobody compared the files. Absent: they were compared. */
+  checked?: false;
 }
 
 /**
- * The merge preview of held request `cr`, read from Postgres only (no volume
- * read): `base_sha` the recorded head, `merge_base` the held base. Open on a
- * workspace served from its volume: `can_merge` true and no conflict named;
- * a file another write moved since the base shows at the merge (409
- * `MERGE_CONFLICT`). Merged or closed: `can_merge` false.
+ * The merge preview of held request `cr`. Open, on a workspace served from
+ * its volume: the merge's own check, before anyone merges. `base_sha` is the
+ * live head, `merge_base` the held base; a held path another write moved
+ * since the base it was written on is a conflict ({@link movedSinceTheirBases},
+ * which reads nothing for a base that is the head), and `can_merge` is then
+ * false. Merged or closed: `can_merge` false, no conflict, no volume read.
+ *
+ * `hide` and `viewHides` are the diff's ({@link heldChangeDiff}): a
+ * conflicting path they hide is left out of `conflicts`, and `can_merge`
+ * stays false. Both are asked only when a path conflicts, and within the
+ * limit below: they read the served manifest, so they wait for storage too.
+ *
+ * When the volume does not answer within {@link PREVIEW_BUDGET_MS}, the
+ * request's page still opens: `can_merge` true and no conflict, as for a
+ * change nothing overlaps, with `checked: false`. The merge does its own
+ * check and refuses without an answer, so nothing lands on this guess.
  */
-export async function heldMergePreview(project: ProjectRow, cr: ChangeRequestRow): Promise<HeldMergePreview> {
+export async function heldMergePreview(project: ProjectRow, cr: ChangeRequestRow, hide?: HeldScope, viewHides?: () => Promise<HiddenPaths>): Promise<HeldMergePreview> {
   const record = heldChangeOf(cr);
   const base = record?.base ?? '';
   if (cr.status !== 'open' || !record) {
     return { base_sha: record?.version_id ?? base, head_sha: '', merge_base: base || null, can_fast_forward: false, can_merge: false, conflicts: [], is_up_to_date: cr.status === 'merged' };
   }
   const cv = await servedConfigVolume(project);
-  const head = cv?.head ?? base;
-  return { base_sha: head, head_sha: '', merge_base: base, can_fast_forward: head === base, can_merge: cv !== null, conflicts: [], is_up_to_date: false };
+  const at = (head: string, can: boolean, conflicts: string[]): HeldMergePreview => ({
+    base_sha: head, head_sha: '', merge_base: base, can_fast_forward: head === base, can_merge: can, conflicts, is_up_to_date: false,
+  });
+  if (!cv) return at(base, false, []);
+  const check = async (): Promise<HeldMergePreview> => {
+    const head = servableVolumeHead(await readLiveConfigHead(cv));
+    if (!head) return at(cv.head ?? base, false, []);
+    const files = await heldFilesOf(cr.crId);
+    const conflicts = await movedSinceTheirBases(cv, head, files);
+    if (!conflicts.length) return at(head, files.length > 0, []);
+    const scoped = hide ? await hiddenInHeldChange(cv, async () => head, project, record, files, hide) : null;
+    const hidden = eitherHides(scoped, viewHides ? await viewHides() : null);
+    return at(head, false, hidden ? conflicts.filter((path) => !hidden(path)) : conflicts);
+  };
+  try {
+    return await withTimeout(check(), previewBudgetMs, 'the merge preview');
+  } catch (error) {
+    // A base the volume no longer knows: the merge answers that the base is unavailable.
+    if (isUnknownVersion(error)) return at(cv.head ?? base, false, []);
+    if (!(error instanceof TimeoutError) && !volumeReadUnavailable(project.projectId, error)) throw error;
+    logger.warn(`[held-changes] the merge preview of change request ${cr.crId} was not checked:`, { error: error instanceof Error ? error.message : String(error) });
+    return { ...at(cv.head ?? base, true, []), checked: false };
+  }
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { useStandaloneGoals } from '../sidebar/footer/project-goals-nav';
 import { MY_KORTIX_AGENT_NAME } from '@kortix/shared';
 import type { ReactNode } from 'react';
 
@@ -68,7 +69,7 @@ export function visibleSpaceTabs(
 export function SpacePage({ projectId, slug }: { projectId: string; slug: string }) {
   const t = useTranslations('spaces');
   const config = useProjectConfig(projectId);
-  const goalsOn = useFeatureFlag(projectId, 'goals').enabled;
+  const goalsOn = useStandaloneGoals(projectId);
   const artifactsOn = useFeatureFlag(projectId, 'artifacts').enabled;
   const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_FILE_WRITE).allowed === true;
   const router = useUiRouter();
@@ -174,7 +175,7 @@ function SpaceHeader({ projectId, space }: { projectId: string; space: ManifestS
       className="kx-titlebar-row kx-capability-titlebar @container/space-header relative flex shrink-0 items-center gap-1 px-2"
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
-      <SidebarToggle />
+      <SidebarToggle className="ml-1.5" />
       <div className="kx-titlebar-tabs flex h-10 min-w-0 flex-1 items-center gap-2.5 px-3">
         <h1 className="text-foreground flex min-w-0 shrink-0 items-center gap-1 text-sm font-medium">
           <HashIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
@@ -202,7 +203,7 @@ function SpaceAgents({ projectId, agents }: { projectId: string; agents: string[
     <span role="group" aria-label={t('agents')} className="flex items-center -space-x-1">
       {agents.slice(0, PILE).map((name) => (
         <Link key={name} href={agentHref(projectId, name)} className="rounded-md" aria-label={t('openAgent', { name })}>
-          <AgentMark slug={name} tile={22} className="ring-background ring-2" />
+          <AgentMark slug={name} tile={22} className="bg-background ring-background ring-2" />
         </Link>
       ))}
       {agents.length > PILE ? <PileMore count={agents.length - PILE} /> : null}

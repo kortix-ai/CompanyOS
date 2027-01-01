@@ -54,10 +54,18 @@ flow(
   'CONN-2',
   {
     domain: 'connectors',
-    routes: ['GET /v1/connectors/projects/:projectId/connectors'],
+    routes: ['GET /v1/connectors/projects/:projectId/connectors', 'POST /v1/connectors/projects/:projectId/connectors'],
   },
   async (ctx) => {
     const p = await ctx.fixtures.project();
+    await ctx.step('missing connector slug returns 400 instead of throwing', async () => {
+      const r = await ctx.client.as(ctx.P.OWNER).post(
+        '/v1/connectors/projects/:projectId/connectors',
+        { provider: 'composio', app: 'gmail' },
+        { params: { projectId: p.id } },
+      );
+      r.status(400);
+    });
     await ctx.step('project admin lists connectors', async () => {
       const r = await ctx.client
         .as(ctx.P.OWNER)
@@ -6029,6 +6037,7 @@ flow(
   'CONN-39',
   {
     domain: 'connectors',
+    serial: true, // The API admits one connector detail read at a time (429 past it).
     routes: [
       'GET /v1/connectors/projects/:projectId/discover/connectors',
       'GET /v1/connectors/projects/:projectId/discover/connectors/detail',
@@ -6576,6 +6585,7 @@ flow(
   'CONN-41',
   {
     domain: 'connectors',
+    serial: true, // The API admits one connector detail read at a time (429 past it).
     requires: ['database'],
     timeoutMs: 300_000,
     routes: [
@@ -6799,7 +6809,7 @@ flow(
         );
         refused.status(403).body().has('$.code', 'custom_connector_needs_human');
         const link = refused.json<{ setup_url: string }>().setup_url;
-        if (!link.includes(`/workspaces/${p.id}/admin/connectors?`) || !link.includes(encodeURIComponent('https://mcp.example.com/mcp'))) {
+        if (!link.includes(`/workspaces/${p.id}/settings/connectors?`) || !link.includes(encodeURIComponent('https://mcp.example.com/mcp'))) {
           throw new Error(`setup_url: ${link}`);
         }
         // A server the project already has stays editable by the agent.

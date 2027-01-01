@@ -20,7 +20,7 @@
  * or on a Space's, a Bot's or an agent's own folder. No row stores it, so
  * nothing removes it.
  */
-import { PROJECT_FOLDER_DIR } from '@kortix/shared';
+import { PROJECT_FOLDER_DIR, WORKSPACE_MEMORY_FOLDER_DIR } from '@kortix/shared';
 import type { FolderAccessView, FolderGeneralAccessRow, FolderGeneralLevel, FolderGrant, FolderLevel, FolderShareInput } from '@kortix/sdk';
 
 /**
@@ -89,9 +89,9 @@ export function inProjectFolder(path: string): boolean {
   return path === PROJECT_FOLDER_DIR || path.startsWith(`${PROJECT_FOLDER_DIR}/`);
 }
 
-/** Why Kortix gives a derived grant: `/Project` follows repository access; any other is Kortix's own (a Space's, a Bot's, an agent's folder). */
+/** Why Kortix gives a derived grant: `/Project`, and `/Memory` with one tree, follow repository access; any other is Kortix's own (a Space's, a Bot's, an agent's folder). */
 export function derivedFrom(g: Pick<FolderGrant, 'path'>): DerivedReason {
-  return inProjectFolder(g.path) ? 'repository' : 'kortix';
+  return inProjectFolder(g.path) || g.path === WORKSPACE_MEMORY_FOLDER_DIR ? 'repository' : 'kortix';
 }
 
 /** A row's React key: the grant's id, or for one Kortix derives (one per principal and path) those two. */
@@ -285,16 +285,14 @@ export type SharePrincipalKind = 'member' | 'group' | 'agent';
  * Whom a path can be shared with, as the share API takes them:
  * - `path_access` off: agents only (today's dialog).
  * - a config path: people, teams and agents.
- * - a Files folder: people and teams, plus agents while `shared_drives` is on
- *   (else an agent share answers 403 `feature_disabled`); in `/Project` no
- *   person or team (409 `project_folder_follows_repository`).
+ * - a Files folder, `/Project` included (decision AD98): people and teams,
+ *   plus agents while `shared_drives` is on (else an agent share answers 403
+ *   `feature_disabled`).
  */
 export function sharePrincipalKinds(input: { pathAccess: boolean; sharedDrives: boolean; config: boolean; path: string }): SharePrincipalKind[] {
   if (!input.pathAccess) return ['agent'];
   if (input.config) return ['member', 'group', 'agent'];
-  const agents: SharePrincipalKind[] = input.sharedDrives ? ['agent'] : [];
-  if (inProjectFolder(input.path)) return agents;
-  return ['member', 'group', ...agents];
+  return ['member', 'group', ...(input.sharedDrives ? (['agent'] as const) : [])];
 }
 
 /** One general access row of a config path as the dialog edits it: everyone in the workspace, or the holders of one role. */

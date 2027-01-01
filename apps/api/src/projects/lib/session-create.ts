@@ -144,8 +144,7 @@ import {
   findColleagueAccessAllow,
   parseColleagueAccess,
 } from './colleague-access';
-import { surfaceSessionIdOf } from './session-asks';
-import { childSessionLimitRefusal } from './child-session-limit';
+import { askReviewUrl, surfaceSessionIdOf } from './session-asks';
 import type { SessionInvocationSource } from '../session-lifecycle/types';
 import { captureProductEvent } from '../../shared/product-analytics';
 import type { AnalyticsSource } from '../../middleware/analytics-source';
@@ -947,6 +946,7 @@ async function resolveColleagueAccessApproval(params: {
         error: colleagueAccessPendingText(access),
         code: COLLEAGUE_ACCESS_APPROVAL_REQUIRED,
         ask_id: `access:${ask.id}`,
+        review_url: askReviewUrl(projectId, `access:${ask.id}`),
         connectors: access.connectors,
         secrets: access.secrets,
       },
@@ -1567,6 +1567,9 @@ function buildSessionCreateMetadata(params: {
   // would have used, instead of leaking the scaffolding into a project-visible
   // title when this create-time attempt fails.
   const explicitTitleSource = normalizeString(body.title_source ?? body.titleSource);
+  // A composer's words are stored too: `pending_prompt` keeps only its picks, so
+  // the turn-end title retry would have nothing to title from.
+  const storedTitleSource = explicitTitleSource ?? (initialPrompt ? null : titleSourceForCreate(body));
   const invocationSource =
     typeof (input.metadata as Record<string, unknown> | undefined)?.source === 'string'
       ? ((input.metadata as Record<string, unknown>).source as string)
@@ -1625,8 +1628,8 @@ function buildSessionCreateMetadata(params: {
     // pre-deploy web bundle replays `pending_prompt.text` client-side, so
     // storing the text would double-send it.
     ...(pendingPromptConversion ? { pending_prompt: pendingPromptConversion.metadataPicks } : {}),
-    ...(explicitTitleSource
-      ? { title_source: explicitTitleSource.slice(0, TITLE_SOURCE_MAX_CHARS) }
+    ...(storedTitleSource
+      ? { title_source: storedTitleSource.slice(0, TITLE_SOURCE_MAX_CHARS) }
       : {}),
     ...(sessionModel ? { model: sessionModel } : {}),
     ...(sessionModelSource ? { model_source: sessionModelSource } : {}),
@@ -2144,12 +2147,6 @@ export async function createProjectSession(rawInput: {
     const parent = await loadVisibleSession({ row: project, userId, actor: input.parentActor }, parentId.data, null, null);
     if (!parent || sessionIsTombstoned(parent.row)) return { error: { status: 404, body: { error: 'Not found' } } };
   }
-  // A session starting its own child: the cap on children per window (child-session-limit.ts), before any side effect.
-  if (input.callerSessionId) {
-    const limited = await childSessionLimitRefusal(input.callerSessionId, projectId);
-    if (limited) return { error: limited };
-  }
-
   // The id first: a /workspace-volume session starts opening its volume now,
   // so the open runs alongside the checks below instead of before the box create.
   const identity = resolveSessionIdentity({ input, projectId, accountId });

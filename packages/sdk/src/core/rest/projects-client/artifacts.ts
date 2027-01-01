@@ -56,6 +56,8 @@ export interface Artifact {
    * `pdf` for a .pdf entry, else `page`. Never null. Older servers omit it.
    */
   kind?: ArtifactKind;
+  /** `review`: made for a review, kept out of the Library lists. Null: a Library artifact. Older servers omit it. */
+  purpose?: 'review' | null;
   /** The shared path in Files: a folder, or a single file. */
   path: string;
   /** The page a reader opens: `index.md` / `index.html` in a folder, or the file's name. */
@@ -68,6 +70,8 @@ export interface Artifact {
   pinned: boolean;
   created_by: ArtifactPerson;
   created_by_session_id: string | null;
+  /** The title of that session. Null when it has none or you may not open it. Only the list sends it; older servers omit it. */
+  created_by_session_title?: string | null;
   /** The caller may share, rename or unshare it. */
   can_manage: boolean;
   /** Signed URL of the current state, valid 12 h. Embed it in an iframe. */
@@ -220,6 +224,8 @@ export interface UpdateArtifactInput extends ArtifactBindingInput {
   visibility?: ArtifactVisibility;
   /** Unset: unchanged. */
   kind?: ArtifactKind;
+  /** `null` keeps a review artifact in the Library too. Only `null` is accepted. */
+  purpose?: null;
   /** People who may view a private artifact. Replaces the list. */
   shared_with_user_ids?: string[];
   /** The people in `shared_with_user_ids` who may also edit it. Replaces the list. */
@@ -232,7 +238,8 @@ export async function listArtifactTypes(projectId: string) {
   return unwrap(await backendApi.get<{ types: ArtifactTypeInfo[] }>(`${base(projectId)}/types`)).types;
 }
 
-export async function listArtifacts(projectId: string, options: ListArtifactsOptions = {}) {
+/** `request.showErrors: false` keeps a failed read quiet: the caller shows it, or nothing. */
+export async function listArtifacts(projectId: string, options: ListArtifactsOptions = {}, request?: { showErrors?: boolean }) {
   const { agents, unbound, ...rest } = options;
   // The one URLSearchParams build left in the unit: repeated `agent` keys,
   // appendQuery cannot encode those and the rest keeps the options record's order.
@@ -243,7 +250,7 @@ export async function listArtifacts(projectId: string, options: ListArtifactsOpt
   for (const agent of agents ?? []) search.append('agent', agent);
   if (unbound) search.set('unbound', '1');
   const text = search.toString();
-  return unwrap(await backendApi.get<{ artifacts: Artifact[] }>(`${base(projectId)}${text ? `?${text}` : ''}`)).artifacts;
+  return unwrap(await backendApi.get<{ artifacts: Artifact[] }>(`${base(projectId)}${text ? `?${text}` : ''}`, request)).artifacts;
 }
 
 /** A web page as a doc's link card shows it. Nulls where the page says nothing (or could not be read). */

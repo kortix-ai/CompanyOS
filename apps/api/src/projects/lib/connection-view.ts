@@ -31,7 +31,7 @@ export function serializeConnection(row: {
     status: row.status,
     is_default: row.isDefault,
     metadata: Object.fromEntries(Object.entries(row.metadata ?? {}).filter(
-      ([key]) => key !== 'requesting_session_id' && key !== 'connect_session_ids',
+      ([key]) => key !== 'requesting_session_id' && key !== 'requesting_session_at' && key !== 'connect_session_ids',
     )),
     connected_as: connectedAsOf(row.metadata),
   };

@@ -356,3 +356,40 @@ describe('Electron integration wiring', () => {
     expect(mainSource).toContain('createSerializedFileWriter(themePath)');
   });
 });
+
+function parseFlatPlist(xml) {
+  const entries = new Map();
+  const entry = /<key>([^<]+)<\/key>\s*(?:<(true|false)\s*\/>|<string>([^<]*)<\/string>)/g;
+  for (const [, key, bool, text] of xml.matchAll(entry)) {
+    entries.set(key, bool ? bool === 'true' : text);
+  }
+  return entries;
+}
+
+describe('macOS hardened-runtime entitlements', () => {
+  const entitlements = parseFlatPlist(
+    readFileSync(join(__dirname, '..', 'build', 'entitlements.mac.plist'), 'utf8'),
+  );
+  const builderConfig = readFileSync(join(__dirname, '..', 'electron-builder.yml'), 'utf8');
+
+  it('keeps macOS library validation and DYLD environment filtering enforced', () => {
+    expect(entitlements.has('com.apple.security.cs.disable-library-validation')).toBe(false);
+    expect(entitlements.has('com.apple.security.cs.allow-dyld-environment-variables')).toBe(false);
+  });
+
+  it('keeps the JIT and feature entitlements a signed build needs', () => {
+    expect(entitlements.get('com.apple.security.cs.allow-jit')).toBe(true);
+    expect(entitlements.get('com.apple.security.cs.allow-unsigned-executable-memory')).toBe(true);
+    expect(entitlements.get('com.apple.security.automation.apple-events')).toBe(true);
+    expect(entitlements.get('com.apple.security.device.audio-input')).toBe(true);
+    expect(entitlements.get('com.apple.security.network.client')).toBe(true);
+  });
+
+  it('signs every macOS binary with the hardened runtime and this entitlements file', () => {
+    expect(builderConfig).toMatch(/^\s*hardenedRuntime:\s*true\s*$/m);
+    expect(builderConfig).toMatch(/^\s*entitlements:\s*build\/entitlements\.mac\.plist\s*$/m);
+    expect(builderConfig).toMatch(
+      /^\s*entitlementsInherit:\s*build\/entitlements\.mac\.plist\s*$/m,
+    );
+  });
+});

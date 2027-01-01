@@ -25,8 +25,10 @@ import { pinnedSenderOverrides } from './delivery-agent-grant';
 import { PromptDeliveryRefused } from './prompt-delivery-refusal';
 import { drainSessionLifecycleQueue } from './drain';
 import { botSenderPrefix, stampBotPrompt } from '../lib/bots/sender';
+import { sessionIsSwitchingAgent } from '../lib/session-agent-lock';
 
 const ANSWER_CHECK_RETRY_BASE_MS = 5_000;
+const AGENT_SWITCH_BACKOFF_MS = 1_000;
 const MAX_ANSWER_CHECK_FAILURES = 3;
 
 async function admitQueuedContinue(row: SessionLifecycleCommandRow, tl: ProvisionTimeline): Promise<'admitted' | 'queued' | 'failed' | { steerInto: string }> {
@@ -129,6 +131,11 @@ export async function executeQueuedContinue(
       attempts: row.attempts,
     });
     return 'failed';
+  }
+  // A running switch may still take its agent back: wait for the one it settles on.
+  if (await sessionIsSwitchingAgent(row.sessionId)) {
+    await requeueForAdmission(row, 'turn_active', new Date(Date.now() + AGENT_SWITCH_BACKOFF_MS));
+    return 'queued';
   }
   // A person's prompt runs only while its sender may still run the agent the
   // delivery will run: checked here, before admission, placement or the open

@@ -11,6 +11,7 @@ import type { FolderGeneralLevel, FolderGrant, FolderLevel, FolderPrincipalType 
 import { UsersIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 
+import { driveDisplayLabel } from '@kortix/ui/files';
 import { derivedFrom, grantKey, inProjectFolder, isConfigTreePath, isDerivedGrant, levelBelow } from './folder-audience';
 
 const FOLDER_LEVELS: FolderLevel[] = ['read', 'write', 'manage'];
@@ -26,8 +27,9 @@ export function levelKey(level: FolderGeneralLevel, config: boolean): `level.${F
   return config ? `configLevel.${level}` : `level.${level}`;
 }
 
-export function folderName(path: string, root: string): string {
-  return path === '/' ? root : (path.split('/').filter(Boolean).pop() ?? root);
+export function folderName(path: string, t: ReturnType<typeof useTranslations>): string {
+  const root = t('files');
+  return driveDisplayLabel(path, t) ?? (path === '/' ? root : (path.split('/').filter(Boolean).pop() ?? root));
 }
 
 /** A grant's avatar: a person's initials, or the team / agent / project glyph. */

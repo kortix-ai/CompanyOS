@@ -37,8 +37,14 @@ export function retryAfterMs(error: unknown): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
 }
 
-/** `retry` for queries: never a 4xx other than 429. */
+/**
+ * `retry` for queries: never a 4xx other than 429, and never a read that timed
+ * out. The SDK already sent a timed-out GET three times, 30 s each
+ * (`makeRequest`, `code: 'TIMEOUT'`); three more tries kept a screen on its
+ * loading skeleton for about six minutes before its error state.
+ */
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if ((error as { code?: unknown } | null)?.code === 'TIMEOUT') return false;
   const status = statusOf(error);
   if (status === 429) return failureCount < RATE_LIMIT_RETRIES;
   if (status !== undefined && status >= 400 && status < 500) return false;

@@ -60,6 +60,12 @@ interface WorkspaceSettingsRailState {
   returnTo: Record<string, string>;
   setReturnTo: (projectId: string, href: string) => void;
   /**
+   * A click into or out of settings, answered before its route commits: the
+   * page it was made on, and which way it goes (`useSettingsDrill`).
+   */
+  drillIntent: { at: string; drilled: boolean } | null;
+  setDrillIntent: (drillIntent: { at: string; drilled: boolean } | null) => void;
+  /**
    * A settings search result waiting to land: once `section` is on screen,
    * the page scrolls to `text` and marks it (`useSettingsSearchLanding`).
    */
@@ -76,6 +82,8 @@ export const useWorkspaceSettingsRailStore = create<WorkspaceSettingsRailState>(
   returnTo: {},
   setReturnTo: (projectId, href) =>
     set((state) => (state.returnTo[projectId] === href ? state : { returnTo: { ...state.returnTo, [projectId]: href } })),
+  drillIntent: null,
+  setDrillIntent: (drillIntent) => set({ drillIntent }),
   pendingFind: null,
   setPendingFind: (pendingFind) => set({ pendingFind }),
 }));

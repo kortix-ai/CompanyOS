@@ -13,7 +13,7 @@ import { cn } from '../../lib/utils';
 import type { SessionLogMessage } from '@kortix/sdk';
 import type { FlatModel } from '@kortix/sdk/react';
 import { ContextRing } from './context-ring';
-import { formatContextCount, getContextUsage, type ContextUsage } from './context-usage';
+import { CONTEXT_WARNING_RATIO, formatContextCount, getContextUsage, type ContextUsage } from './context-usage';
 import type { ContextBreakdown } from './context-usage';
 
 export {
@@ -31,6 +31,8 @@ interface TokenProgressProps {
   onContextClick?: () => void;
   /** the card in plain words, without token counts. */
   plain?: boolean;
+  /** Shows only from the warning level on. */
+  whenFull?: boolean;
 }
 
 type UsageHeadlineKind = 'healthy' | 'warning' | 'danger';
@@ -58,6 +60,14 @@ const HEADLINE_TITLE_KEY = {
   warning: 'titleWarning',
   danger: 'titleDanger',
 } as const;
+
+/** The card's headline and the ring's name: a healthy plain reading is "Context window". */
+function useUsageTitle(tone: StatusTone, plain: boolean): string {
+  const t = useTranslations('hardcodedUi.featuresSessionComposerTokenProgress');
+  const tPlain = useTranslations('sessionSimple');
+  const headline = contextUsageHeadlineKind(tone);
+  return plain && headline === 'healthy' ? tPlain('memoryTitle') : t(HEADLINE_TITLE_KEY[headline]);
+}
 
 const HEADLINE_TIP_KEY = {
   healthy: null,
@@ -109,7 +119,7 @@ export function ContextUsageCard({
   const tPlain = useTranslations('sessionSimple');
   const percent = Math.round(ratio * 100);
   const headline = contextUsageHeadlineKind(tone);
-  const title = plain && headline === 'healthy' ? tPlain('memoryTitle') : t(HEADLINE_TITLE_KEY[headline]);
+  const title = useUsageTitle(tone, plain);
   const tipKey = HEADLINE_TIP_KEY[headline];
   const tip = tipKey ? t(tipKey) : null;
   const remaining = limit === null ? null : Math.max(limit - breakdown.total, 0);
@@ -233,17 +243,20 @@ export function TokenProgress({
   selectedModel,
   onContextClick,
   plain = false,
+  whenFull = false,
 }: TokenProgressProps) {
   const t = useTranslations('hardcodedUi.featuresSessionComposerTokenProgress');
   const { breakdown, limit: contextLimit, ratio, tone, percent, modelName } = useMemo(
     () => contextUsageProp ?? getContextUsage(messages, models, selectedModel),
     [contextUsageProp, messages, models, selectedModel],
   );
+  const title = useUsageTitle(tone, plain);
   if (breakdown.total === 0 && !onContextClick) return null;
+  if (whenFull && ratio < CONTEXT_WARNING_RATIO) return null;
 
   // Screen readers get the reading, not just the band — "Getting full" alone
   // omits the one number a sighted user gets from the arc.
-  const ariaLabel = `${t(HEADLINE_TITLE_KEY[contextUsageHeadlineKind(tone)])} — ${t('percentFull', { percent })}`;
+  const ariaLabel = `${title} — ${t('percentFull', { percent })}`;
 
   return (
     <HoverCard>

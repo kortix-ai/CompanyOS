@@ -34,7 +34,7 @@ export const PANEL_EVENTS = [
 export const SETUP_EVENTS = [
   /**
    * A step of the setup wizard showed. `step`: an id of `ONBOARDING_STEPS` (`profile`,
-   * `model`, `chat`, `apps`, `connect`, `invite`, `name`). `position` and `total`: what the step bar
+   * `model`, `chat`, `apps`, `connect`, `invite`). `position` and `total`: what the step bar
    * says. The last one a person sent is where they left; the next event of a person who
    * finished is `checkout_started`.
    */
@@ -45,12 +45,6 @@ export const SETUP_EVENTS = [
    * stamp sends nothing. Only a setup with no trial Checkout offers it.
    */
   'onboarding_setup_skipped',
-  /**
-   * The name step (`name`, before the trial Checkout, only in the `signup-workspace-name-step`
-   * experiment's `name_step` arm) ended, once. `named`: true when a typed name was saved,
-   * false for Skip. Never the name itself.
-   */
-  'onboarding_workspace_named',
 ] as const;
 
 /** Acquisition journey in the browser: marketing CTA → auth. Checkout and payment are API events. */
@@ -70,6 +64,19 @@ export const JOURNEY_EVENTS = [
    * sends another one.
    */
   'signup_question_answered',
+  /**
+   * The onboarding chat (experiment `signup-chat`). `step`: work | company | job | tools |
+   * heard_from | pay. `action`: shown | answered | skipped | changed (went back to it) |
+   * faq (`question`: card | after | credits | later) | card_failed (`reason`: load |
+   * incomplete | declined, with Stripe's `decline_code` | unconfirmed: a failed captcha or 3-D Secure | error) |
+   * hosted_page (after `unconfirmed` or `error` they chose Stripe's own page).
+   * `audience`: company | personal, once known. `work_email`: the address names a company.
+   * `finish_document`: the document's button, straight to the card (`step`: the question on screen).
+   * `via`: document | questions, how the person got to `pay`. `closed`: the daily AI limit is spent.
+   * `draft`: ok | failed, on `pay`. `pay` + `shown` is "saw the card form": the chat's
+   * `checkout_started` needs no click, so never compare that one with the setup steps'.
+   */
+  'signup_chat_step',
   /**
    * The setup prompt went to the clipboard (Loopmaxxing's copy buttons). `template`: the
    * template the prompt names, else `none`. `method`: `button` or `key` (the page's C key).
@@ -119,6 +126,13 @@ export const PERFORMANCE_EVENTS = [
    * `fetches`: React Query fetches it took.
    */
   'screen_ready',
+  /**
+   * A screen never showed its data: requests still in flight a minute after it opened, or
+   * when it was left after 10 s. Kept out of `screen_ready`, whose charts hold shown screens
+   * only. Its fields, plus `in_flight` (requests still running) and `token_wait_ms` (how
+   * long the auth token read the requests wait on had been pending).
+   */
+  'screen_stalled',
 ] as const;
 
 /**

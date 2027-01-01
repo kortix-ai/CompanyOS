@@ -75,10 +75,11 @@ export function railPanelPageOf(projectId: string, pathname: string | null | und
 }
 
 /**
- * The panel's search field: its left edge on the title's x, its right edge on
- * the last title action's glyph, pulled up toward the title row.
+ * The panel's search field: both edges on the rows' edges (the panel's one
+ * 8px inset). No negative top margin: the panel content clips
+ * (`overflow-hidden`), and a pull-up cut the field's top border off.
  */
-export const RAIL_SEARCH_CLASS = '-mt-1.5 pr-3 pl-2';
+export const RAIL_SEARCH_CLASS = 'px-2';
 
 /** Above this many items the list gets a search field. */
 const SEARCH_THRESHOLD = 10;
@@ -299,11 +300,17 @@ function AppsList({ projectId, needle, onCount }: ListProps) {
   );
 }
 
+/**
+ * The Artifacts page's own list (`LibraryView`, under All): one request, and the same artifacts in
+ * both. What an agent made for a review is in neither; the page's Review tab holds it.
+ */
+const PAGE_ARTIFACTS = { scope: 'all', limit: 200 } as const;
+
 /** The project's slides, sheets and docs, newest first, each to its own page. */
 function ArtifactsList({ projectId, needle, onCount }: ListProps) {
   const t = useTranslations('sidebar.iconRail');
   const pathname = useUiPathname();
-  const artifacts = useArtifacts(projectId, { scope: 'all' });
+  const artifacts = useArtifacts(projectId, PAGE_ARTIFACTS);
   const artifactsHref = uiRoutes().artifacts(projectId);
   const view = useArtifactView();
   const docs = artifacts.data ?? [];
@@ -420,7 +427,7 @@ function ArtifactViewMenu({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar.iconRail');
   const tKind = useTranslations('appsList.kind');
   const view = useArtifactView();
-  const artifacts = useArtifacts(projectId, { scope: 'all' });
+  const artifacts = useArtifacts(projectId, PAGE_ARTIFACTS);
   const present = new Set((artifacts.data ?? []).map(artifactKindOf));
   const kinds = ARTIFACT_KINDS.filter((kind) => present.has(kind) || view.kind === kind);
   const label = t('sortFilter');

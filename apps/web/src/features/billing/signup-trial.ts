@@ -22,13 +22,15 @@ import { readOnboardingProfile } from '@kortix/ui/workspace/home/workspace-onboa
 export const SIGNUP_TRIAL_PARAM = 'signup_trial';
 export const SIGNUP_TRIAL_CANCELED_PARAM = 'signup_trial_canceled';
 /**
- * A reminder email's button (`apps/api/src/billing/services/signup-trial-reminders.ts`):
- * `?signup_trial_resume=<account>&trial_reminder=<step>` opens the trial Checkout again.
+ * `?signup_trial_resume=<account>` opens the trial Checkout: from a surface with
+ * no model to run (`useSignupTrialOffer`), or from a reminder email's button
+ * (`apps/api/src/billing/services/signup-trial-reminders.ts`), which adds
+ * `trial_reminder=<step>`.
  */
 export const SIGNUP_TRIAL_RESUME_PARAM = 'signup_trial_resume';
 export const TRIAL_REMINDER_PARAM = 'trial_reminder';
 
-function trialReturnUrls(projectId: string, accountId: string) {
+export function trialReturnUrls(projectId: string, accountId: string) {
   const url = (param: string) => {
     const target = new URL(`/workspaces/${encodeURIComponent(projectId)}`, window.location.origin);
     target.searchParams.set(param, accountId);
@@ -121,7 +123,10 @@ export async function waitForTrialStart(
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     await syncSubscription(accountId).catch(() => undefined);
     const state = await getAccountState({ accountId, skipCache: true }).catch(() => null);
-    if (state && STARTED.has(state.subscription.status)) return true;
+    // An account without a plan reads `active` too; `signup_trial` is there
+    // until the trial has started. The card form in our own page comes back
+    // before Stripe has told the server, so the status alone is not enough.
+    if (state && STARTED.has(state.subscription.status) && !state.signup_trial) return true;
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
   return false;

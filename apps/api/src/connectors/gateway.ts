@@ -30,7 +30,7 @@ import {
   PHONE_CHANNEL_CONNECTOR_SLUG,
   SLACK_CHANNEL_CONNECTOR_SLUG,
   channelCatalog,
-  undeclaredChannelArg,
+  channelArgRefusal,
   withChannelDefaults,
 } from './channels';
 import {
@@ -129,6 +129,8 @@ export interface GatewayConnector {
 }
 
 export interface GatewayAction {
+  /** Read with this action only; never reused by a later call in the same request. */
+  policySnapshot?: { rules: Policy[]; mode: DefaultMode };
   /** Full namespaced path (`slug.rel`). */
   path: string;
   /** Connector-relative path (what policies match). */
@@ -1126,7 +1128,7 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
   // one (a two-factor seed under another name) never reaches a preview.
   const undeclared =
     connector.provider === 'channel'
-      ? undeclaredChannelArg(connector.platform ?? '', input.actionPath, input.args ?? {})
+      ? channelArgRefusal(connector.platform ?? '', input.actionPath, input.args ?? {})
       : connector.provider === 'mcp' && connector.baseUrl && kortixAgentServiceForUrl(connector.baseUrl)
         ? undeclaredArgReason(action.inputSchema, input.args ?? {}, input.actionPath)
         : null;
@@ -1348,9 +1350,9 @@ async function enforceCallPolicies(
 ): Promise<CallResult | null> {
   const policySet = input.policySet ?? null;
   const [connectorPolicies, projectPolicies, defaultMode, setPolicies] = await Promise.all([
-    deps.loadPolicies(connector.connectorId),
+    action.policySnapshot?.rules ?? deps.loadPolicies(connector.connectorId),
     deps.loadProjectPolicies?.(input.projectId) ?? Promise.resolve([] as Policy[]),
-    deps.loadDefaultMode?.(input.projectId) ?? Promise.resolve('allow_all' as DefaultMode),
+    action.policySnapshot?.mode ?? deps.loadDefaultMode?.(input.projectId) ?? Promise.resolve('allow_all' as DefaultMode),
     // Fail closed: no loader, a failed load and an unknown set all read as
     // missing, and a missing set blocks.
     policySet
@@ -1748,10 +1750,12 @@ async function runConnectorAction(
     ) {
       // These runners take provider-native file inputs. Forwarding the
       // reference would deliver the message without its file.
-      throw new Error(
-        `connector_attachments_unsupported: ${connector.provider} connectors do not accept Kortix attachments` +
-          (connector.provider === 'composio' ? '; pass a public https URL in the file field instead' : ''),
-      );
+      const message =
+        `connector_attachments_unsupported: ${connector.provider} connectors do not accept Kortix attachments. ` +
+        'Use a connector that supports Kortix attachments, or supply an already-public HTTPS URL in a supported file field. ' +
+        'Do not make a private file public or send the message without its file.';
+      await audit(deps, input, connector, 'denied', action.risk, { reason: INVALID_ARGS, message });
+      return { status: 'denied', reason: INVALID_ARGS, message };
     }
 
     // Computers (Agent Computer Tunnel): the generic resolver chose the

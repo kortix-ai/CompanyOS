@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { parse } from 'yaml';
+import { compiledCli } from '../../__tests__/support/cli-command.ts';
 
 // Black-box tests for the generic (Docker-only) `kortix self-host` CLI: no
 // "target" flag, no AWS coordinates — `init`/`env set` only ever write a
@@ -16,32 +17,31 @@ import { parse } from 'yaml';
 // `start`, not by this CLI). `init`/`start` never hard-fail on a missing
 // secret — they warn and proceed; see secrets.test.ts for coverage of that
 // warning behavior.
-const CLI_ENTRY = resolve(import.meta.dir, '..', '..', 'index.ts');
+const buildDir = mkdtempSync(join(tmpdir(), 'kortix-cli-build-'));
+let cli: string;
+afterAll(() => rmSync(buildDir, { recursive: true, force: true }));
+beforeAll(async () => {
+  cli = await compiledCli(join(buildDir, 'kortix'));
+});
 
 // Several black-box cases intentionally execute more than one bounded Docker
 // liveness probe. Keep the suite above Bun's 5s default while production probes
 // remain individually capped at 3s.
 setDefaultTimeout(15_000);
 
-describe('kortix self-host (generic Docker CLI)', () => {
-  let tmp: string;
-  let configRoot: string;
-  let instance: string;
-
-  beforeEach(() => {
-    tmp = mkdtempSync(join(tmpdir(), 'kortix-self-host-cli-'));
-    configRoot = join(tmp, 'self-host');
-    // Compose project identity is based only on --instance. Never let a test
-    // that exercises `env set` inspect or recreate a developer's real
-    // `kortix-default` services merely because its files use a temp root.
-    instance = `kortixtest${randomUUID().replaceAll('-', '')}`;
-  });
-
-  afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+// Each concurrent case owns its directory and Compose identity. Commands within
+// a case still run in order, in fresh processes against the same files.
+function fixture() {
+  const tmp = mkdtempSync(join(buildDir, 'case-'));
+  const configRoot = join(tmp, 'self-host');
+  // Compose project identity is based only on --instance. Never let a test
+  // that exercises `env set` inspect or recreate a developer's real
+  // `kortix-default` services merely because its files use a temp root.
+  const instance = `kortixtest${randomUUID().replaceAll('-', '')}`;
 
   async function run(args: string[], extraEnv: Record<string, string> = {}) {
     const proc = Bun.spawn({
-      cmd: [process.execPath, CLI_ENTRY, 'self-host', ...args, '--instance', instance],
+      cmd: [cli, 'self-host', ...args, '--instance', instance],
       cwd: tmp,
       env: {
         ...process.env,
@@ -63,7 +63,62 @@ describe('kortix self-host (generic Docker CLI)', () => {
     return { code, stdout, stderr };
   }
 
+  function readEnv(instanceName = instance): Record<string, string> {
+    const content = readFileSync(join(configRoot, instanceName, '.env'), 'utf8');
+    const out: Record<string, string> = {};
+    for (const line of content.split(/\r?\n/)) {
+      if (!line.trim() || !line.includes('=')) continue;
+      const idx = line.indexOf('=');
+      out[line.slice(0, idx)] = line.slice(idx + 1);
+    }
+    return out;
+  }
+
+  function readCompose(instanceName = instance): { services: Record<string, unknown> } {
+    return parse(readFileSync(join(configRoot, instanceName, 'docker-compose.yml'), 'utf8'));
+  }
+
+  type DoctorCheck = { name: string; ok: boolean; detail: string };
+  const signUpCheck = async () => {
+    const result = await run(['doctor', '--json']);
+    const check = (JSON.parse(result.stdout).checks as DoctorCheck[]).find((c) => c.name === 'open-sign-up');
+    return { result, check };
+  };
+
+  function runningStackDocker() {
+    const bin = join(tmp, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const log = join(tmp, 'docker-calls.log');
+    writeFileSync(join(bin, 'docker'), `#!/bin/sh
+echo "$*" >> '${log}'
+case " $* " in
+  *" ps --quiet "*) echo fixture-container ;;
+  *" config --hash "*) echo "kortix-api \${FAKE_RENDERED_HASH:-same}" ;;
+  *" inspect --format "*) echo "\${FAKE_RUNNING_HASH:-same}" ;;
+  *" exec -T kortix-api bun -e "*) cat > /dev/null; if [ -n "$FAKE_ADMIN_ANSWER" ]; then echo "$FAKE_ADMIN_ANSWER"; else echo '{"status":200}'; fi ;;
+esac
+exit 0
+`, { mode: 0o755 });
+    return {
+      env: { PATH: `${bin}:${process.env.PATH}` },
+      // The services each `up --force-recreate --no-deps` call recreated.
+      recreated: () => (existsSync(log) ? readFileSync(log, 'utf8') : '').split('\n')
+        .filter((line) => line.includes(' up -d --force-recreate --no-deps '))
+        .map((line) => line.split(' --no-deps ')[1]),
+      // The app services each `kortix-updater roll` call rolled start-first.
+      rolled: () => (existsSync(log) ? readFileSync(log, 'utf8') : '').split('\n')
+        .filter((line) => line.includes(' kortix-updater roll '))
+        .map((line) => line.split(' kortix-updater roll ')[1]),
+      calls: () => (existsSync(log) ? readFileSync(log, 'utf8') : ''),
+    };
+  }
+
+  return { run, tmp, configRoot, instance, readEnv, readCompose, signUpCheck, runningStackDocker };
+}
+
+describe.concurrent('kortix self-host (generic Docker CLI)', () => {
   test.each([true, false])('status --json emits only JSON with updater available=%s', async (available) => {
+    const { run, tmp, instance } = fixture();
     expect((await run(['init', '--yes'])).code).toBe(0);
     const bin = join(tmp, 'bin');
     mkdirSync(bin);
@@ -97,22 +152,8 @@ esac
     });
   });
 
-  function readEnv(instanceName = instance): Record<string, string> {
-    const content = readFileSync(join(configRoot, instanceName, '.env'), 'utf8');
-    const out: Record<string, string> = {};
-    for (const line of content.split(/\r?\n/)) {
-      if (!line.trim() || !line.includes('=')) continue;
-      const idx = line.indexOf('=');
-      out[line.slice(0, idx)] = line.slice(idx + 1);
-    }
-    return out;
-  }
-
-  function readCompose(instanceName = instance): { services: Record<string, unknown> } {
-    return parse(readFileSync(join(configRoot, instanceName, 'docker-compose.yml'), 'utf8'));
-  }
-
   test('frontend memory override survives env set and a later init', async () => {
+    const { run, readEnv, readCompose } = fixture();
     expect((await run(['init', '--yes'])).code).toBe(0);
     expect((readCompose().services.frontend as { mem_limit: string }).mem_limit)
       .toBe('${KORTIX_FRONTEND_MEMORY_LIMIT:-512m}');
@@ -126,6 +167,7 @@ esac
   });
 
   test('switching to an external capture store drops the on-box MinIO and survives re-init', async () => {
+    const { run, readEnv, readCompose } = fixture();
     expect((await run(['init', '--yes'])).code).toBe(0);
     // Default: the bundled MinIO store and its generated root pair.
     expect(readCompose().services['capture-store']).toBeDefined();
@@ -169,6 +211,7 @@ esac
   });
 
   test('init defaults to the shared auth+sandbox defaults and the stable channel', async () => {
+    const { run, readEnv, readCompose } = fixture();
     const { code } = await run(['init', '--yes']);
     expect(code).toBe(0);
 
@@ -215,6 +258,7 @@ esac
   });
 
   test('auth accepts the mobile app callback (kortix://) on a fresh and an upgraded instance', async () => {
+    const { run, configRoot, instance, readEnv } = fixture();
     expect((await run(['init', '--yes'])).code).toBe(0);
     expect(readEnv().ADDITIONAL_REDIRECT_URLS).toBe('kortix://**');
 
@@ -236,6 +280,7 @@ esac
   });
 
   test('--channel latest tracks the :latest tag instead of :stable', async () => {
+    const { run, readEnv } = fixture();
     const { code } = await run(['init', '--yes', '--channel', 'latest']);
     expect(code).toBe(0);
     const env = readEnv();
@@ -244,6 +289,7 @@ esac
   });
 
   test('--tag pins an explicit version regardless of channel', async () => {
+    const { run, readEnv } = fixture();
     const { code } = await run(['init', '--yes', '--tag', '0.9.72']);
     expect(code).toBe(0);
     const env = readEnv();
@@ -260,6 +306,7 @@ esac
   // image never pushed to any registry) is the one real exception — see the
   // --local-images test below.
   test('--version is an alias for --tag: pins the image ref, auto-update still defaults ON (a no-op nightly re-pull of the same pinned tag)', async () => {
+    const { run, readEnv } = fixture();
     const { code } = await run(['init', '--yes', '--version', 'dev-a1b2c3d']);
     expect(code).toBe(0);
     const env = readEnv();
@@ -270,18 +317,21 @@ esac
   });
 
   test('--channel latest (channel tracking) also keeps auto-update on by default', async () => {
+    const { run, readEnv } = fixture();
     const { code } = await run(['init', '--yes', '--channel', 'latest']);
     expect(code).toBe(0);
     expect(readEnv().KORTIX_AUTO_UPDATE).toBe('true');
   });
 
   test('an explicit --auto-update off wins even without --local-images', async () => {
+    const { run, readEnv } = fixture();
     const { code } = await run(['init', '--yes', '--version', '0.9.99', '--auto-update', 'off']);
     expect(code).toBe(0);
     expect(readEnv().KORTIX_AUTO_UPDATE).toBe('false');
   });
 
   test('--local-images (dev mode): sets KORTIX_IMAGE_PULL=never and forces auto-update off, even over --auto-update on', async () => {
+    const { run, readEnv } = fixture();
     const { code } = await run([
       'init', '--yes',
       '--version', 'branch-local', '--local-images', '--auto-update', 'on',
@@ -294,24 +344,28 @@ esac
   });
 
   test('--no-pull is an alias for --local-images', async () => {
+    const { run, readEnv } = fixture();
     const { code } = await run(['init', '--yes', '--no-pull']);
     expect(code).toBe(0);
     expect(readEnv().KORTIX_IMAGE_PULL).toBe('never');
   });
 
   test('without --local-images, KORTIX_IMAGE_PULL stays unset (normal pull behavior)', async () => {
+    const { run, readEnv } = fixture();
     const { code } = await run(['init', '--yes']);
     expect(code).toBe(0);
     expect(readEnv().KORTIX_IMAGE_PULL).toBe('');
   });
 
   test('rejects an invalid --channel value', async () => {
+    const { run } = fixture();
     const { code, stderr } = await run(['init', '--yes', '--channel', 'nightly']);
     expect(code).toBe(2);
     expect(stderr).toContain('--channel must be "stable" or "latest"');
   });
 
   test('--update-time / --update-tz configure the nightly auto-update schedule', async () => {
+    const { run, readEnv } = fixture();
     const { code } = await run(['init', '--yes', '--update-time', '03:30', '--update-tz', 'UTC']);
     expect(code).toBe(0);
     const env = readEnv();
@@ -320,6 +374,7 @@ esac
   });
 
   test('rejects an invalid --update-time value', async () => {
+    const { run } = fixture();
     const { code, stderr } = await run(['init', '--yes', '--update-time', '9pm']);
     expect(code).toBe(2);
     expect(stderr).toContain('--update-time must be HH:MM');
@@ -329,6 +384,7 @@ esac
   // env-only — a release that needs a brief downtime window says so, and the
   // operator sets it directly (`env set KORTIX_ALLOW_DOWNTIME=1`).
   test('KORTIX_ALLOW_DOWNTIME defaults off and is set directly via env set', async () => {
+    const { run, readEnv } = fixture();
     await run(['init', '--yes']);
     expect(readEnv().KORTIX_ALLOW_DOWNTIME).toBe('0');
     const { code } = await run(['env', 'set', 'KORTIX_ALLOW_DOWNTIME=1']);
@@ -341,6 +397,7 @@ esac
   });
 
   test('a Composio API key enables connectors; clearing it hides them', async () => {
+    const { run, readEnv } = fixture();
     await run(['init', '--yes']);
     expect(readEnv().KORTIX_PUBLIC_CONNECTORS_ENABLED).toBe('false');
 
@@ -355,6 +412,7 @@ esac
   });
 
   test('an instance whose env still names Daytona gets one message, never prints the old key, and configure moves it to Platinum', async () => {
+    const { run, configRoot, instance, readEnv } = fixture();
     await run(['init', '--yes']);
     // An instance created before Daytona was removed: its .env still carries
     // the Daytona selection and keys.
@@ -382,12 +440,14 @@ esac
   });
 
   test('a fresh instance writes no Daytona key and the compose file passes none to the API', async () => {
+    const { run, configRoot, instance, readEnv } = fixture();
     await run(['init', '--yes']);
     expect(Object.keys(readEnv()).filter((key) => key.includes('DAYTONA'))).toEqual([]);
     expect(readFileSync(join(configRoot, instance, 'docker-compose.yml'), 'utf8')).not.toContain('DAYTONA');
   });
 
   test('KORTIX_APP_REPLICAS flips to 2 once a domain is configured, back to 1 without one', async () => {
+    const { run, readEnv } = fixture();
     await run(['init', '--yes']);
     expect(readEnv().KORTIX_APP_REPLICAS).toBe('1');
 
@@ -399,6 +459,7 @@ esac
   });
 
   test('KORTIX_INSTANCE_DIR is the absolute instance directory and is wired into the rendered kortix-updater service (DinD self-referential mount)', async () => {
+    const { run, configRoot, instance, readEnv, readCompose } = fixture();
     // Regression coverage for the "mounts denied" self-host update bug: the
     // in-compose kortix-updater runs `docker compose` against the HOST daemon
     // over the mounted socket, so any relative bind mount elsewhere in this
@@ -420,6 +481,7 @@ esac
   });
 
   test('the rendered compose has no Caddy service until KORTIX_DOMAIN is set', async () => {
+    const { run, readEnv, readCompose } = fixture();
     await run(['init', '--yes']);
     const before = readCompose();
     expect(before.services).not.toHaveProperty('caddy');
@@ -438,6 +500,7 @@ esac
   });
 
   test('no AWS/target concepts remain reachable from the CLI', async () => {
+    const { run } = fixture();
     const { stdout } = await run(['-h']);
     expect(stdout).not.toContain('aws-ec2');
     expect(stdout).not.toContain('--aws-profile');
@@ -447,6 +510,7 @@ esac
 
   describe('configuration feature flags (landing / enterprise-license / billing)', () => {
     test('default to off (except the landing page, off by default too), and are explicit in .env (not just hard-coded in the compose template)', async () => {
+      const { run, readEnv } = fixture();
       const { code } = await run(['init', '--yes']);
       expect(code).toBe(0);
       const env = readEnv();
@@ -463,6 +527,7 @@ esac
     // a VPS operator usually wants to be the only one who can spin up new
     // organizations on their own instance.
     test('account-creation restriction defaults ON (both the api and frontend-mirroring vars)', async () => {
+      const { run, readEnv } = fixture();
       const { code } = await run(['init', '--yes']);
       expect(code).toBe(0);
       const env = readEnv();
@@ -471,6 +536,7 @@ esac
     });
 
     test('--no-restrict-account-creation opts out of the default (both vars)', async () => {
+      const { run, readEnv } = fixture();
       const { code } = await run(['init', '--yes', '--no-restrict-account-creation']);
       expect(code).toBe(0);
       const env = readEnv();
@@ -479,6 +545,7 @@ esac
     });
 
     test('--restrict-account-creation and --no-restrict-account-creation together is a usage error', async () => {
+      const { run } = fixture();
       const { code, stderr } = await run([
         'init',
         '--yes',
@@ -490,6 +557,7 @@ esac
     });
 
     test('a re-run of init without the flag does not reset a previously opted-out account-creation restriction', async () => {
+      const { run, readEnv } = fixture();
       await run(['init', '--yes', '--no-restrict-account-creation']);
       expect(readEnv().KORTIX_RESTRICT_ACCOUNT_CREATION).toBe('false');
 
@@ -504,6 +572,7 @@ esac
     // a marketing site — full stop), it's just an ordinary env var an
     // operator can flip directly if they genuinely want it back.
     test('re-enabling the landing page is a plain `env set`, no dedicated flag', async () => {
+      const { run, readEnv } = fixture();
       await run(['init', '--yes']);
       expect(readEnv().KORTIX_PUBLIC_DISABLE_LANDING_PAGE).toBe('true');
 
@@ -518,12 +587,14 @@ esac
     });
 
     test('--enterprise-license sets ENTERPRISE_LICENSE_AVAILABLE', async () => {
+      const { run, readEnv } = fixture();
       const { code } = await run(['init', '--yes', '--enterprise-license']);
       expect(code).toBe(0);
       expect(readEnv().ENTERPRISE_LICENSE_AVAILABLE).toBe('true');
     });
 
     test('a re-run of init without the flag does not reset a previously-set flag', async () => {
+      const { run, readEnv } = fixture();
       await run(['init', '--yes', '--enterprise-license']);
       expect(readEnv().ENTERPRISE_LICENSE_AVAILABLE).toBe('true');
 
@@ -544,6 +615,7 @@ esac
     // as `init` — see selfHostUpdate() in commands/self-host.ts.
 
     test('env set also works directly and survives a later plain init', async () => {
+      const { run, readEnv } = fixture();
       await run(['init', '--yes']);
       await run(['env', 'set', 'KORTIX_BILLING_INTERNAL_ENABLED=true', 'KORTIX_PUBLIC_BILLING_ENABLED=true']);
       expect(readEnv().KORTIX_BILLING_INTERNAL_ENABLED).toBe('true');
@@ -556,6 +628,7 @@ esac
     });
 
     test('the rendered compose passes the flags through as runtime env, not hard-coded literals', async () => {
+      const { run, readCompose } = fixture();
       await run(['init', '--yes']);
       const compose = readCompose();
       const frontendEnv = (compose.services.frontend as any).environment;
@@ -582,6 +655,7 @@ esac
 
   describe('reachability (KORTIX_URL, --domain, --tunnel)', () => {
     test('the rendered compose templates KORTIX_URL instead of hard-coding the internal Docker hostname', async () => {
+      const { run, readCompose } = fixture();
       await run(['init', '--yes']);
       const compose = readCompose();
       const apiEnv = (compose.services['kortix-api'] as any).environment;
@@ -590,6 +664,7 @@ esac
     });
 
     test('default (local-only) mode: KORTIX_URL mirrors the loopback API_PUBLIC_URL, not the internal hostname', async () => {
+      const { run, readEnv, readCompose } = fixture();
       const { code } = await run(['init', '--yes']);
       expect(code).toBe(0);
       const env = readEnv();
@@ -600,6 +675,7 @@ esac
     });
 
     test('--domain sets KORTIX_DOMAIN and KORTIX_URL follows API_PUBLIC_URL (https://api.<domain>)', async () => {
+      const { run, readEnv, readCompose } = fixture();
       const { code } = await run(['init', '--yes', '--domain', 'kortix.example.com']);
       expect(code).toBe(0);
       const env = readEnv();
@@ -612,6 +688,7 @@ esac
     });
 
     test('--domain= clears a previously configured domain, falling back out of "domain" mode', async () => {
+      const { run, readEnv, readCompose } = fixture();
       await run(['init', '--yes', '--domain', 'kortix.example.com']);
       expect(readEnv().KORTIX_DOMAIN).toBe('kortix.example.com');
 
@@ -632,6 +709,7 @@ esac
     });
 
     test('--tunnel cloudflare renders the cloudflared service and defers KORTIX_URL to the live capture step', async () => {
+      const { run, readEnv, readCompose } = fixture();
       const { code } = await run(['init', '--yes', '--tunnel', 'cloudflare']);
       expect(code).toBe(0);
       const env = readEnv();
@@ -647,6 +725,7 @@ esac
     });
 
     test('a re-init does not reset an already-configured reachability mode', async () => {
+      const { run, readEnv, readCompose } = fixture();
       await run(['init', '--yes', '--tunnel', 'cloudflare']);
       const { code } = await run(['init', '--yes']);
       expect(code).toBe(0);
@@ -655,12 +734,14 @@ esac
     });
 
     test('rejects an unsupported --tunnel provider', async () => {
+      const { run } = fixture();
       const { code, stderr } = await run(['init', '--yes', '--tunnel', 'ngrok']);
       expect(code).not.toBe(0);
       expect(stderr).toContain('cloudflare');
     });
 
     test('a named tunnel (token + hostname) can be configured via env set, restarting only cloudflared when active', async () => {
+      const { run, readEnv } = fixture();
       await run(['init', '--yes', '--tunnel', 'cloudflare']);
       const { code } = await run([
         'env', 'set',
@@ -674,6 +755,7 @@ esac
     });
 
     test('setting CLOUDFLARE_TUNNEL_TOKEN via env set before tunnel mode is selected does not error (stack not running)', async () => {
+      const { run } = fixture();
       await run(['init', '--yes']);
       const { code } = await run(['env', 'set', 'CLOUDFLARE_TUNNEL_TOKEN=faketoken']);
       expect(code).toBe(0);
@@ -681,6 +763,7 @@ esac
   });
 
   test('help shows the grant-platform-admin-later env set example', async () => {
+    const { run } = fixture();
     // The guided flows (init once, configure always) ask for the admin email,
     // but an operator who declined both needs a discoverable non-interactive
     // path — the help example is that path.
@@ -690,6 +773,7 @@ esac
   });
 
   test('doctor flags a stale KORTIX_INSTANCE_DIR (instance directory moved since the last render) and passes it fresh otherwise', async () => {
+    const { run, configRoot, instance } = fixture();
     await run(['init', '--yes']);
 
     const fresh = await run(['doctor', '--json']);
@@ -724,6 +808,7 @@ esac
   // that silence into a non-zero exit. It stays silent on a laptop instance,
   // where the path form (and the client-built *.localhost origin) is correct.
   test('a new domain instance serves Apps and previews on their own origins from the start', async () => {
+    const { run, configRoot, instance } = fixture();
     await run(['init', '--yes', '--domain', 'kortix.example.com']);
     const env = readFileSync(join(configRoot, instance, '.env'), 'utf8');
     expect(env).toMatch(/^KORTIX_APPS_BASE_DOMAIN=apps\.kortix\.example\.com$/m);
@@ -739,6 +824,7 @@ esac
   }, 60_000);
 
   test('doctor FAILS when a domain instance has no preview base domain, and passes once it is set', async () => {
+    const { run } = fixture();
     await run(['init', '--yes', '--domain', 'kortix.example.com']);
     // An instance that predates the default, or an operator who turned previews off.
     await run(['env', 'set', 'KORTIX_PREVIEW_BASE_DOMAIN=']);
@@ -763,6 +849,7 @@ esac
   }, 60_000);
 
   test('doctor does NOT raise preview-origins on a domain-less (laptop) instance — the path form is correct there', async () => {
+    const { run } = fixture();
     await run(['init', '--yes']);
     const { stdout } = await run(['doctor', '--json']);
     const checks = JSON.parse(stdout).checks as Array<{ name: string }>;
@@ -773,14 +860,8 @@ esac
   // anyone who reaches a public instance create a confirmed account for any
   // address, including the admin address. `doctor` fails until email
   // confirmation or DISABLE_SIGNUP closes that, and names both commands.
-  type DoctorCheck = { name: string; ok: boolean; detail: string };
-  const signUpCheck = async () => {
-    const result = await run(['doctor', '--json']);
-    const check = (JSON.parse(result.stdout).checks as DoctorCheck[]).find((c) => c.name === 'open-sign-up');
-    return { result, check };
-  };
-
   test('a domain instance without email starts invite-only, and doctor FAILS only when the operator opens sign-up', async () => {
+    const { run, readCompose, signUpCheck } = fixture();
     await run(['init', '--yes', '--domain', 'kortix.example.com']);
     const apiEnv = () => (readCompose().services['kortix-api'] as { environment: Record<string, string> }).environment;
     expect(apiEnv().KORTIX_SIGNUP_MODE).toBe('invite');
@@ -804,6 +885,7 @@ esac
   }, 60_000);
 
   test('an instance that confirms email addresses defaults to open sign-up, and doctor passes', async () => {
+    const { run, readCompose, signUpCheck } = fixture();
     await run(['init', '--yes', '--domain', 'kortix.example.com']);
     await run(['env', 'set', 'EMAIL_URL=smtp://user:secret@smtp.example.com:587']);
     expect((readCompose().services['kortix-api'] as { environment: Record<string, string> }).environment.KORTIX_SIGNUP_MODE).toBe('open');
@@ -815,6 +897,7 @@ esac
   }, 60_000);
 
   test('doctor passes open sign-up once self sign-up is off', async () => {
+    const { run, signUpCheck } = fixture();
     await run(['init', '--yes', '--domain', 'kortix.example.com']);
     await run(['env', 'set', 'DISABLE_SIGNUP=true']);
 
@@ -827,6 +910,7 @@ esac
   const SIGN_UP_RISK = 'anyone who reaches this instance can create a confirmed account for any email address';
 
   test('init on a domain instance prints no sign-up risk: it starts invite-only', async () => {
+    const { run, readEnv } = fixture();
     const { code, stdout } = await run(['init', '--yes', '--domain', 'kortix.example.com']);
     expect(code).toBe(0);
     expect(stdout).not.toContain(SIGN_UP_RISK);
@@ -834,6 +918,7 @@ esac
   }, 60_000);
 
   test('init --disable-signup turns self sign-up off, prints no risk, and a later plain init keeps it off', async () => {
+    const { run, readEnv, signUpCheck } = fixture();
     const first = await run(['init', '--yes', '--domain', 'kortix.example.com', '--disable-signup']);
     expect(first.code).toBe(0);
     expect(first.stdout).not.toContain(SIGN_UP_RISK);
@@ -850,6 +935,7 @@ esac
   }, 60_000);
 
   test('init on a laptop instance prints no sign-up risk', async () => {
+    const { run } = fixture();
     const { code, stdout } = await run(['init', '--yes']);
     expect(code).toBe(0);
     expect(stdout).not.toContain(SIGN_UP_RISK);
@@ -860,35 +946,8 @@ esac
   // when that container is recreated. The API reads ENABLE_EMAIL_AUTOCONFIRM
   // too (KRTX-1715), so the two must restart together. Docker is stubbed as a
   // running stack that records every call.
-  function runningStackDocker() {
-    const bin = join(tmp, 'bin');
-    mkdirSync(bin, { recursive: true });
-    const log = join(tmp, 'docker-calls.log');
-    writeFileSync(join(bin, 'docker'), `#!/bin/sh
-echo "$*" >> '${log}'
-case " $* " in
-  *" ps --quiet "*) echo fixture-container ;;
-  *" config --hash "*) echo "kortix-api \${FAKE_RENDERED_HASH:-same}" ;;
-  *" inspect --format "*) echo "\${FAKE_RUNNING_HASH:-same}" ;;
-  *" exec -T kortix-api bun -e "*) cat > /dev/null; if [ -n "$FAKE_ADMIN_ANSWER" ]; then echo "$FAKE_ADMIN_ANSWER"; else echo '{"status":200}'; fi ;;
-esac
-exit 0
-`, { mode: 0o755 });
-    return {
-      env: { PATH: `${bin}:${process.env.PATH}` },
-      // The services each `up --force-recreate --no-deps` call recreated.
-      recreated: () => (existsSync(log) ? readFileSync(log, 'utf8') : '').split('\n')
-        .filter((line) => line.includes(' up -d --force-recreate --no-deps '))
-        .map((line) => line.split(' --no-deps ')[1]),
-      // The app services each `kortix-updater roll` call rolled start-first.
-      rolled: () => (existsSync(log) ? readFileSync(log, 'utf8') : '').split('\n')
-        .filter((line) => line.includes(' kortix-updater roll '))
-        .map((line) => line.split(' kortix-updater roll ')[1]),
-      calls: () => (existsSync(log) ? readFileSync(log, 'utf8') : ''),
-    };
-  }
-
   test('env set DISABLE_SIGNUP recreates supabase-auth, and ENABLE_EMAIL_AUTOCONFIRM recreates supabase-auth and rolls kortix-api', async () => {
+    const { run, runningStackDocker } = fixture();
     const docker = runningStackDocker();
     expect((await run(['init', '--yes', '--domain', 'kortix.example.com'], docker.env)).code).toBe(0);
 
@@ -903,6 +962,7 @@ exit 0
   }, 60_000);
 
   test('env set KORTIX_DOMAIN_ALIASES rolls the API and frontend, then reloads Caddy in place', async () => {
+    const { run, runningStackDocker } = fixture();
     const docker = runningStackDocker();
     expect((await run(['init', '--yes', '--domain', 'kortix.example.com'], docker.env)).code).toBe(0);
 
@@ -915,6 +975,7 @@ exit 0
   }, 60_000);
 
   test('update --disable-signup recreates supabase-auth after the rollout', async () => {
+    const { run, readEnv, runningStackDocker } = fixture();
     const docker = runningStackDocker();
     expect((await run(['init', '--yes', '--domain', 'kortix.example.com'], docker.env)).code).toBe(0);
 
@@ -932,6 +993,7 @@ exit 0
   // account: inside the API container, with the service key, the one-time
   // password on stdin. A new address joins KORTIX_PLATFORM_ADMIN_EMAILS.
   test('admin add creates the account, prints a one-time password once, and lists the address as admin', async () => {
+    const { run, readEnv, runningStackDocker } = fixture();
     const docker = runningStackDocker();
     expect((await run(['init', '--yes', '--domain', 'kortix.example.com'], docker.env)).code).toBe(0);
 
@@ -961,6 +1023,7 @@ exit 0
   // both API replicas at once (24 s without an API on 2026-11-04); the update
   // rolls them start-first instead, and leaves an unchanged API alone.
   test('update rolls a drifted API start-first and leaves an unchanged one to compose', async () => {
+    const { run, runningStackDocker } = fixture();
     const docker = runningStackDocker();
     expect((await run(['init', '--yes', '--domain', 'kortix.example.com'], docker.env)).code).toBe(0);
 
@@ -978,6 +1041,7 @@ exit 0
   // version that adds a route (the project snapshots' `@snapshots`) must
   // reload it, or the prefix answers the API's 404 (learnings 2026-10-20T071256Z).
   test('update reloads Caddy when the new version changes the Caddyfile, and only then', async () => {
+    const { run, configRoot, instance, runningStackDocker } = fixture();
     const docker = runningStackDocker();
     expect((await run(['init', '--yes', '--domain', 'kortix.example.com'], docker.env)).code).toBe(0);
     const caddyfile = join(configRoot, instance, 'Caddyfile');
@@ -998,6 +1062,7 @@ exit 0
   }, 60_000);
 
   test('doctor checks open sign-up on a tunnel instance, and not on a laptop instance', async () => {
+    const { run, configRoot, instance, signUpCheck } = fixture();
     await run(['init', '--yes']);
     expect((await signUpCheck()).check).toBeUndefined();
 
@@ -1016,6 +1081,7 @@ exit 0
   // The `env set` path is already covered black-box by the doctor test above;
   // what this one asserts is the STATUS WORDING, which only needs the file.
   test('status shows preview origins as NOT configured on a domain instance, and names the domain once set', async () => {
+    const { run, tmp, configRoot, instance } = fixture();
     // Status shells out to `docker compose ps` and the updater probe. This test
     // asserts wording from the .env file only, so stub the Docker boundary: a
     // slow Docker daemon on a CI runner hung the real call for the full 60 s.
@@ -1049,6 +1115,7 @@ exit 0
   // case is kept as a no-op alias (not removed outright) so a script that
   // still calls it doesn't hard-fail.
   test('connect-github is a deprecated no-op alias: exits 0 and points at the dashboard instead of running the App-manifest flow', async () => {
+    const { run } = fixture();
     await run(['init', '--yes']);
     const { code, stdout } = await run(['connect-github']);
     expect(code).toBe(0);

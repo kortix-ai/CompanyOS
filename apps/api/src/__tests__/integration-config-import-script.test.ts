@@ -63,10 +63,10 @@ describe('config-volume-import script', () => {
     expect(first.code).toBe(1);
     const lines = first.stdout.trim().split('\n');
     expect(lines.find((l) => l.startsWith(good.projectId))).toMatch(
-      new RegExp(`^${good.projectId}  would_import  files 2  bytes \\d+  changed 0  manifest 1  convention 1  reference 0  closure 0  content_links 0  modes_unconfirmed 0  \\d+ ms$`),
+      new RegExp(`^${good.projectId}  would_import  files 2  bytes \\d+  changed 0  manifest 1  convention 1  reference 0  closure 0  tree 0  content_links 0  modes_unconfirmed 0  \\d+ ms$`),
     );
     expect(lines.find((l) => l.startsWith(linked.projectId))).toMatch(
-      new RegExp(`^${linked.projectId}  would_import  files 3  bytes \\d+  changed 0  manifest 1  convention 2  reference 0  closure 0  content_links 2  modes_unconfirmed 0  \\d+ ms$`),
+      new RegExp(`^${linked.projectId}  would_import  files 3  bytes \\d+  changed 0  manifest 1  convention 2  reference 0  closure 0  tree 0  content_links 2  modes_unconfirmed 0  \\d+ ms$`),
     );
     expect(lines.find((l) => l.startsWith(bad.projectId))).toMatch(new RegExp(`^${bad.projectId}  refused  config_import_content_conflict  \\d+ ms$`));
     expect(lines.find((l) => l.startsWith(invalid.projectId))).toMatch(new RegExp(`^${invalid.projectId}  refused  config_import_manifest_invalid  \\d+ ms$`));

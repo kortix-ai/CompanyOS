@@ -107,7 +107,7 @@ interface ProfileIdentityViewProps {
 /** Presentational only — no hooks, no data fetching, no store or Supabase
  *  read. Kept separate from `ProfileTab` so this renders under
  *  `renderToStaticMarkup` without a `QueryClientProvider` or a Supabase
- *  session — see `ProjectManifestIssuesAlertView` and `SettingsPanelShell` for the
+ *  session — see `ProjectManifestIssuesAlertView` for the
  *  same split. Every prop is optional with a safe default so the bare
  *  `<ProfileTabView />` the test file renders shows every section fully
  *  formed. */
@@ -244,7 +244,7 @@ export function ProfileTabView({
 
 /** Container: owns every hook (React Query, Supabase, refs) and renders
  *  `ProfileTabView` with real data + handlers. Only ever mounted while this
- *  tab is active (`SettingsTabPane` in `settings-panel.tsx` returns `null`
+ *  tab is active (`SettingsTabPane` in `settings-tab-pane.tsx` returns `null`
  *  otherwise), so nothing here fetches on panel open. */
 export function ProfileTab() {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');

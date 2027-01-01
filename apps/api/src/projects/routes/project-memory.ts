@@ -53,9 +53,14 @@ import {
   threadUsage,
   updatePage,
   type Viewer,
-  WORKSPACE_MEMORY_LAYER_KEY,
 } from '../../memory';
 import type { ProjectFolderRight } from '../../drives/project-folder';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { storeAccess } from '../../memory/store-access';
+import { usableDriveAgents, writableDriveAgents } from '../../drives/agent-drives';
+import { mayWriteConfigPath } from '../../iam/path-access';
+import { threadStoreUsage } from '../../memory/thread-loads';
+import { actorOf } from '../../middleware/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { getRequestOnBehalfOf } from '../../middleware/on-behalf-of';
 import { auth, boundedIssues, errors, json } from '../../openapi';
@@ -103,6 +108,15 @@ export async function withMemoryCaller<R>(
   }
   // The project folder follows the repository rights of the request's own credential; a session reaches only `mykortix` here.
   const projectRights = sessionId ? undefined : (action: ProjectFolderRight) => projectCapabilityAllowed(c, userId, row.accountId, row.projectId, action);
+  // An agent's own memory follows its folder's rights, as the Files routes read them (drives/routes.ts).
+  const agents = sessionId
+    ? undefined
+    : {
+        usable: async (opts?: { person?: boolean }) => usableDriveAgents(await actorOf(c, row.accountId), row.projectId, opts),
+        writable: async (names: readonly string[]) =>
+          writableDriveAgents(await actorOf(c, row.accountId), row.projectId, names, () =>
+            mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, row.accountId, row.projectId, action))),
+      };
   const may = async (action: 'session' | 'write') => {
     try {
       return !!(await loadProjectForUser(c, row.projectId, action));
@@ -114,7 +128,7 @@ export async function withMemoryCaller<R>(
   try {
     return await run({
       project: { projectId: row.projectId, accountId: row.accountId, metadata: row.metadata },
-      viewer: { userId, may, projectRights },
+      viewer: { userId, may, projectRights, agents },
       canOpenSession: async (sessionId) => (await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, null)) !== null,
     });
   } catch (error) {
@@ -164,7 +178,8 @@ export function registerProjectMemoryRoutes(): void {
       tags: ['memory'],
       summary: 'Read a memory layer: its Drive folder and page counts',
       description:
-        '`layerKey` is `company` (workspace memory: the project folder’s `/Project/Memory`, flag `config_volume` on; 404 with it off), `mykortix`, ' +
+        '`layerKey` is `company` (workspace memory: the project folder’s `/Project/Memory`, or `/Memory` with `config_one_tree` on; flag `config_volume` on; 404 with it off), `mykortix`, ' +
+        '`agent:<slug>` (an agent’s own memory, from `Bot.memory_layer_keys.bot`; flag `kortix_v2_ux` on), ' +
         'or the space id of a channel or the caller’s DM. Another member’s DM is 404 `memory_not_found`.',
       ...auth,
       request: { params: layerParams },
@@ -406,9 +421,9 @@ export function registerProjectMemoryRoutes(): void {
       'x-kortix-action': 'project.session.start',
       'x-kortix-exposure': 'human',
       tags: ['memory'],
-      summary: 'List the memory files a thread’s agent was listed',
+      summary: 'List the memory used in a thread',
       description:
-        'The files listed to the agent at the thread’s first turn, by layer; files deleted since are left out. `loaded_at` is null before the first turn. ' +
+        'Memory v2 records pages the agent opened; legacy memory records pages listed at the first turn. Deleted files are left out. ' +
         'A thread the caller cannot open is 404 `session_not_found`.',
       ...auth,
       request: { params: projectParams.extend({ sessionId: z.string() }) },
@@ -418,8 +433,13 @@ export function registerProjectMemoryRoutes(): void {
       withMemoryCaller(c, async ({ project, viewer, canOpenSession }) => {
         const sessionId = c.req.valid('param').sessionId;
         if (!(await canOpenSession(sessionId))) throw new MemoryError(404, 'session_not_found', 'Thread not found.');
-        const mayReadWorkspace = () => resolveLayer(project, WORKSPACE_MEMORY_LAYER_KEY, viewer).then(() => true, () => false);
-        return c.json(await threadUsage(sessionId, viewer.userId, mayReadWorkspace), 200);
+        if (resolveFeatureFlag(project.metadata, 'memory_v2')) {
+          const actor = await actorOf(c, project.accountId);
+          const { resolve } = await storeAccess(project, { actor, agent: null, session: null, person: viewer.userId }, 'api');
+          return c.json(await threadStoreUsage(sessionId, viewer.userId, resolve), 200);
+        }
+        const mayRead = (key: string) => resolveLayer(project, key, viewer).then(() => true, () => false);
+        return c.json(await threadUsage(sessionId, viewer.userId, mayRead), 200);
       }),
     memoryValidationHook,
   );

@@ -3,13 +3,16 @@
  * No mocked Git: the properties under test (tree IDs, blob IDs, archive bytes)
  * are Git's.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, chmodSync, existsSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { runWithContext } from '../lib/request-context';
+import { stageSnapshot } from '../lib/server-timing';
 import { refreshMirror } from '../projects/git/mirror';
 import type { GitBackedProject } from '../projects/git/types';
 import { buildMyKortixConfig } from '../projects/lib/my-kortix-agent';
@@ -25,7 +28,9 @@ import {
   storeConfigArchive,
   toDescriptor,
   volumeArchiveRoute,
+  treeJobs,
 } from './builder';
+import { treeObjects } from './release-tree-git';
 import { serveConfigArchive } from './serve-archive';
 import { configArchiveKey } from './store';
 import { MemoryConfigArchiveStore } from './__tests__/fakes';
@@ -900,6 +905,59 @@ describe('buildConfigRelease', () => {
     expect(release.release_id).toMatch(/^[0-9a-f]{64}$/);
     expect(release.archive?.bytes).toBeGreaterThan(0);
     expect(release.files?.length).toBe(6);
+  });
+
+  test('a descriptor queued behind a real same-project tree job records its own queue and work, then the cache records neither', async () => {
+    const sha = seed();
+    const mirror = await refreshMirror(project);
+    const firstStarted = Promise.withResolvers<void>();
+    const first = Promise.withResolvers<void>();
+    const descriptorStarted = Promise.withResolvers<void>();
+    const descriptorWork = Promise.withResolvers<void>();
+    const objects = treeObjects();
+    const ensure = objects.ensureCommitTrees;
+    let calls = 0;
+    const download = spyOn(objects, 'ensureCommitTrees').mockImplementation(async (repo, revs) => {
+      if (++calls === 1) { firstStarted.resolve(); await first.promise; }
+      if (calls === 2) { descriptorStarted.resolve(); await descriptorWork.promise; }
+      await ensure(repo, revs);
+    });
+    let now = 0;
+    const clock = spyOn(performance, 'now').mockImplementation(() => now);
+    try {
+      const preceding = treeJobs.run(project.projectId, 'resolveSource', { mirror, commit: sha, manifestPath: 'hold.yaml' });
+      await firstStarted.promise;
+      now = 10;
+      const request = runWithContext('POST', '/config-release', () => ({
+        release: buildConfigRelease(project, sha, 'project', { store }),
+        snapshot: AsyncLocalStorage.bind(() => stageSnapshot()),
+      }));
+      // Await admission, not a duration: compileGovernance runs before the tree.
+      const deadline = Date.now() + 5_000;
+      while (!request.snapshot().tree_queue && Date.now() < deadline) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      expect(request.snapshot().tree_queue?.count).toBe(1);
+      expect(request.snapshot().tree_work).toBeUndefined();
+      now = 110;
+      first.resolve();
+      await descriptorStarted.promise;
+      now = 147;
+      descriptorWork.resolve();
+      await preceding;
+      const release = await request.release;
+      expect(request.snapshot().tree_queue?.wallMs).toBe(100);
+      expect(request.snapshot().tree_work?.wallMs).toBe(37);
+      expect(release.archive?.bytes).toBeGreaterThan(0);
+      await runWithContext('POST', '/config-release-cached', async () => {
+        expect(await buildConfigRelease(project, sha, 'project', { store })).toBe(release);
+        expect(stageSnapshot()).toEqual({});
+      });
+    } finally {
+      first.resolve(); descriptorWork.resolve();
+      download.mockRestore();
+      clock.mockRestore();
+    }
   });
 
   test('caches by (project, commit, variant)', async () => {

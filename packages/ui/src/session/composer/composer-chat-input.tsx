@@ -60,6 +60,7 @@ export function ComposerChatInput({
   runtimeReady,
   stopDisabled,
   isSending,
+  onCancelSend,
   disabled,
   autoFocus,
   placeholder,
@@ -71,6 +72,7 @@ export function ComposerChatInput({
   inputSlot,
   toolbarSlot,
   underbarPlacement,
+  inline = false,
   slashMenuPlacement,
   cardClassName,
   parentClassName,
@@ -110,6 +112,8 @@ export function ComposerChatInput({
   stopDisabled?: boolean;
   /** Send in flight, not yet settled — spinner in the send slot (see SessionChatInput.isSending). */
   isSending?: boolean;
+  /** Take the send in flight back. See `SendStopControl`. */
+  onCancelSend?: () => void;
   disabled?: boolean;
   /**
    * What send does to this composer: clear and revoke (`true`, every in-thread
@@ -137,6 +141,8 @@ export function ComposerChatInput({
   inputSlot?: ReactNode;
   toolbarSlot?: ReactNode;
   underbarPlacement?: SessionChatInputProps['underbarPlacement'];
+  /** The one-row box of an existing session: no agent picker, settings or context ring. */
+  inline?: boolean;
   slashMenuPlacement?: SessionChatInputProps['slashMenuPlacement'];
   /** Extra classes for the input card (e.g. the project-home radius override). */
   cardClassName?: string;
@@ -195,6 +201,7 @@ export function ComposerChatInput({
     providers,
     config,
     sessionId,
+    // An agent pick in an existing session switches that session (KRTX-5912).
     projectSessionId: sessionId,
     boundAgentName,
     defaultAgentName: startAgent,
@@ -240,7 +247,8 @@ export function ComposerChatInput({
    */
   const agentResolution = resolveComposerAgent({
     agents,
-    boundAgent: boundAgentName,
+    // An existing session shows the agent it runs, also one outside this person's roster.
+    boundAgent: boundAgentName ?? (sessionId ? local.agent.current?.name : undefined),
     defaultAgent: startAgent,
     selectedAgent: lockAgent && boundAgentName ? null : (local.agent.current?.name ?? null),
   });
@@ -311,7 +319,7 @@ export function ComposerChatInput({
   // away is a duplicate, not a convenience. See SessionOverridesComposer.
   const sessionScopeToolbar = useMemo(
     () =>
-      projectId ? (
+      projectId && !inline ? (
         <SessionOverridesComposer
           projectId={projectId}
           sessionId={sessionId}
@@ -323,7 +331,7 @@ export function ComposerChatInput({
           filesSlot={filesSlot}
         />
       ) : null,
-    [filesSlot, handleCommittedScope, newProviderSecretPools, projectId, sandboxSlot, selectedAgentName, sessionId],
+    [inline, filesSlot, handleCommittedScope, newProviderSecretPools, projectId, sandboxSlot, selectedAgentName, sessionId],
   );
 
   const combinedToolbarSlot = useMemo(
@@ -337,15 +345,28 @@ export function ComposerChatInput({
     [sessionScopeToolbar, toolbarSlot],
   );
 
-  // Read at send-time so the latest selections are captured.
-  const options = (): ComposerOptions => {
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  // Read at send-time so the latest selections are captured. `left`: the composer
+  // left the screen while a pick switched the agent, so it still holds the old
+  // agent's default. It names only the session's own model then.
+  const options = (left = false): ComposerOptions => {
     const o: ComposerOptions = {};
-    // The resolved name, never `local.agent.current`: the composer must send
-    // the agent it is SHOWING, and an inaccessible default resolves to the
-    // first agent this user actually holds a grant on.
-    if (selectedAgentName) o.agent = selectedAgentName;
-    if (local.model.currentKey) o.model = local.model.currentKey;
-    if (local.model.variant.current) o.variant = local.model.variant.current;
+    // A new session starts on the resolved name, never `local.agent.current`:
+    // the composer must send the agent it is SHOWING, and an inaccessible
+    // default resolves to the first agent this user actually holds a grant on.
+    // An existing session runs the agent its row saves, which a pick switches
+    // first (`useSessionModelSelection`, KRTX-5912): its send names none.
+    if (selectedAgentName && !sessionId) o.agent = selectedAgentName;
+    if (!left || local.model.fromSession) {
+      if (local.model.currentKey) o.model = local.model.currentKey;
+      if (local.model.variant.current) o.variant = local.model.variant.current;
+    }
     const newSessionScope = newSessionScopeRef.current;
     if (!sessionId && newSessionScope && newSessionScope.agentName === selectedAgentName) {
       o.scope = newSessionScope.commit;
@@ -353,22 +374,35 @@ export function ComposerChatInput({
     if (!sessionId && Object.keys(newProviderSecretPools).length > 0) o.providerSecretPools = newProviderSecretPools;
     return o;
   };
+  // The newest render's selections: after a pick settled, the picked agent's model.
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
 
   return (
     <SessionChatInput
       // A first message has no session send to write the `@` mention blocks
       // (`session-chat.tsx` `handleSend`), so they go into the text here.
-      onSend={(text, files, mentions, attachments, placement) =>
-        onSend(appendMentionRefs(text, mentions, driveUploadsOf(files)), files, { ...options(), placement }, attachments)
-      }
+      onSend={(text, files, mentions, attachments, placement) => {
+        const send = (left = false) =>
+          onSend(appendMentionRefs(text, mentions, driveUploadsOf(files)), files, { ...optionsRef.current(left), placement }, attachments);
+        // A pick that is still switching the session runs this message, or keeps it as the draft.
+        const picked = local.agent.pendingSwitch();
+        if (!picked) return send();
+        return picked.then((ran) => {
+          if (!ran) throw new Error('The agent switch was refused');
+          return send(!mountedRef.current);
+        });
+      }}
       promptAttachments={promptAttachments}
-      onCommand={onCommand ? (cmd, args) => onCommand(cmd, args, options()) : undefined}
+      // A pick that is still switching the session keeps a command in the box.
+      onCommand={onCommand ? (cmd, args) => (local.agent.pendingSwitch() ? false : onCommand(cmd, args, options())) : undefined}
       clearOnSend={clearOnSend}
       isBusy={isBusy}
       sessionWorking={sessionWorking}
       runtimeReady={runtimeReady}
       stopDisabled={stopDisabled}
       isSending={isSending}
+      onCancelSend={onCancelSend}
       disabled={disabled}
       // A thread a space's chat opened by itself does not take the focus (`ComposerAutoFocusContext`).
       autoFocus={autoFocus ?? (contextAutoFocus ? undefined : false)}
@@ -381,6 +415,9 @@ export function ComposerChatInput({
       inputSlot={inputSlot}
       toolbarSlot={combinedToolbarSlot}
       underbarPlacement={underbarPlacement}
+      inline={inline}
+      hideAgentPicker={inline}
+      hideContextMeter={inline}
       slashMenuPlacement={slashMenuPlacement}
       cardClassName={cardClassName}
       parentClassName={parentClassName}

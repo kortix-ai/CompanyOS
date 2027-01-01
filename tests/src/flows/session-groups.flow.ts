@@ -305,7 +305,7 @@ flow('SGRP-3', flowMeta('session-groups', [ROUTES.create, ROUTES.sharing, ROUTES
   }
 });
 
-flow('SGRP-5', flowMeta('session-groups', [ROUTES.list, ROUTES.create, ROUTES.update, ROUTES.remove, ROUTES.sharing, ROUTES.assign, SESSION_ROUTES.list, SESSION_ROUTES.read], { timeoutMs: 120_000 }), async (ctx) => {
+flow('SGRP-5', flowMeta('session-groups', [ROUTES.list, ROUTES.create, ROUTES.update, ROUTES.remove, ROUTES.sharing, ROUTES.assign, SESSION_ROUTES.list, SESSION_ROUTES.read, 'POST /v1/projects/:projectId/grant-requests'], { timeoutMs: 120_000 }), async (ctx) => {
   const { team, project, world } = await openWorld(ctx);
   const params = { projectId: project.id };
   const ana = await team.addMember('member');
@@ -332,7 +332,12 @@ flow('SGRP-5', flowMeta('session-groups', [ROUTES.list, ROUTES.create, ROUTES.up
       if ((await groupNames(asAna)).includes('Board prep')) fail('a member lists the private space');
       (await asAna.patch(GROUP, { description: 'x' }, { params: groupParams })).status(404).body().has('$.code', 'group_not_found');
       (await asAna.put(SHARING, { visibility: 'project' }, { params: groupParams })).status(404);
-      for (const sessionId of [filed, child]) (await asAna.get(SESSION, { params: { ...params, sessionId } })).status(404);
+      for (const sessionId of [filed, child]) {
+        const refused = (await asAna.get(SESSION, { params: { ...params, sessionId } })).status(404);
+        if (refused.text().includes('request_access')) fail('a session no share can open offers a request');
+        (await asAna.post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'session', resource_id: sessionId, level: 'read' }, { params }))
+          .status(404).body().has('$.code', 'grant_resource_not_found');
+      }
       if ((await listedBy(asAna)).some((id) => id === filed || id === child)) fail('a member lists a private session of the space');
     });
 

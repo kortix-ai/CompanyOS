@@ -263,7 +263,6 @@ export function RowKebab({ items, label }: { items: KebabItem[]; label: string }
               variant={item.variant}
               disabled={item.disabled}
               onSelect={item.onSelect}
-              className="gap-2"
             >
               {item.href ? <Link href={item.href}>{content}</Link> : content}
             </DropdownMenuItem>

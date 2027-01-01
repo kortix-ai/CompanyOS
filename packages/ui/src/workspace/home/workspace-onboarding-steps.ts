@@ -5,17 +5,15 @@ import type {
 } from '@kortix/sdk';
 
 /**
- * Every step, in order. Three are conditional: `chat` exists only when `/signup`
- * was told the team works in Slack or Teams, `invite` exists only for a
- * person who may invite members and did not tell `/signup` they work alone,
- * and `name` exists only where the host asks for it (`OnboardingCheckout.askName`):
- * the workspace's name, right before the trial card.
+ * Every step, in order. Two are conditional: `chat` exists only when `/signup`
+ * was told the team works in Slack or Teams, and `invite` exists only for a
+ * person who may invite members and did not tell `/signup` they work alone.
  * `connect` always counts, so the step bar holds still; with no app picked on
  * `apps`, the way forward passes over it. The last step opens the workspace.
  * No step asks for a model: Kortix models run without one, and the workspace
  * home offers the ChatGPT and Claude subscriptions.
  */
-export const ONBOARDING_STEPS = ['profile', 'chat', 'apps', 'connect', 'invite', 'name'] as const;
+export const ONBOARDING_STEPS = ['profile', 'chat', 'apps', 'connect', 'invite'] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
 /** Where `/signup` heard the team works: its first question. */
@@ -76,14 +74,11 @@ export function visibleOnboardingSteps(input: {
   chat: OnboardingChat | null;
   /** The person may invite members and did not say they work alone. */
   invite: boolean;
-  /** The host asks for the workspace's name before its checkout. */
-  name?: boolean;
 }): OnboardingStep[] {
-  return ONBOARDING_STEPS.filter((step) => {
-    if (step === input.current) return true;
-    if (step === 'chat') return input.chat !== null;
-    if (step === 'invite') return input.invite;
-    if (step === 'name') return input.name === true;
+  return ONBOARDING_STEPS.filter((name) => {
+    if (name === input.current) return true;
+    if (name === 'chat') return input.chat !== null;
+    if (name === 'invite') return input.invite;
     return true;
   });
 }
@@ -95,9 +90,9 @@ export function visibleOnboardingSteps(input: {
  */
 export const ASKED_BEFORE = 1;
 
-/** How many steps the wizard will count, before it is on screen. `name`: it will ask for the workspace's name. */
-export function onboardingStepCount(name = false): number {
-  return visibleOnboardingSteps({ current: 'profile', chat: readOnboardingChat(), invite: !readSignupSolo(), name }).length;
+/** How many steps the wizard will count, before it is on screen. */
+export function onboardingStepCount(): number {
+  return visibleOnboardingSteps({ current: 'profile', chat: readOnboardingChat(), invite: !readSignupSolo() }).length;
 }
 
 /** Every use case the API keeps (`ONBOARDING_USE_CASES` in project-settings.ts), in display order. */

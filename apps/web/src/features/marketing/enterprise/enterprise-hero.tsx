@@ -3,7 +3,7 @@
 import { useTranslations } from '@/i18n/use-translations';
 
 import Link from '@/components/site-link';
-import { useRequestDemo } from '@/features/contact/request-demo-provider';
+import { useWorkingSessionCopy, useWorkingSessionHref } from '@/features/contact/working-session-copy';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { HeroBand, PageHero } from '@/features/marketing/kit/page-frame';
 import { useWalkthrough, WalkPanel, WalkTabs } from '@/features/marketing/kit/walkthrough';
@@ -140,7 +140,8 @@ export function EnterpriseHero() {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
   const { hero } = localizeContent(tMarketing);
 
-  const openDemo = useRequestDemo();
+  const working = useWorkingSessionCopy();
+  const workingSessionHref = useWorkingSessionHref();
   return (
     <section id="hero" className="relative">
       <PageHero
@@ -155,9 +156,9 @@ export function EnterpriseHero() {
             <MarketingButton
               size="md"
               className="hit-area-y-1"
-              onClick={() => openDemo({ source: 'enterprise-hero' })}
+              asChild
             >
-              {tMarketing('textcfd0b0225710')}
+              <Link href={workingSessionHref}>{working('cta')}</Link>
             </MarketingButton>
           </>
         }

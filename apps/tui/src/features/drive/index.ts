@@ -34,4 +34,4 @@ export {
   placeRows,
   validName,
 } from './drive-model.ts';
-export { DRIVE_KEYS, type DriveBinding, type DriveScope, matchesDriveBinding } from './keys.ts';
+export { DRIVE_KEYS, matchesDriveBinding } from './keys.ts';

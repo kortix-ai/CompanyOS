@@ -13,7 +13,7 @@
  *   a retired box whose removal failed before it boots a new one.
  * - The volume outlives the trash window and goes with the purge.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 
 const { eq, sql } = await import('drizzle-orm');
 const { accountMembers, projectMembers, projectSessions, sessionSandboxes } = await import('@kortix/db');
@@ -30,6 +30,7 @@ const { __resetPlatinumSandboxOriginsForTests } = await import('../shared/platin
 const { classifySandboxProvisioningFailure } = await import('../platform/services/sandbox-provisioning-error');
 const { isRetiredSandboxRow } = await import('../platform/services/retired-sandbox-row');
 const { idleRetiredBoxRemoved, retireIdleVolumeBoxes } = await import('../projects/reaping/idle-volume-retire');
+const { settleStaleTunnelBox } = await import('../projects/session-lifecycle/stale-tunnel-box');
 const { applyWorkspaceVolume, deleteSessionWorkspaceVolume, forkWorkspaceVolume, resolveWorkspaceVolume, startWorkspaceVolume, workspaceVolumeHoldReason } = await import(
   '../platform/services/workspace-volume'
 );
@@ -385,6 +386,66 @@ describe('workspace_volume', () => {
     expect(isRetiredSandboxRow(await boxRow(unsaved))).toBe(true);
     expect((await boxRow(unreachable)).externalId).toBe('sbx-unreachable');
     expect((await boxRow(forged)).externalId).toBe('sbx-forged');
+  });
+
+  describe('a box an earlier run of a local stack made, under a tunnel that is gone', () => {
+    const OLD = 'https://old-run-it.trycloudflare.com';
+    const urlBefore = config.KORTIX_URL;
+    let oldTunnel: () => Response = () => new Response('tunnel error', { status: 530 });
+    let fetchBefore: typeof fetch;
+
+    beforeEach(() => {
+      (config as Record<string, unknown>).KORTIX_URL = 'https://this-run-it.trycloudflare.com';
+      oldTunnel = () => new Response('tunnel error', { status: 530 });
+      fetchBefore = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).startsWith(OLD) ? oldTunnel() : fetchBefore(input, init)) as typeof fetch;
+    });
+    afterEach(() => {
+      globalThis.fetch = fetchBefore;
+      (config as Record<string, unknown>).KORTIX_URL = urlBefore;
+    });
+
+    async function oldRunBox(record: 'own' | 'none', externalId: string) {
+      const sessionId = await newSession(record);
+      await stoppedBox(sessionId, externalId, {});
+      await db.update(sessionSandboxes).set({ config: { devTunnelUrl: OLD } }).where(eq(sessionSandboxes.sandboxId, sessionId));
+      return sessionId;
+    }
+
+    test('its saved session gets a new computer: the old box is retired and removed', async () => {
+      answer = (_url, method) => (method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json({ status: 'ok', reason: null }));
+      const sessionId = await oldRunBox('own', 'sbx-old-run');
+      expect(await settleStaleTunnelBox(sessionId)).toBe('replaced');
+      const row = await boxRow(sessionId);
+      expect(isRetiredSandboxRow(row)).toBe(true);
+      expect(row.metadata).toMatchObject({ ephemeralRetiredExternalId: 'sbx-old-run', providerRemovedAt: expect.any(String) });
+      // The next message finds no old box: the open it runs boots the new one.
+      expect(await settleStaleTunnelBox(sessionId)).toBe('fresh');
+    });
+
+    test('it stays while its files may not be saved, and the message waits', async () => {
+      answer = () => Response.json({ status: 'degraded', reason: 'not on the head yet' });
+      const sessionId = await oldRunBox('own', 'sbx-old-unsaved');
+      expect(await settleStaleTunnelBox(sessionId, { saveWaitMs: 0 })).toBe('waiting');
+      expect((await boxRow(sessionId)).externalId).toBe('sbx-old-unsaved');
+    });
+
+    test('it stays when that run still answers: the box is another stack\'s', async () => {
+      oldTunnel = () => Response.json({ status: 'ok' });
+      const sessionId = await oldRunBox('own', 'sbx-other-stack');
+      expect(await settleStaleTunnelBox(sessionId)).toBe('stale');
+      oldTunnel = () => new Response('restarting', { status: 502 });
+      expect(await settleStaleTunnelBox(sessionId)).toBe('stale');
+      expect(callLines()).toEqual([]);
+      expect((await boxRow(sessionId)).externalId).toBe('sbx-other-stack');
+    });
+
+    test('it stays when its files live only on the box', async () => {
+      const sessionId = await oldRunBox('none', 'sbx-old-disk');
+      expect(await settleStaleTunnelBox(sessionId)).toBe('stale');
+      expect(callLines()).toEqual([]);
+    });
   });
 
   test('an open removes a retired box whose removal failed before it boots a new one', async () => {

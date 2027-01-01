@@ -438,9 +438,9 @@ describe('the page a trigger alert opens', () => {
 
   test('a loop alert and a kortix.yaml trigger alert both open Triggers', () => {
     for (const kind of ['automation_failed', 'automation_recovered'] as const) {
-      expect(alertUrl(kind, 'reminder.0a1b2c3d4e5f')).toBe(`/projects/${PROJECT}/admin/triggers?notification=n1`);
-      expect(alertUrl(kind, 'automation.0a1b2c3d4e5f')).toBe(`/projects/${PROJECT}/admin/triggers?notification=n1`);
-      expect(alertUrl(kind, 'nightly-report')).toBe(`/projects/${PROJECT}/admin/triggers?notification=n1`);
+      expect(alertUrl(kind, 'reminder.0a1b2c3d4e5f')).toBe(`/projects/${PROJECT}/settings/triggers?notification=n1`);
+      expect(alertUrl(kind, 'automation.0a1b2c3d4e5f')).toBe(`/projects/${PROJECT}/settings/triggers?notification=n1`);
+      expect(alertUrl(kind, 'nightly-report')).toBe(`/projects/${PROJECT}/settings/triggers?notification=n1`);
     }
   });
 });

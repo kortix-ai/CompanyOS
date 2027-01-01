@@ -4,8 +4,7 @@ import { localizeUiCatalog } from '@kortix/ui/i18n';
  * The /services sales page: AI Transformation, done for you, sold as one
  * flat monthly membership. The idea: we map
  * your company (what people do, how they work), unify your data, automate the
- * work and build your custom apps. It shares the site navbar; the CompanyOS
- * site and this page link through its `SiteSwitcher`.
+ * work and build your custom apps. It shares the site navbar.
  *
  * COMMERCIAL TERMS (founder, 2026-10-27, kortix-brand decisions.md D15):
  *  - The team is "we" / "our team". The roles (Deployment Strategists,
@@ -277,7 +276,7 @@ export const faq = {
     {
       id: 'security',
       q: 'Is our data safe?',
-      a: 'Kortix is open source and SOC 2 Type I verified. Secrets are encrypted per project, and you choose where it runs: Kortix Cloud, your VPC or your own on-prem network.',
+      a: 'Kortix is open source. SOC 2 Type II verified. You choose where it runs: Kortix Cloud, your VPC or your own on-prem network.',
     },
     {
       id: 'data',

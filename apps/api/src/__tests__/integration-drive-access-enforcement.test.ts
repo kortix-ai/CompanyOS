@@ -25,6 +25,7 @@ import {
   accountMembers,
   accounts,
   driveMountRevocations,
+  drivePathLeases,
   projectMembers,
   projectSessions,
   projects,
@@ -44,6 +45,8 @@ const calls: string[] = [];
 const plans: unknown[] = [];
 /** Paths the guest still has mounted though Platinum tracks no mount there. */
 const staleGuest = new Set<string>();
+/** Runs while a storage move or remove is in flight, before it answers. */
+let duringStorage: (() => Promise<void>) | null = null;
 
 mock.module('../drives/volumes', () => ({
   ...realVolumes,
@@ -68,9 +71,11 @@ mock.module('../drives/volumes', () => ({
   execInSandbox: async () => {},
   removeVolumeFile: async (_v: unknown, path: string) => {
     calls.push(`remove ${path}`);
+    await duringStorage?.();
   },
   moveVolumeFile: async (_v: unknown, from: string, to: string) => {
     calls.push(`move ${from} ${to}`);
+    await duringStorage?.();
   },
   writeVolumeFile: async (_v: string, path: string, body: Uint8Array) => ({ path, size: body.byteLength }),
   readVolumeFile: async () => new Response(null, { status: 416, headers: { 'content-range': 'bytes */10' } }),
@@ -539,6 +544,59 @@ describe('a synced box never moves or deletes a folder shared with a person, a t
       expect((await listFolderGrants(drive, { people: true })).some((g) => g.grantId === grantId)).toBe(true);
     } finally {
       await (await import('../drives/service')).removeFolderGrant(drive, grantId);
+      await setFlags({});
+      clearAuthorizeCaches();
+    }
+  });
+});
+
+describe('path_access on: a synced box holds the path lease while it moves or deletes (AD98)', () => {
+  test('a share asked during the box\'s delete or move answers 409 folder_busy and nothing stays; a lease another move holds answers the box 409 folder_busy', async () => {
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    await db.update(projects).set({ metadata: { experimental: { volumes: true, shared_drives: true, config_volume: true, path_access: true } } }).where(eq(projects.projectId, PROJECT));
+    clearAuthorizeCaches();
+    const share = (path: string) =>
+      asOwner(`/v1/drives/${driveId}/access`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path, principalType: 'user', principalId: OWNER, level: 'read' }),
+      });
+    const answers: Array<[string, number, string | undefined]> = [];
+    const shareDuring = (path: string) => async () => {
+      const res = await share(path);
+      answers.push([path, res.status, ((await res.json()) as { code?: string }).code]);
+    };
+    const before = calls.length;
+    try {
+      duringStorage = shareDuring(`${AGENT_DRIVE}/Busy`);
+      expect((await asBox(SYNCED, `/files?path=${encodeURIComponent(`${AGENT_DRIVE}/Busy`)}&recursive=true`, { method: 'DELETE' })).status).toBe(200);
+      duringStorage = shareDuring(`${AGENT_DRIVE}/Moving`);
+      const move = await asBox(SYNCED, '/files/move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ src: `${AGENT_DRIVE}/Moving`, dst: `${AGENT_DRIVE}/Moved` }),
+      });
+      expect(move.status).toBe(200);
+      duringStorage = null;
+      expect(answers).toEqual([
+        [`${AGENT_DRIVE}/Busy`, 409, 'folder_busy'],
+        [`${AGENT_DRIVE}/Moving`, 409, 'folder_busy'],
+      ]);
+      const left = (await listFolderGrants(drive, { people: true })).filter((g) => [`${AGENT_DRIVE}/Busy`, `${AGENT_DRIVE}/Moving`].includes(g.path));
+      expect(left).toEqual([]);
+      expect(await db.select().from(drivePathLeases).where(eq(drivePathLeases.driveId, driveId))).toEqual([]);
+
+      // A move in Files holds the path: the box's delete there waits for no one and touches nothing.
+      await db.insert(drivePathLeases).values({ driveId, paths: [`${AGENT_DRIVE}/Held`], expiresAt: new Date(Date.now() + 60_000) });
+      const held = await asBox(SYNCED, `/files?path=${encodeURIComponent(`${AGENT_DRIVE}/Held/a.md`)}`, { method: 'DELETE' });
+      expect([held.status, ((await held.json()) as { code?: string }).code]).toEqual([409, 'folder_busy']);
+      expect(calls.slice(before).filter((c) => c.startsWith('remove ') || c.startsWith('move '))).toEqual([
+        `remove ${AGENT_DRIVE}/Busy`,
+        `move ${AGENT_DRIVE}/Moving ${AGENT_DRIVE}/Moved`,
+      ]);
+    } finally {
+      duringStorage = null;
+      await db.delete(drivePathLeases).where(eq(drivePathLeases.driveId, driveId));
       await setFlags({});
       clearAuthorizeCaches();
     }

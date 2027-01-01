@@ -64,8 +64,8 @@ import {
   type ChangeRequestRef,
   type MergeKey,
 } from './change-requests';
-import { ConfigServedFromVolumeError } from './manifest-io';
-import { assertNoServedConfigPaths, volumeServedWriteRule } from './lib/config-volume-head';
+import { ConfigServedFromVolumeError, DefaultBranchNotReadError } from './manifest-io';
+import { assertDefaultBranchRead, assertNoServedConfigPaths, volumeServedWriteRule } from './lib/config-volume-head';
 import { withProjectGitAuth } from './lib/git';
 import type { ProjectRow } from './lib/serializers';
 import { recordServerBranchMove } from './lib/session-foreign-push';
@@ -349,8 +349,12 @@ async function checkRevertAttempt(
   // path on its default branch, as it refuses that merge.
   try {
     const rule = await volumeServedWriteRule(projectForGit, cr.baseRef);
-    if (rule) assertNoServedConfigPaths(rule, await revertedPaths(repoPath, tipSha, built.commitSha));
+    if (rule) {
+      assertNoServedConfigPaths(rule, await revertedPaths(repoPath, tipSha, built.commitSha));
+      await assertDefaultBranchRead(projectForGit, cr.baseRef);
+    }
   } catch (error) {
+    if (error instanceof DefaultBranchNotReadError) return refuse(409, error.code, { error: error.message, code: error.code });
     if (!(error instanceof ConfigServedFromVolumeError)) throw error;
     // The first five refused paths, as the message names them; in view mode only those the caller reads.
     return servedFromVolumeRefusal(error, input.hideAt ? await input.hideAt({ base: tipSha, head: built.commitSha, mergeBase: null }) : null);

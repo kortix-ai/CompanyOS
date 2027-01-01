@@ -107,10 +107,16 @@ export async function sessionBrowserLiveLink(projectId: string, sessionId: strin
   return unwrap(await backendApi.post<SessionBrowserLiveLink>(`${sessionBase(projectId, sessionId)}/live-url`, { mode }));
 }
 
-/** Take control: the agent's input waits, and `live_url` drives the browser (tabs, address bar, mouse, keyboard). */
-export async function takeOverSessionBrowser(projectId: string, sessionId: string) {
+/**
+ * Take control: the agent's input waits, and `live_url` drives the browser (tabs, address bar, mouse, keyboard).
+ * `handoffId`: only within that request of the agent (`SessionBrowserRequest.id`); 409 once it no longer waits.
+ */
+export async function takeOverSessionBrowser(projectId: string, sessionId: string, handoffId?: string | null) {
   return unwrap(
-    await backendApi.post<{ live_url: string; expires_at: string; handoff_id: string | null }>(`${sessionBase(projectId, sessionId)}/takeover`, {}),
+    await backendApi.post<{ live_url: string; expires_at: string; handoff_id: string | null }>(
+      `${sessionBase(projectId, sessionId)}/takeover`,
+      handoffId ? { handoff_id: handoffId } : {},
+    ),
   );
 }
 

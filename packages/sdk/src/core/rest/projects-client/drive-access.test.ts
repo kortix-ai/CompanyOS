@@ -295,6 +295,12 @@ test('every sharing and config tree refusal reads as one typed value', async () 
       expected: { code: 'files_move_crosses_config', status: 409, message: 'Copy the file instead.' },
     },
     {
+      call: () => moveDriveFile(D, '/Sales/notes.md', '/Project/notes.md'),
+      status: 409,
+      body: { error: true, message: 'A move or a delete of this folder is running. Try again in a moment.', status: 409, code: 'folder_busy' },
+      expected: { code: 'folder_busy', status: 409, message: 'A move or a delete of this folder is running. Try again in a moment.' },
+    },
+    {
       call: () => makeDriveFolder(D, '/Config/new'),
       status: 400,
       body: { error: true, message: 'A config folder holds config files.', status: 400, code: 'config_tree_folder_needs_file' },
@@ -320,6 +326,7 @@ test('the refusal codes are exactly the listed ones; any other error is not an a
       'config_tree_folder_needs_file',
       'files_move_crosses_config',
       'files_reserved_name_taken',
+      'folder_busy',
       'general_access_not_stored',
       'general_role_top_folder_only',
       'grantee_not_in_workspace',

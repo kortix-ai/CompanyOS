@@ -350,15 +350,22 @@ test('an agent open that outlives a cold start answers browser_account_starting,
   output(await call(SESSION_A, 'close', { save: false }));
 });
 
-test('a create nobody waited for is found by its tags and deleted with the lease', async () => {
+test('a create nobody waited for is found by its tags and deleted with the lease; another environment’s browser of the same account is left alone', async () => {
   slowStarts = 1;
   expect(refusal(await call(SESSION_A, 'open'))).toContain('browser_account_starting');
   const stray = `brw_${browsers}`;
   expect(browserStatus.get(stray)).toBe('starting');
+  // Another environment on the shared Platinum key created a browser for an account with the same id.
+  const row = (await accountRow())!;
+  tags.set('brw_foreign', { kortix_browser_account: row.browserAccountId, kortix_purpose: 'agent', 'kortix.managed': `v2-${'f'.repeat(64)}` });
+  browserStatus.set('brw_foreign', 'running');
   // The session never came back: its lease runs out.
   await db.update(browserAccounts).set({ leaseExpiresAt: new Date(Date.now() - 1_000) }).where(eq(browserAccounts.connectionId, CONNECTION));
   expect((await sweepBrowserAccounts()).leasesEnded).toBe(1);
   expect(browserStatus.has(stray)).toBe(false);
+  expect(browserStatus.get('brw_foreign')).toBe('running');
+  tags.delete('brw_foreign');
+  browserStatus.delete('brw_foreign');
   expect(await accountRow()).toMatchObject({ pendingBrowserKey: null, leaseHolder: null, platinumBrowserId: null });
 });
 

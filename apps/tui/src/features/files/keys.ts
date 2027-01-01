@@ -1,11 +1,8 @@
 /**
  * The Files screen's key table.
  *
- * Same `Binding` shape as `src/keymap.ts`, scoped `'files'`, so the integrator
- * splices this array into the global KEYMAP and the help overlay (`?`) renders
- * these rows with no extra work. `src/keymap.ts`'s `KeyScope` has no `'files'`
- * member yet and that file is not ours to edit, so the scope is widened here
- * and narrowed back when the integrator adds it.
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`).
  *
  * A binding that is not in this table does not exist: the screen never compares
  * `key.name` inline.
@@ -13,14 +10,9 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-/** `KeyScope` plus the scope this feature owns. */
-export type FilesKeyScope = KeyScope | 'files';
-
-export type FilesBinding = Omit<Binding, 'scope'> & { scope: FilesKeyScope };
-
-export const FILES_KEYS: readonly FilesBinding[] = [
+export const FILES_KEYS: readonly Binding[] = [
   {
     id: 'files.down',
     scope: 'files',
@@ -104,7 +96,5 @@ export const FILES_KEYS: readonly FilesBinding[] = [
 
 /** True when `event` matches any chord of the files binding with this id. */
 export function matchesFilesBinding(event: KeyEvent, id: string): boolean {
-  const binding = FILES_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(FILES_KEYS, event, id);
 }

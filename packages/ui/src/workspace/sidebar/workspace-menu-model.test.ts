@@ -23,6 +23,10 @@ describe('workspaceMenuGroups — the workspace menu, top to bottom', () => {
     expect(workspaceMenuGroups({ ...NONE, canLeave: true })[0]).toEqual(['switch', 'leave']);
   });
 
+  test('a sidebar of Agents only: Review, Sessions and Search lead the menu, the rest is unchanged', () => {
+    expect(workspaceMenuGroups({ ...ALL, agentsOnly: true })).toEqual([['review', 'sessions', 'search'], ...workspaceMenuGroups(ALL)]);
+  });
+
   test('Log out is always last', () => {
     for (const gates of [ALL, NONE]) expect(workspaceMenuGroups(gates).flat().at(-1)).toBe('logout');
   });

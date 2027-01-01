@@ -62,6 +62,10 @@ test('requestAccessOf reads the ask a refusal carries, and null for one no grant
   const refused = await listGrantRequests('P1').catch((e: unknown) => e);
   expect(requestAccessOf(refused)).toEqual({ resourceType: 'skill', resourceId: 'pdf', level: 'use' });
 
+  // A session a member may not read is a 404 that carries the same ask.
+  nextResponse = { status: 404, body: { error: 'Not found', request_access: { resource_type: 'session', resource_id: 's1', level: 'read' } } };
+  expect(requestAccessOf(await listGrantRequests('P1').catch((e: unknown) => e))).toEqual({ resourceType: 'session', resourceId: 's1', level: 'read' });
+
   nextResponse = { status: 403, body: { error: true, code: 'agent_human_only_action' } };
   expect(requestAccessOf(await listGrantRequests('P1').catch((e: unknown) => e))).toBeNull();
   expect(requestAccessOf(new Error('plain'))).toBeNull();

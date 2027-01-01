@@ -34,12 +34,10 @@ import {
   type ProjectIconValue,
 } from '@kortix/ui/workspace/projects/modal/project-icon-field';
 import { CaretDownIcon, CaretLeftIcon, DotsThreeIcon, FolderIcon, FolderSimpleDashedIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
-import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
-import type { LibraryKind } from '@/features/apps/apps-library';
 import { cn } from '@kortix/ui';
 import { useRef, useState } from 'react';
 
-import { CARD, CARD_ACTIONS, CARD_ACTIONS_VARIANT, CARD_FOOTER, CARD_PREVIEW, LIBRARY_ROW, isLibraryDrag, readLibraryDrag } from './artifact-card';
+import { CARD, CARD_ACTIONS, CARD_ACTIONS_VARIANT, CARD_FOOTER, CARD_PREVIEW, FOLDER_CRUMB, FolderPreviewSlots, LIBRARY_ROW, isLibraryDrag, readLibraryDrag, type FolderPreviewItem } from './artifact-card';
 import { FolderMenuIcon, FolderTreeRadioItems, ROOT_FOLDER, folderSubtree } from './artifact-folder-tree';
 
 /** The drag type of a folder tile. Its id rides in `draggedFolder`: a dragover cannot read the payload. */
@@ -259,9 +257,6 @@ function useFolderDrag(folder: ArtifactFolder, folders: ArtifactFolder[]) {
   };
 }
 
-/** One thing a folder holds, as its card previews it. */
-export type FolderPreviewItem = { key: string; name: string; kind: LibraryKind | 'folder' };
-
 export function ArtifactFolderTile({
   folder,
   contents = [],
@@ -291,24 +286,7 @@ export function ArtifactFolderTile({
     >
       {/* The folder's well: what it holds at its first level, one slot each, empty slots dashed. */}
       <div className={cn(CARD_PREVIEW, 'group-data-[drop-over]:ring-ring grid grid-cols-2 grid-rows-2 gap-2 p-3 group-data-[drop-over]:ring-2')}>
-        {[0, 1, 2, 3].map((slot) => {
-          const item = contents[slot];
-          if (!item) return <span key={slot} aria-hidden className="border-foreground/40 rounded-lg border border-dashed" />;
-          const more = slot === 3 && contents.length > 4 ? contents.length - 3 : 0;
-          const Glyph = item.kind === 'folder' ? null : KIND_GLYPH[item.kind];
-          return (
-            <span key={item.key} aria-hidden className="bg-background flex min-w-0 items-center gap-2 rounded-lg px-2.5 text-xs">
-              {more ? (
-                <span className="text-muted-foreground">{tApps('folderMore', { count: more })}</span>
-              ) : (
-                <>
-                  {Glyph ? <Glyph /> : <FolderIcon weight="fill" className="text-muted-foreground size-4 shrink-0" />}
-                  <span className="truncate">{item.name}</span>
-                </>
-              )}
-            </span>
-          );
-        })}
+        <FolderPreviewSlots contents={contents} />
         {drop.pending ? <Loading className="text-muted-foreground absolute inset-0 m-auto size-4" /> : null}
         <span className={cn('z-10 flex rounded-lg', CARD_ACTIONS)}>
           <ArtifactFolderActions folder={folder} folders={folders} projectId={projectId} variant={CARD_ACTIONS_VARIANT} />
@@ -404,10 +382,7 @@ export function ArtifactFolderCrumb({
       onClick={onOpen}
       data-drop-over={drop.over || undefined}
       aria-busy={drop.pending || undefined}
-      // No padding: the text lines up with the page title it replaces. The hit
-      // area, focus ring and drop highlight are an ::after around the text,
-      // painted behind it (`isolate` keeps -z inside the button).
-      className="text-muted-foreground hover:text-foreground data-[drop-over]:text-foreground focus-visible:after:ring-ring data-[drop-over]:after:bg-secondary data-[drop-over]:after:ring-ring relative isolate flex max-w-40 min-w-0 shrink items-center gap-1 text-sm outline-none after:absolute after:-inset-x-2 after:-inset-y-2.5 after:-z-10 after:rounded-lg after:content-[''] focus-visible:after:ring-2 data-[drop-over]:after:ring-2"
+      className={FOLDER_CRUMB}
     >
       {drop.pending ? <Loading className="size-3.5 shrink-0" /> : back ? <CaretLeftIcon className="size-4 shrink-0 sm:hidden" aria-hidden /> : null}
       <span className={back ? 'max-sm:sr-only truncate' : 'truncate'} title={name}>{name}</span>

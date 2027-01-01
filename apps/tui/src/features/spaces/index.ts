@@ -17,7 +17,5 @@ export {
 } from './spaces-view.tsx';
 export {
   SPACES_KEYS,
-  type SpacesBinding,
-  type SpacesKeyScope,
   matchesSpacesBinding,
 } from './keys.ts';

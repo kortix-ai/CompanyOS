@@ -340,3 +340,10 @@ export function servedConfigPushDenials(
     return { ref: u.ref, reason: namingPaths(head, paths) };
   });
 }
+
+/** The denials of a push to a default branch that nobody reads (projects/lib/config-volume-head.ts `defaultBranchUnread`). */
+export function unreadDefaultBranchDenials(updates: readonly RefUpdate[], ctx: RefPolicyContext): RefDenial[] {
+  const main = ctx.defaultBranch;
+  const reason = `default_branch_not_read: this workspace keeps its files in Kortix and GitHub sync is off, so nobody would get this change; turn on GitHub sync, or change the file in Kortix`;
+  return updates.map((u) => ({ ref: u.ref, reason: u.ref === `refs/heads/${main}` && !isDelete(u) ? reason : `not pushed: ${main} was refused` }));
+}

@@ -5,7 +5,7 @@ import { useTranslations } from '../../../i18n';
 import { translateUiCatalogText } from '../../../i18n/ui-catalog/localize-ui-catalog';
 import { REMAINING_UI_TRANSLATION_KEYS } from '../../../i18n/ui-catalog/remaining-ui-translation-keys.generated';
 import { Badge } from '../../../primitives/badge';
-import { changeRequestOutcome } from '../change-request-outcome';
+import { changeRequestOutcome } from '../../../internal/lib/change-request-outcome';
 
 /**
  * The word for what happened to a finished change request: "Applied", or

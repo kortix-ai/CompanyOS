@@ -18,6 +18,7 @@
  * tradeoff every mobile drawer in this feature already accepts.
  */
 
+import { useTranslations } from '../../i18n';
 import { SessionMobileModal } from './session-mobile-modal';
 import { BrowserPanel } from '../../browser/browser-panel';
 import { ArtifactPanelPreview } from '../../artifacts/artifact-session';
@@ -25,6 +26,7 @@ import { parseArtifactUrl } from '../../artifacts/frame-policy';
 import { SessionAuditPanel } from './session-audit-panel';
 import { SessionRemindersPanel } from './session-reminders-panel';
 import { SessionDesktop } from './session-desktop';
+import { SessionCloudBrowser } from './session-cloud-browser';
 import { SessionFilesExplorer } from './session-files-explorer';
 import { SessionTerminalPanel } from '../../terminal/session-terminal-panel';
 import { SessionBootStatus } from '../status/session-starting-loader';
@@ -48,7 +50,7 @@ const TOOL_META: Record<QuickView, { label: string; Icon: Icon }> = {
   browser: { label: 'Browser', Icon: AppWindowIcon },
   files: { label: 'Files', Icon: FolderOpenIcon },
   audit: { label: 'Audit', Icon: ScrollIcon },
-  reminders: { label: 'Loops', Icon: AlarmIcon },
+  reminders: { label: 'Triggers', Icon: AlarmIcon },
   desktop: { label: 'Desktop', Icon: MonitorIcon },
   'cloud-browser': { label: 'Agent browser', Icon: BrowserIcon },
 };
@@ -66,6 +68,7 @@ export function MobileToolDrawer({
   const target = useKortixComputerStore((s) => s.mobileToolTarget);
   const closeMobileTool = useKortixComputerStore((s) => s.closeMobileTool);
   const toolMeta = useLocalizedUiCatalog(TOOL_META);
+  const tDrives = useTranslations('drives');
   const meta = view ? toolMeta[view] : null;
   const artifactUrl = view === 'browser' && target?.url && parseArtifactUrl(target.url) ? target.url : null;
   // Terminal, Browser and Files need the computer: while it boots, the drawer
@@ -78,10 +81,10 @@ export function MobileToolDrawer({
     <SessionMobileModal
       open={view !== null}
       onClose={closeMobileTool}
-      title={meta?.label}
+      title={view === 'files' ? tDrives('sessionFiles') : meta?.label}
       icon={meta && <meta.Icon />}
-      // An Artifact draws its own header with its name and close: a second "Browser" row above it is noise.
-      hideHeader={!!artifactUrl}
+      // An Artifact and the Agent browser draw their own header with their name and close: a second row above it is noise.
+      hideHeader={!!artifactUrl || view === 'cloud-browser'}
     >
         <div className="min-h-0 flex-1 overflow-hidden">
           {booting && <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />}
@@ -114,6 +117,9 @@ export function MobileToolDrawer({
               projectSessionId={projectSessionId}
               onClose={closeMobileTool}
             />
+          )}
+          {view === 'cloud-browser' && projectId && projectSessionId && (
+            <SessionCloudBrowser projectId={projectId} projectSessionId={projectSessionId} onClose={closeMobileTool} />
           )}
           {view === 'audit' && (
             <SessionAuditPanel projectId={projectId} projectSessionId={projectSessionId} />

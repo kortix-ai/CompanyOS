@@ -144,6 +144,9 @@ const CONTROL_FRAME_APPLIERS: Record<SessionControlFrameType, ControlFrameApplie
     if (!unchangedAndFresh) {
       queryClient.setQueryData(key, observation);
     }
+    // The server knows of this send now, so its verdict decides from here on.
+    const sendId = workingState.receipts[sessionId]?.messageId;
+    if (sendId && frameKnowsSend(payload, sendId)) workingState.clearSendReceipt(sessionId, sendId);
     // The same verdict is `ProjectSession.working`, which the session list
     // reads for its status (`sessionListStatus`). Those caches refresh on a
     // 60 s poll, so without this the row said "Working" well after the turn
@@ -218,6 +221,19 @@ interface TurnPayload {
   recent_failures?: SessionTurnObservation['recent_failures'];
   can_stop?: boolean;
   working?: SessionWorkingVerdict;
+}
+
+/**
+ * Did the runtime take the prompt sent under `messageId`, by this frame? Its turn is active, or it
+ * ran to its end. Not while it is `delivering`, and not for an `abandoned`, `runtime_gone` or
+ * `unknown` end: the server may deliver that prompt again.
+ */
+function frameKnowsSend(payload: TurnPayload, messageId: string): boolean {
+  const ended = payload.last_ended;
+  return (
+    !!payload.turns?.some((turn) => turn.message_id === messageId && turn.state === 'active') ||
+    (ended?.message_id === messageId && (ended.end_reason === 'completed' || ended.end_reason === 'failed'))
+  );
 }
 
 /** The open turns, as one comparable key: which run a `can_stop` answer is about. */

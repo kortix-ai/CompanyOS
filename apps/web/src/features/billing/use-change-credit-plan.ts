@@ -6,6 +6,7 @@ import { formatWholeUsd, monthlyCreditsForUsd } from '@kortix/ui/internal/billin
 import { invalidateAccountState, useCreatePortalSession } from '@kortix/ui/internal/billing/index';
 import { formatShortDate } from '@/features/billing/plan-status';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
+import { stripePublishableKey } from '@/lib/env-config';
 import { useBillingAccountId } from '@kortix/ui/internal/stores/billing-account-context';
 import { useUpgradeDialogStore } from '@kortix/ui/internal/stores/upgrade-dialog-store';
 import type { SetBillingPlanResult } from '@kortix/sdk';
@@ -113,7 +114,7 @@ export function useChangeCreditPlan() {
         setConfirming(true);
         const outcome = await confirmPendingPlanPayment(result.client_secret, {
           loadStripe: loadStripeJs,
-          publishableKey: process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || '',
+          publishableKey: stripePublishableKey(),
         }).finally(() => setConfirming(false));
         if (outcome === 'needs-portal') {
           infoToast(t('paymentPending'), { description: t('paymentPendingDescription') });

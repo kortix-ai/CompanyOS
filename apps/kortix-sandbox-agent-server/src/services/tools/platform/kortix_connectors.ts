@@ -263,6 +263,7 @@ export default {
     '`find` (query: search every app Kortix can connect; an app\'s `access` says what its sign-in lets agents do: name it, word for word, before the person says yes, and for an app with no `access` say its sign-in page lists what it asks for, never guess); `add` (app: an id from find); ' +
     '`connect` (slug: get the sign-in link for the person; shared=true makes the sign-in the whole workspace\'s; ' +
     'for_trigger=true when the sign-in is for a trigger, wake-up or other automation: those run only on the shared sign-in, so it mints that one). ' +
+    'In a Kortix chat, a person who asks to connect apps gets one `ConnectApps` card with all of them (`kortix-genui` skill), which starts each sign-in itself: use `connect` for a chat without cards. ' +
     'Mint ONE link per app and end the turn: never a private link first and a shared one after it. ' +
     '`secret` (names: the key names, e.g. ["ACME_API_KEY"]; for_connector=true for a key only a connector spends): the link where the person saves a key they must provide; a key that is already saved returns who it reaches instead (replace=true to replace its value). ' +
     'The card shows the link: never copy it, never mint it in the shell; in a reply without cards (Slack), give data.url exactly. ' +

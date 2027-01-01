@@ -12,7 +12,7 @@ import type { FetchImpl } from '../http';
 import { GatewayResolutionError, resolutionErrorStatus } from '../errors';
 import { upstreamFetch } from '../upstream-fetch';
 import { calculateCost } from '../usage/pricing';
-import { fallbackModelsOf } from './dispatch';
+import { fallbackModelsOf, modelRefusal } from './dispatch';
 import {
   admissionUnavailable,
   admitOrRefuse,
@@ -353,7 +353,7 @@ async function tryModel(run: Run, model: string): Promise<Response | null> {
     }, 'resolve');
     return null;
   }
-  // Pooled accounts of one model: only a 429 moves to the next one (R6).
+  // Pooled accounts of one model: a 429 (R6), or an account that does not run the model, moves to the next one.
   for (const descriptor of candidates) {
     const outcome = await tryCandidate(run, descriptor, model);
     if (outcome !== 'next-account') return outcome;
@@ -440,7 +440,7 @@ async function tryCandidate(run: Run, candidate: UpstreamDescriptor, model: stri
   // The image quota is separate from chat, and the pool cooldown is keyed per
   // secret: noting it here would block chat on this login (R6). A 429 tries
   // the next pooled account within this request only.
-  return attempt.status === 429 ? 'next-account' : null;
+  return attempt.status === 429 || modelRefusal(attempt.status, attempt.detail) ? 'next-account' : null;
 }
 
 /**

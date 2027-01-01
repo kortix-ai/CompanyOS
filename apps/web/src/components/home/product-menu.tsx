@@ -13,7 +13,7 @@ export type MegaMenuLink = { label: string; href: string; external?: boolean };
 export type MegaMenuGroup = { title: string; links: MegaMenuLink[] };
 
 export type MegaMenu = {
-  id: 'product' | 'resources';
+  id: 'platform' | 'solutions' | 'resources';
   label: string;
   groups: MegaMenuGroup[];
 };
@@ -25,8 +25,8 @@ export type MegaMenu = {
  */
 export const MEGA_MENUS: MegaMenu[] = [
   {
-    id: 'product',
-    label: 'Product',
+    id: 'platform',
+    label: 'Platform',
     // What the product is and what it is made of. Pricing lives in the bar
     // only. Each pillar has its own page (/multiplayer, /framework for company
     // as code, /sovereign); Outcomes lands on the home section; the building
@@ -38,7 +38,7 @@ export const MEGA_MENUS: MegaMenu[] = [
           { label: 'Multiplayer AI', href: '/multiplayer' },
           { label: 'Company as code', href: '/framework' },
           { label: 'Sovereign and open', href: '/sovereign' },
-          { label: 'Outcomes, 24/7', href: '/#use-cases' },
+          { label: 'Platform overview', href: '/#platform' },
         ],
       },
       {
@@ -70,13 +70,42 @@ export const MEGA_MENUS: MegaMenu[] = [
         ],
       },
       {
-        title: 'Run it',
+        title: 'Govern and deploy',
         links: [
           { label: 'Security', href: '/security' },
           // ACCURACY: never "air-gapped" (see site-config.ts).
           { label: 'Self-hosted', href: '/self-hosted' },
-          { label: 'Enterprise', href: '/enterprise' },
           { label: 'Compliance', href: '/compliance' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'solutions',
+    label: 'Solutions',
+    groups: [
+      {
+        title: 'By team',
+        links: [
+          { label: 'Sales', href: '/use-cases/lead-routing' },
+          { label: 'Finance', href: '/use-cases/ap-invoice-processing' },
+          { label: 'Engineering', href: '/use-cases/error-triage' },
+          { label: 'Support', href: '/use-cases/customer-support' },
+        ],
+      },
+      {
+        title: 'By need',
+        links: [
+          { label: 'Explore workflows', href: '/#use-cases' },
+          { label: 'Enterprise', href: '/enterprise' },
+          { label: 'Services', href: '/services' },
+        ],
+      },
+      {
+        title: 'See it in practice',
+        links: [
+          { label: 'Case studies', href: '/case-studies' },
+          { label: 'Book a working session', href: '/working-session' },
         ],
       },
     ],
@@ -180,8 +209,9 @@ export function MegaMenuPanel({ menu, open, ref, onNavigate, onKeyDown, stars }:
       inert={!open}
       onKeyDown={onKeyDown}
       className={cn(
-        'col-start-1 row-start-1 self-start border-b transition-[opacity,visibility] duration-normal ease-out',
-        open ? 'opacity-100' : 'invisible opacity-0',
+        'col-start-1 row-start-1 self-start border-b duration-normal ease-out',
+        // Visible at once on open: a keyboard open focuses the first link in the same frame.
+        open ? 'opacity-100 transition-opacity' : 'invisible opacity-0 transition-[opacity,visibility]',
       )}
     >
       <div className={cn(MARKETING_CONTAINER, 'grid grid-cols-4 gap-8 pt-8 pb-12')}>

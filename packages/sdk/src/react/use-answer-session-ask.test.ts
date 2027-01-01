@@ -59,6 +59,7 @@ test('a refused answer puts the ask back in the list: the card never vanishes on
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const before: SessionAsksResponse = { asks: [ask('question:1'), ask('question:2')], total: 2 };
   client.setQueryData(qk.project.asks(PROJECT), before);
+  client.setQueryData(qk.project.needsYou(PROJECT, 'ops'), { items: [] });
   act(() => { root = create(createElement(QueryClientProvider, { client }, createElement(Probe))); });
 
   let error: unknown;
@@ -70,5 +71,6 @@ test('a refused answer puts the ask back in the list: the card never vanishes on
   expect((error as Error).message).toContain('Only the session owner can answer this');
   // The refetch has not landed yet: the cache still shows the refused ask.
   expect(client.getQueryData<SessionAsksResponse>(qk.project.asks(PROJECT))?.asks.map((a) => a.id)).toEqual(['question:1', 'question:2']);
+  expect(client.getQueryState(qk.project.needsYou(PROJECT, 'ops'))?.isInvalidated).toBe(true);
   release?.();
 });

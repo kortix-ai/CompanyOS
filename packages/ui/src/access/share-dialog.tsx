@@ -1,19 +1,11 @@
 'use client';
 
-import { CaretDownIcon, CheckIcon, UsersThreeIcon, XIcon } from '@phosphor-icons/react';
+import { CheckIcon, UsersThreeIcon, XIcon } from '@phosphor-icons/react';
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Copy } from '../icons/copy';
 import { cn } from '../lib/utils';
 import { Button } from '../primitives/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '../primitives/dropdown-menu';
 import { inputSurfaceClasses, inputTransitionClasses } from '../primitives/input';
 import Loading from '../primitives/loading';
 import { menuRow } from '../primitives/menu-recipe';
@@ -22,16 +14,14 @@ import { UserAvatar } from '../primitives/user-avatar';
 import { isInviteEmail } from './access/principal-picker';
 
 /*
- * The share dialog's parts: a space and a session share through the same
- * layout (design-system skill, "Grouped rows" and "Composition"). One group is
+ * Rows of people with access, a copy-link field and the invite's add field
+ * (design-system skill, "Grouped rows" and "Composition"). One group is
  * ONE bordered container with hairlines between rows; every row has the same
  * inset (px-3), leading slot (size-8), height (min-h-14) and trailing edge.
  */
 export const SHARE_GROUP = 'divide-border border-border divide-y rounded-lg border';
 export const SHARE_ROW = 'flex min-h-14 items-center gap-3 px-3 py-2';
 const SECTION_LABEL = 'text-muted-foreground text-xs font-medium';
-/** A text button in the trailing slot: its label, not its padding, ends on the row's edge. */
-const TRAILING_BUTTON = 'text-muted-foreground hover:text-foreground -mr-2.5 gap-1';
 
 /** Someone or something that can be given access. */
 export interface ShareCandidate {
@@ -93,93 +83,6 @@ export function ShareRow({ candidate, trailing }: { candidate: ShareCandidate; t
 /** The trailing role word of a row that cannot change ("Owner"). */
 export function ShareRole({ children }: { children: ReactNode }) {
   return <span className="text-muted-foreground text-sm">{children}</span>;
-}
-
-/** The trailing role menu of a row that can be removed: "Member ▾" → Remove. */
-export function ShareRoleMenu({
-  label,
-  removeLabel,
-  removeIcon,
-  onRemove,
-  disabled,
-}: {
-  label: ReactNode;
-  removeLabel: ReactNode;
-  removeIcon: ReactNode;
-  onRemove: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className={TRAILING_BUTTON} disabled={disabled}>
-          {label}
-          <CaretDownIcon className="size-3 shrink-0" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuItem variant="destructive" className="cursor-pointer" onSelect={onRemove}>
-          {removeIcon}
-          {removeLabel}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-/** General access: one row, the current choice on the left, "Change ▾" on the right. */
-export function ShareGeneralAccess<T extends string>({
-  value,
-  options,
-  onChange,
-  changeLabel,
-  disabled,
-}: {
-  value: T;
-  options: ReadonlyArray<{
-    value: T;
-    label: string;
-    hint: string;
-    icon: ReactNode;
-    disabled?: boolean;
-  }>;
-  onChange: (next: T) => void;
-  changeLabel: ReactNode;
-  disabled?: boolean;
-}) {
-  const current = options.find((option) => option.value === value) ?? options[0]!;
-  return (
-    <div className={SHARE_GROUP}>
-      <div className={SHARE_ROW}>
-        <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg [&_svg]:size-4">
-          {current.icon}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-foreground truncate text-sm leading-tight">{current.label}</p>
-          <p className="text-muted-foreground truncate text-xs leading-tight">{current.hint}</p>
-        </div>
-        {disabled ? null : (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className={TRAILING_BUTTON}>
-                {changeLabel}
-                <CaretDownIcon className="size-3 shrink-0" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuRadioGroup value={value} onValueChange={(next) => next !== value && onChange(next as T)}>
-                {options.map((option) => (
-                  <DropdownMenuRadioItem key={option.value} value={option.value} disabled={option.disabled} className="cursor-pointer">
-                    {option.label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
-    </div>
-  );
 }
 
 /** The thing's link in a muted field, with Copy link one inset from three edges. */

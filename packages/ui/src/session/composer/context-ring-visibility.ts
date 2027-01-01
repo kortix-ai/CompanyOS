@@ -1,11 +1,12 @@
 'use client';
 
-import { useUserPreferencesStore } from '../../internal/stores/user-preferences-store';
+import { useUserPreferencesStore, type UserPreferences } from '../../internal/stores/user-preferences-store';
 
-export function contextRingVisible(showContextRing: boolean | undefined): boolean {
-  return showContextRing === true;
+/** The composer's context window ring shows unless the person turned it off. */
+export function contextRingVisible(preferences: Pick<UserPreferences, 'hideContextRing'>): boolean {
+  return preferences.hideContextRing !== true;
 }
 
 export function useContextRingVisible(): boolean {
-  return useUserPreferencesStore((s) => contextRingVisible(s.preferences.showContextRing));
+  return useUserPreferencesStore((s) => contextRingVisible(s.preferences));
 }

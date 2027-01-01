@@ -5,27 +5,18 @@ import {
   differentFrom,
   groupOf,
   groupTasks,
-  nextAfterRemoval,
-  pagerOf,
   quickAddTitle,
-  readTasksUrl,
   remindPresets,
-  scheduledTasks,
   shortAge,
   statusTone,
-  stepTask,
   botAnsweredSince,
   newestBotPost,
+  suggestionAnswer,
   SUGGESTION_ANSWER_SETTLE_MS,
   SUGGESTION_QUIET_MS,
-  suggestionAppList,
   suggestionReason,
   suggestionWaitOver,
-  taskKeyAction,
-  tasksUrl,
   taskThread,
-  visibleTasks,
-  walkableIds,
 } from './task-model';
 
 const task = (id: string, extra: Partial<BotTask> = {}): BotTask => ({
@@ -50,8 +41,6 @@ const task = (id: string, extra: Partial<BotTask> = {}): BotTask => ({
   archived_at: null,
   ...extra,
 });
-
-const params = (query: string) => new URLSearchParams(query);
 
 describe('groups', () => {
   test('what waits on the person comes first, resting work last; an empty group is not drawn', () => {
@@ -115,15 +104,6 @@ describe('groups', () => {
     expect(groups.map((group) => group.id)).toEqual(['done']);
   });
 
-  test('the Scheduled tab holds the scheduled tasks and reminders only, the next fire first', () => {
-    const rows = scheduledTasks([
-      task('w'),
-      task('rem', { kind: 'reminder', next_at: '2026-12-11T17:00:00.000Z' }),
-      task('s', { status: 'scheduled', next_at: '2026-12-11T16:00:00.000Z' }),
-    ]);
-    expect(rows.map((row) => row.task_id)).toEqual(['s', 'rem']);
-  });
-
   test('status tones: color only for live and attention states', () => {
     expect(statusTone('needs_you')).toBe('warning');
     expect(statusTone('ready_for_review')).toBe('success');
@@ -131,90 +111,6 @@ describe('groups', () => {
     expect(statusTone('failed')).toBe('destructive');
     expect(statusTone('scheduled')).toBe('neutral');
     expect(statusTone('done')).toBe('neutral');
-  });
-});
-
-describe('pager', () => {
-  const groups = groupTasks([
-    task('n', { status: 'needs_you' }),
-    task('r', { status: 'ready_for_review' }),
-    task('d', { status: 'done', state: 'done' }),
-  ]);
-
-  test('a folded group leaves the pager', () => {
-    const ids = visibleTasks(groups, new Set(['done'])).map((row) => row.task_id);
-    expect(ids).toEqual(['n', 'r']);
-    expect(pagerOf(ids, 'r')).toEqual({ index: 2, total: 2, prev: 'n', next: null });
-  });
-
-  test('a task off the list has no position', () => {
-    expect(pagerOf(['a', 'b'], 'x')).toEqual({ index: 0, total: 2, prev: null, next: null });
-    expect(pagerOf(['a', 'b'], null).index).toBe(0);
-  });
-
-  test('a task inserted above moves "1 of 2" to "2 of 3"', () => {
-    expect(pagerOf(['a', 'b'], 'a').index).toBe(1);
-    expect(pagerOf(['new', 'a', 'b'], 'a')).toMatchObject({ index: 2, total: 3 });
-  });
-
-  test('after Mark as done the selection moves down, else up, else nowhere', () => {
-    expect(nextAfterRemoval(['a', 'b', 'c'], 'b')).toBe('c');
-    expect(nextAfterRemoval(['a', 'b', 'c'], 'c')).toBe('b');
-    expect(nextAfterRemoval(['a'], 'a')).toBeNull();
-  });
-});
-
-describe('keyboard', () => {
-  test('letters and arrows move the list only outside a field', () => {
-    expect(taskKeyAction({ key: 'c' })).toBe('focus-add');
-    expect(taskKeyAction({ key: 'j' })).toBe('next');
-    expect(taskKeyAction({ key: 'ArrowDown' })).toBe('next');
-    expect(taskKeyAction({ key: 'k' })).toBe('prev');
-    expect(taskKeyAction({ key: 'ArrowUp' })).toBe('prev');
-    expect(taskKeyAction({ key: 'Enter' })).toBe('open');
-    expect(taskKeyAction({ key: 'j', editable: true })).toBeNull();
-    expect(taskKeyAction({ key: 'c', editable: true })).toBeNull();
-    expect(taskKeyAction({ key: 'Enter', editable: true })).toBeNull();
-  });
-
-  test('⌘⏎ or Ctrl+⏎ marks as done; Esc goes back; a composition does nothing', () => {
-    expect(taskKeyAction({ key: 'Enter', metaKey: true })).toBe('done');
-    expect(taskKeyAction({ key: 'Enter', ctrlKey: true })).toBe('done');
-    expect(taskKeyAction({ key: 'Enter', metaKey: true, editable: true })).toBeNull();
-    expect(taskKeyAction({ key: 'Escape' })).toBe('back');
-    expect(taskKeyAction({ key: 'Escape', editable: true })).toBeNull();
-    expect(taskKeyAction({ key: 'j', composing: true })).toBeNull();
-  });
-
-  test('a shortcut with a modifier belongs to the browser', () => {
-    expect(taskKeyAction({ key: 'c', metaKey: true })).toBeNull();
-    expect(taskKeyAction({ key: 'k', ctrlKey: true })).toBeNull();
-    expect(taskKeyAction({ key: 'j', altKey: true })).toBeNull();
-    expect(taskKeyAction({ key: 'C', shiftKey: true })).toBeNull();
-  });
-});
-
-describe('URL state', () => {
-  test('reads ?task, ?view and ?bot; anything else is the default', () => {
-    expect(readTasksUrl(params('task=t1&view=scheduled&bot=ledger'))).toEqual({ taskId: 't1', tab: 'scheduled', doneOpen: false, botId: 'ledger' });
-    expect(readTasksUrl(params('view=done'))).toEqual({ taskId: null, tab: 'all', doneOpen: true, botId: null });
-    expect(readTasksUrl(params('view=suggested'))).toEqual({ taskId: null, tab: 'suggested', doneOpen: false, botId: null });
-    expect(readTasksUrl(params('view=nonsense&task='))).toEqual({ taskId: null, tab: 'all', doneOpen: false, botId: null });
-  });
-
-  test('writes the defaults out and keeps other parameters', () => {
-    expect(tasksUrl('/workspaces/p/tasks', { tab: 'all' })).toBe('/workspaces/p/tasks');
-    expect(tasksUrl('/workspaces/p/tasks', { taskId: 't1', tab: 'scheduled', botId: 'ledger' })).toBe(
-      '/workspaces/p/tasks?task=t1&view=scheduled&bot=ledger',
-    );
-    expect(tasksUrl('/workspaces/p/bot/ledger?pane=tasks&task=old', { taskId: 'new' })).toBe('/workspaces/p/bot/ledger?pane=tasks&task=new');
-    expect(tasksUrl('/workspaces/p/tasks?task=t1', { doneOpen: true })).toBe('/workspaces/p/tasks?view=done');
-    expect(tasksUrl('/workspaces/p/bot/ledger?pane=tasks&view=scheduled', { tab: 'suggested' })).toBe('/workspaces/p/bot/ledger?pane=tasks&view=suggested');
-  });
-
-  test('a URL read back gives the same state', () => {
-    const state = { taskId: 't9', tab: 'scheduled' as const, doneOpen: false, botId: 'my-kortix' };
-    expect(readTasksUrl(new URLSearchParams(tasksUrl('/x', state).split('?')[1]))).toEqual(state);
   });
 });
 
@@ -297,32 +193,6 @@ describe('thread', () => {
   });
 });
 
-describe('j/k and the pager', () => {
-  test('a step moves from the focused row and stops at both ends', () => {
-    const ids = ['a', 'b', 'c'];
-    expect(stepTask(ids, 'b', 'next')).toBe('c');
-    expect(stepTask(ids, 'b', 'prev')).toBe('a');
-    expect(stepTask(ids, 'c', 'next')).toBe('c');
-    expect(stepTask(ids, 'a', 'prev')).toBe('a');
-  });
-
-  test('with no row focused, or a row that left the list, the step lands on the first task', () => {
-    expect(stepTask(['a', 'b'], null, 'next')).toBe('a');
-    expect(stepTask(['a', 'b'], 'gone', 'prev')).toBe('a');
-    expect(stepTask([], null, 'next')).toBeNull();
-  });
-
-  test('a reminder row is not a step: it opens no task', () => {
-    expect(
-      walkableIds([
-        { kind: 'task', task_id: 't1' },
-        { kind: 'reminder', task_id: 'r1' },
-        { kind: 'task', task_id: 't2' },
-      ] as Pick<BotTask, 'kind' | 'task_id'>[]),
-    ).toEqual(['t1', 't2']);
-  });
-});
-
 describe('suggestions', () => {
   test('a line that only repeats the title is dropped (case, spacing and a closing full stop aside)', () => {
     expect(differentFrom('Reply to the review', ' reply to  the review. ')).toBeNull();
@@ -377,11 +247,13 @@ describe('suggestions', () => {
     // History that loaded after the request (the chat had no page yet): old posts are no answer.
     expect(botAnsweredSince({ seq: 2, at: at('2026-12-12T09:00:05.000Z') }, 0, requestedAt)).toBe(false);
   });
+});
 
-  test('the looking line names three connected apps, then counts the rest', () => {
-    expect(suggestionAppList([])).toBe('');
-    expect(suggestionAppList(['Tracker'])).toBe('Tracker');
-    expect(suggestionAppList(['Tracker', 'Mail', 'Calendar'])).toBe('Tracker, Mail, Calendar');
-    expect(suggestionAppList(['Tracker', 'Mail', 'Calendar', 'CRM', 'Chat'])).toBe('Tracker, Mail, Calendar +2');
-  });
+test('suggestionAnswer: what the Agent said about this request, never an older look or another message', () => {
+  const said = (text: string, created_at: string, kind?: 'suggestions') => ({ text, created_at, origin: kind ? { kind, id: null, label: null } : null });
+  const messages = [said('An older look.', '2026-12-12T08:00:00.000Z', 'suggestions'), said('Nothing **new** in Mail.', '2026-12-12T09:00:30.000Z', 'suggestions'), said('Done.', '2026-12-12T09:00:40.000Z')];
+  const asked = Date.parse('2026-12-12T09:00:00.000Z');
+  expect(suggestionAnswer(messages, asked)).toBe('Nothing new in Mail.');
+  expect(suggestionAnswer(messages.slice(0, 1), asked)).toBeNull();
+  expect(suggestionAnswer(messages, null)).toBeNull();
 });

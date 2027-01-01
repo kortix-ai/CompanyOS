@@ -51,6 +51,13 @@ const BARE_TLDS = new Set([
 ]);
 const MAX_BARE_TLD_LEN = 8; // 'ventures'
 
+/** A full stop, colon or question mark after a URL ends the sentence, not the address. */
+function withoutSentenceEnd(url: string): string {
+  let end = url.length;
+  while (end > 0 && '.:?'.includes(url[end - 1]!)) end--;
+  return url.slice(0, end);
+}
+
 /** A bare-domain host with a label that ends in `-` (`foo-.com`) is not a host. */
 const LABEL_ENDS_IN_HYPHEN = /-\./;
 const PROTOCOL_OR_WWW_PREFIX = /^(?:https?:\/\/|www\.)/i;
@@ -484,7 +491,7 @@ export function autoLinkUrls(text: string): string {
       URL_STICKY.lastIndex = pos;
       const urlMatch = URL_STICKY.exec(text);
       if (urlMatch !== null) {
-        const url = urlMatch[0];
+        const url = withoutSentenceEnd(urlMatch[0]);
         urlCursor = pos + url.length;
         // Bare-domain matches (no protocol/www) directly after '/' or '@' are file
         // paths or email tails, not links — the old (?<![/@]) lookbehind, applied here.

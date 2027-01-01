@@ -6,11 +6,13 @@ import {
   backInSettingsSheet,
 } from '@/components/session/ProjectRoutes';
 import {
+  DRAWER_SWAP_PARAMS,
   type ProjectDrawerRoute,
   type SubPageId,
   androidBackMove,
   drawerRouteMove,
   homeAndRoute,
+  openRoutes,
   returnHomeMove,
   subPageOpenMove,
 } from '@/lib/session/project-stack';
@@ -41,7 +43,7 @@ export function useProjectStack(
   goHome: () => void,
   returnToThread: () => boolean,
   drawerOpen: boolean,
-  setDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>,
+  closeDrawer: () => void,
 ) {
   // The top (focused) route of the project stack and its navigation object,
   // captured from the stack's focus events (screenListeners below). This
@@ -73,36 +75,39 @@ export function useProjectStack(
     [navigation],
   );
 
-  // Back to project home from any project route: reset the store, then pop a
-  // covering route. popTo keeps home's params and, when home is not in the
-  // stack (a deep link straight to a covering route), replaces the top with it.
-  // The view's `state` listener also resets the store; running goHome twice is
-  // harmless.
+  // Back to project home from any project route: reset the store and pop a
+  // covering route in one commit (`dispatchSync`, below). popTo keeps home's
+  // params and, when home is not in the stack (a deep link straight to a
+  // covering route), replaces the top with it. The view's `state` listener also
+  // resets the store; running goHome twice is harmless.
   const returnHome = useCallback(() => {
     goHome();
     const top = topNavigationRef.current;
     if (!top || returnHomeMove(topRouteRef.current) === 'none') return;
-    top.dispatch(StackActions.popTo(PROJECT_HOME_ROUTE, undefined, { merge: true }));
+    top.dispatchSync(StackActions.popTo(PROJECT_HOME_ROUTE, undefined, { merge: true }));
   }, [goHome]);
 
   // The drawer's Sessions and Files: push over home, replace the covering
   // route, pop back to it under sub-pages, or reset to [home, route], so the
   // drawer never deepens the stack. Its avatar pushes the Settings sheet over
   // whatever is on top
-  // (lib/session/project-stack). Leaving the view resets the store first, so
-  // the new route never mounts while the store still shows a session (a
-  // covering route replaces itself with the view when the store is off home).
+  // (lib/session/project-stack). Leaving the view resets the store and moves
+  // the stack in one commit: the new route never mounts while the store still
+  // shows a session (a covering route replaces itself with the view when the
+  // store is off home), and the view never renders with the store on home (it
+  // would pop the top route, which by then is the one just opened). That takes
+  // `dispatchSync`: `dispatch` queues the action behind a render of its own.
   // A session row needs no stack move here: home pushes the view, an open
   // view swaps its content, and a covering route replaces itself with the view
   // (useCoveringRoute).
   const navigateProjectRoute = useCallback(
     (route: ProjectDrawerRoute, routeParams?: Record<string, string>) => {
       const top = topNavigationRef.current;
-      const stack = top ? top.getState().routes : null;
-      const move = drawerRouteMove(stack?.map((r) => r.name) ?? null, route);
+      const state = top?.getState();
+      const move = drawerRouteMove(state ? openRoutes(state).map((r) => r.name) : null, route);
       if (move === 'none') return;
       const params = { id: projectId, ...routeParams };
-      if (!top || !stack) {
+      if (!top || !state) {
         // No focus event yet: the stack is on project home. `route` is the
         // ProjectDrawerRoute union, so this template literal matches one of
         // the typed router's declared `/projects/[id]/<route>` pathnames.
@@ -118,15 +123,27 @@ export function useProjectStack(
         return;
       }
       // replace and reset remove the view when it is in the stack.
-      if (stack.some((r) => r.name === PROJECT_VIEW_ROUTE)) goHome();
+      if (openRoutes(state).some((r) => r.name === PROJECT_VIEW_ROUTE)) goHome();
       if (move === 'replace') {
-        top.dispatch(StackActions.replace(route, params));
+        top.dispatchSync(StackActions.replace(route, params));
         return;
       }
-      // reset: keep project home mounted (its route object keeps its key).
-      top.dispatch(CommonActions.reset(homeAndRoute(stack[0], { name: route, params })));
+      // reset: keep project home mounted (its route object keeps its key). The
+      // router ignores a payload that is not a complete state.
+      top.dispatchSync(CommonActions.reset({ ...state, ...homeAndRoute(state.routes[0], { name: route, params }) }));
     },
     [goHome, router, projectId],
+  );
+
+  // Build a drawer route's screen ahead of its tap, hidden: the tap then only
+  // shows it. The navigator uses it for the next push or replace of `route`.
+  const preloadRoute = useCallback(
+    (route: ProjectDrawerRoute) => {
+      const top = topNavigationRef.current;
+      if (!top || top.getState().routes.some((r) => r.name === route)) return;
+      top.dispatch(CommonActions.preload(route, { id: projectId, ...DRAWER_SWAP_PARAMS }));
+    },
+    [projectId],
   );
 
   // Push a sub-page over the focused route: project Settings from Settings,
@@ -138,7 +155,7 @@ export function useProjectStack(
       const top = topNavigationRef.current;
       if (!top) return;
       const state = top.getState();
-      const last = state.routes[state.routes.length - 1];
+      const last = openRoutes(state).at(-1);
       const lastPageId = (last?.params as { pageId?: string } | undefined)?.pageId ?? null;
       const move = subPageOpenMove(last ? { name: last.name, pageId: lastPageId } : null, pageId);
       if (move === 'none') return;
@@ -164,7 +181,7 @@ export function useProjectStack(
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
         switch (androidBackMove(topRouteRef.current, drawerOpenRef.current)) {
           case 'close-drawer':
-            setDrawerOpen(false);
+            closeDrawer();
             return true;
           case 'pop':
             // A sub-page: back to the screen it was opened from.
@@ -184,7 +201,7 @@ export function useProjectStack(
         }
       });
       return () => subscription.remove();
-    }, [navigation, returnHome, returnToThread]),
+    }, [navigation, returnHome, returnToThread, closeDrawer]),
   );
   return {
     topRouteRef,
@@ -194,6 +211,7 @@ export function useProjectStack(
     replaceProject,
     returnHome,
     navigateProjectRoute,
+    preloadRoute,
     openSubPage,
   };
 }

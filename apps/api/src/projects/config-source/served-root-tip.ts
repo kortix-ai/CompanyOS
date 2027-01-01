@@ -7,6 +7,7 @@
  * comparison and again after the update: a tip that moved puts the old root
  * back and answers 409, and the writer retries against the new tip.
  */
+import { failureText } from '../../shared/error-cause';
 import { resolveBranchTip } from '../git/commits';
 import { remoteBranchExists } from '../git/branches';
 import { servedConfigVolume } from '../lib/config-volume-files';
@@ -28,7 +29,7 @@ export async function servedRootTip(row: ProjectRow, branch: string): Promise<st
     if (!(await remoteBranchExists(project, branch))) return null;
     return await resolveBranchTip(project, branch, true);
   } catch (error) {
-    logger.warn('[served-root] could not read the branch tip', { projectId: row.projectId, branch, error: error instanceof Error ? error.message : String(error) });
+    logger.warn('[served-root] could not read the branch tip', { projectId: row.projectId, branch, error: failureText(error) });
     return null;
   }
 }

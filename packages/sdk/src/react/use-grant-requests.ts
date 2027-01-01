@@ -16,9 +16,10 @@ import { qk } from './query-keys';
  * person may decide. `decide` allows or denies one with the caller's own
  * authority; a refusal (`grant_decider_not_allowed`) rejects with the API
  * message and leaves the request open. A decision also settles the agent's ask,
- * so the asks and Needs you refresh with the list.
+ * so the asks and Needs you refresh with the list. `refetchInterval` polls while
+ * a caller waits for the decision of their own request.
  */
-export function useGrantRequests(workspaceId: string | null | undefined, options: { enabled?: boolean } = {}) {
+export function useGrantRequests(workspaceId: string | null | undefined, options: { enabled?: boolean; refetchInterval?: number } = {}) {
   const queryClient = useQueryClient();
   const id = workspaceId ?? '';
   const query = useQuery({
@@ -26,6 +27,7 @@ export function useGrantRequests(workspaceId: string | null | undefined, options
     queryFn: () => listGrantRequests(id),
     enabled: !!workspaceId && (options.enabled ?? true),
     ...contract('inventory'),
+    ...(options.refetchInterval === undefined ? {} : { refetchInterval: options.refetchInterval }),
   });
   const decide = useMutation({
     mutationFn: (args: { requestId: string; decision: 'allow' | 'deny' }) =>

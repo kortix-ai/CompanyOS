@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (in-process app, real Postgres, Platinum faked at `fetch`):
  * the config archive route for a release built from a config volume version
@@ -180,6 +181,7 @@ describe('the archive route, a session sandbox without repository access', () =>
       if (memo === 'cold') __resetCompiledAtCommitForTests();
       // Every Platinum call answers 503; the client's waits between retries are skipped.
       const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+      const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
       fake.inject(/./, 503, 'unavailable', Number.MAX_SAFE_INTEGER);
       try {
         const res = await get(tree, '&agent=helper');
@@ -188,6 +190,7 @@ describe('the archive route, a session sandbox without repository access', () =>
       } finally {
         fake.clearFaults();
         sleep.mockRestore();
+        storageSleep.mockRestore();
       }
     });
   }
@@ -199,6 +202,7 @@ describe('the descriptor route, the same session', () => {
     __clearVolumeTreesForTests();
     __resetCompiledAtCommitForTests();
     const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+    const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
     // Only the agent's prompt file fails: the volume head, the roster and the agent's grants still read.
     fake.inject(/^content \/agents\/helper\.md$/, 503, 'unavailable', Number.MAX_SAFE_INTEGER);
     try {
@@ -214,6 +218,7 @@ describe('the descriptor route, the same session', () => {
     } finally {
       fake.clearFaults();
       sleep.mockRestore();
+      storageSleep.mockRestore();
     }
   });
 });

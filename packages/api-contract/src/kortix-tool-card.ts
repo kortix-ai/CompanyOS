@@ -161,7 +161,7 @@ export interface WorkflowRunMetadata {
   startedAt: number;
   endedAt?: number;
   error?: string;
-  /** The most agents this run may start: what the person approved, else the tool's limit. */
+  /** The most agents this run may start: the count the person approved; absent = no cap. */
   maxAgents?: number;
   /** A saved workflow run by name (`meta.name`). */
   name?: string;

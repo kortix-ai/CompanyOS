@@ -43,7 +43,7 @@ const HOST_SECTIONS: ProjectAdminHostSections = {
 };
 
 /**
- * Every `/workspaces/[id]/admin/**` route: Workspace settings on one section, and
+ * Every `/workspaces/[id]/settings/**` route: Workspace settings on one section, and
  * optionally a page below it (a connector) in that section's pane.
  *
  * `h-svh` bounds the page so each section scrolls inside its own pane; see

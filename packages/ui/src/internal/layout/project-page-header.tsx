@@ -43,7 +43,7 @@ export function ProjectPageHeader({
   const settingsTabs = useSettingsPageTabs();
   return (
     <div className={PROJECT_PAGE_HEADER_CLASS} data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}>
-      {settingsTitle === null ? <SidebarToggle /> : null}
+      {settingsTitle === null ? <SidebarToggle className="ml-0.5" /> : null}
       <div className="kx-titlebar-tabs flex h-full min-w-0 flex-1 items-center gap-1.5">
         {breadcrumb}
         <h1

@@ -32,15 +32,17 @@ import { useEffect } from 'react';
  */
 export function useSignedOutRedirect(): void {
   const router = useRouter();
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, bootstrapError } = useAuth();
 
   useEffect(() => {
     if (isSigningOut()) return;
-    if (!isLoading && !user) {
+    // A failed check leaves the session unknown. Keep the workspace retry
+    // screen mounted instead of bouncing a valid cookie through /auth.
+    if (!isLoading && !bootstrapError && !user) {
       const returnPath = window.location.pathname + window.location.search;
       router.replace(
         `/auth?redirect=${encodeURIComponent(returnPath)}&reason=${SESSION_ENDED_REASON}`,
       );
     }
-  }, [isLoading, user, router]);
+  }, [isLoading, bootstrapError, user, router]);
 }

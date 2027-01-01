@@ -18,7 +18,7 @@ import { loadConfigImport } from '../projects/surface';
 
 export const configImportApp = makeOpenApiApp<AppEnv>();
 
-const ClassCounts = z.object({ manifest: z.number().int(), convention: z.number().int(), reference: z.number().int(), closure: z.number().int() });
+const ClassCounts = z.object({ manifest: z.number().int(), convention: z.number().int(), reference: z.number().int(), closure: z.number().int(), tree: z.number().int() });
 
 const ConfigImportAnswer = z
   .object({
@@ -32,7 +32,7 @@ const ConfigImportAnswer = z
     changed_bytes: z.number().int(),
     tree_sha256: z.string().openapi({ description: 'sha256 over the sorted lines `path NUL size NUL mode NUL sha256(bytes)`.' }),
     manifest_path: z.string().nullable().openapi({ description: 'The manifest file read at `git_sha`; null when the workspace has none.' }),
-    classes: ClassCounts.openapi({ description: 'Config files per class: manifest, convention (fixed folder or root file), reference (named by the manifest or a template row), closure (needed by an agent release).' }),
+    classes: ClassCounts.openapi({ description: 'Config files per class: manifest, convention (fixed folder or root file), reference (named by the manifest or a template row), closure (needed by an agent release), tree (with `config_one_tree`: a repository file no config reader reads).' }),
     links: z.number().int().openapi({ description: 'Config symlinks saved as the bytes of the file they lead to.' }),
     content_links: z.number().int().openapi({ description: 'Config symlinks whose file lies under memory/ or apps/<slug>/: workspace content saved as config.' }),
     executables: z.number().int().openapi({ description: 'Files saved with mode 0o755.' }),

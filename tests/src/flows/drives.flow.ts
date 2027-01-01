@@ -65,6 +65,7 @@ flow(
       'GET /v1/drives/:driveId/conflicts',
       'POST /v1/drives/:driveId/conflicts/:conflictId/dismiss',
       'GET /v1/drives/:driveId/versions',
+      'GET /v1/drives/:driveId/files/history',
     ],
   },
   async (ctx) => {
@@ -302,6 +303,9 @@ flow(
       if (mkdir.statusCode === 503) {
         mkdir.body().has('$.code', 'drive_storage_unavailable');
         (await owner.get('/v1/drives/:driveId/versions', { params: { driveId } })).status(200).body().has('$.versions', []);
+        // A file that never was has no versions, and an earlier version of a config file is the config's.
+        (await owner.get('/v1/drives/:driveId/files/history', { params: { driveId }, query: { path: '/Reports/never.md' } })).status(404);
+        (await owner.get('/v1/drives/:driveId/files/history', { params: { driveId }, query: { path: '/Config/kortix.yaml' } })).status(400).body().has('$.code', 'config_tree_file_history');
         return;
       }
       mkdir.status(200);

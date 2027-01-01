@@ -7,9 +7,9 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { cliCommand } from './support/cli-command.ts';
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const VALUES = [
   'postgres://localhost:5432/synthetic_db_value',
   'https://synthetic-remote.example.com/api',
@@ -27,7 +27,7 @@ function write(path: string, text: string) {
 }
 
 function plan() {
-  const r = spawnSync(process.execPath, [CLI_ENTRY, 'plan', '--json'], {
+  const r = spawnSync(cliCommand[0], [...cliCommand.slice(1), 'plan', '--json'], {
     cwd: root,
     encoding: 'utf8',
     env: { ...process.env, KORTIX_CONFIG_FILE: join(root, '.no-config.json'), KORTIX_NO_UPDATE_CHECK: '1', KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', NO_COLOR: '1', KORTIX_TOKEN: '', KORTIX_API_URL: '' },

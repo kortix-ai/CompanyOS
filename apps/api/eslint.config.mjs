@@ -440,10 +440,17 @@ const PATH_DECISION_VALUES = new Set(PATH_DECISION_ACTIONS.values());
 /** The files that may name those actions or call `folderAccess`: the access seam and the files that define them. */
 const PATH_ACCESS_HOMES = [
   'iam/path-access.ts',
+  // The access seam's split modules: pure rules, grant store, manifest and suggestion checks.
+  'iam/path-level.ts',
+  'iam/config-grant-store.ts',
+  'iam/manifest-access.ts',
+  'iam/suggestion-access.ts',
   // Defines `folderAccess`; it delegates to `pathLevel`.
   'drives/folders.ts',
   // The action catalog and the built-in roles list every action.
   'iam/actions.ts',
+  // The 403 wording table: it names an action to say what was refused, and decides nothing.
+  'iam/denial-message.ts',
   // Compares the action sets of two principals, no path (the grant ceiling).
   'iam/agent-grant-ceiling.ts',
   // The section rights of the root manifest stay on top of path access in v1 (decision AD21).
@@ -508,6 +515,10 @@ const pathAccessDecision = {
 /** The files that may pass `project.file.read` to a call: the access seam, the read gate of the config routes, and the catalogs. */
 const READ_GATE_HOMES = [
   'iam/path-access.ts',
+  'iam/path-level.ts',
+  'iam/config-grant-store.ts',
+  'iam/manifest-access.ts',
+  'iam/suggestion-access.ts',
   // `assertConfigRead`: `project.file.read`, or with `path_access` on the caller's level.
   'projects/lib/http-project-access.ts',
   'iam/actions.ts',

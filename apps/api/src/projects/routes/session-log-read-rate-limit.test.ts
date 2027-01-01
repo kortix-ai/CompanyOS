@@ -45,15 +45,16 @@ const realAccess = await import('../lib/access');
 mock.module('../lib/access', () => ({
   ...realAccess,
   assertProjectCapability: async () => {},
-  loadVisibleSession: async () => ({ row: {} }),
+  loadVisibleSessionRow: async () => ({ row: {} }),
   sessionIsTombstoned: () => false,
 }));
 
+const { encodedDocument } = await import('../../shared/encoded-document');
 const realSessionLogRead = await import('../session-log-read');
 
 mock.module('../session-log-read', () => ({
   ...realSessionLogRead,
-  readSessionLogPage: async () => ({
+  readSessionLogPageDocument: async () => encodedDocument({
     session: {},
     generation: 1,
     threads: [],

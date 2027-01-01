@@ -1,11 +1,8 @@
 /**
  * The Drive screen's key table.
  *
- * Same `Binding` shape as `src/keymap.ts`, so the integrator can splice this
- * array into the global KEYMAP and the help overlay (`?`) renders these rows
- * with no extra work. `KeyScope` in `keymap.ts` has no `'drive'` member yet and
- * widening a shared file is the integrator's call, so the scope is widened
- * locally instead (`DriveBinding`).
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`).
  *
  * A binding that is not in this table does not exist: the Drive screen never
  * compares `key.name` inline.
@@ -13,17 +10,9 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-/** `KeyScope` plus the scope this feature owns. Local until `keymap.ts` widens. */
-export type DriveScope = KeyScope | 'drive';
-
-/** A `Binding` whose scope may be `'drive'`. */
-export interface DriveBinding extends Omit<Binding, 'scope'> {
-  scope: DriveScope;
-}
-
-export const DRIVE_KEYS: readonly DriveBinding[] = [
+export const DRIVE_KEYS: readonly Binding[] = [
   {
     id: 'drive.down',
     scope: 'drive',
@@ -149,7 +138,5 @@ export const DRIVE_KEYS: readonly DriveBinding[] = [
 
 /** True when `event` matches any chord of the Drive binding with this id. */
 export function matchesDriveBinding(event: KeyEvent, id: string): boolean {
-  const binding = DRIVE_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(DRIVE_KEYS, event, id);
 }

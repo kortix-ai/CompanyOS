@@ -147,6 +147,42 @@ flow(
   },
 );
 
+// PROJ-50 — the onboarding chat before the signup trial. Kortix pays for its AI, so
+// a workspace that may not start the trial is refused before a model runs.
+flow(
+  'PROJ-50',
+  {
+    domain: 'projects',
+    routes: [
+      'POST /v1/workspaces/:workspaceId/onboarding/suggest',
+      'POST /v1/workspaces/:workspaceId/onboarding/draft',
+    ],
+  },
+  async (ctx) => {
+    const p = await ctx.fixtures.project();
+    const params = { projectId: p.id };
+    const calls = [
+      ['/v1/workspaces/:projectId/onboarding/suggest', { audience: 'company', website: 'example.com', work: 'Sales' }],
+      ['/v1/workspaces/:projectId/onboarding/draft', { job: 'Compare three CRMs' }],
+    ] as const;
+    await ctx.step('OWNER of a workspace without the signup trial → 403 onboarding_chat_unavailable, nothing generated', async () => {
+      for (const [path, body] of calls) {
+        const r = await ctx.client.as(ctx.P.OWNER).post(path, body, { params });
+        r.status(403).body().has('$.code', 'onboarding_chat_unavailable').has('$.jobs', undefined);
+      }
+    });
+    await ctx.step('a draft without a job → 400', async () => {
+      (await ctx.client.as(ctx.P.OWNER).post('/v1/workspaces/:projectId/onboarding/draft', { job: ' ' }, { params })).status(400);
+    });
+    await ctx.step('NONMEMBER → 403/404, ANON → 401', async () => {
+      for (const [path, body] of calls) {
+        (await ctx.client.as(ctx.P.NONMEMBER).post(path, body, { params })).status([403, 404]);
+        (await ctx.client.as(ctx.P.ANON).post(path, body, { params })).status(401);
+      }
+    });
+  },
+);
+
 // PROJ-12 — version-diff preview. Requires `from` + `into` query params (400
 // without). Same ref short-circuits to is_same_ref:true (200) with no git
 // round-trip; a real cross-ref diff may 400 if a ref can't be resolved.
@@ -194,6 +230,7 @@ flow(
     routes: [
       'POST /v1/workspaces/:projectId/oauth/:provider/start',
       'POST /v1/workspaces/:projectId/oauth/:provider/poll',
+      'POST /v1/workspaces/:projectId/oauth/:provider/complete',
       'GET /v1/workspaces/:projectId/oauth',
       'DELETE /v1/workspaces/:projectId/oauth/:provider',
     ],
@@ -239,6 +276,30 @@ flow(
           { params: { projectId: p.id, provider: 'openai' } },
         );
       r.status(200).body().has('$.status', 'expired');
+    });
+    // `complete` ends a redirect sign-in (Google AI Ultra) with the pasted address.
+    const complete = (who: typeof ctx.P.OWNER, body: Record<string, string>) =>
+      ctx.client.as(who).post('/v1/workspaces/:projectId/oauth/:provider/complete', body, {
+        params: { projectId: p.id, provider: 'openai' },
+      });
+    const flowId = '00000000-0000-4000-a000-000000000000';
+    const callbackUrl = 'http://127.0.0.1/?code=synthetic&state=synthetic';
+    await ctx.step('complete missing flow_id → 400', async () => {
+      const r = await complete(ctx.P.OWNER, { callback_url: callbackUrl });
+      r.status(400).body().has('$.error', 'flow_id is required');
+    });
+    await ctx.step('complete missing callback_url → 400', async () => {
+      const r = await complete(ctx.P.OWNER, { flow_id: flowId });
+      r.status(400).body().has('$.error', 'callback_url is required');
+    });
+    await ctx.step('complete for a device-flow provider → 400 (no redirect sign-in)', async () => {
+      const r = await complete(ctx.P.OWNER, { flow_id: flowId, callback_url: callbackUrl });
+      r.status(400).body().has('$.error', 'OAuth redirect sign-in is not available for "openai"');
+    });
+    await ctx.step('NONMEMBER complete → 404, ANON complete → 401', async () => {
+      const body = { flow_id: flowId, callback_url: callbackUrl };
+      (await complete(ctx.P.NONMEMBER, body)).status([403, 404]);
+      (await complete(ctx.P.ANON, body)).status(401);
     });
     await ctx.step('list configured OAuth → 200 items', async () => {
       const r = await ctx.client

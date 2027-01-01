@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { MANIFEST_WRITE_ACTIONS } from '../projects/change-request-policy';
-import { duplicateRefDenials, evaluateRefUpdates, principalLabel, servedConfigPushDenials, type GitPrincipal } from './ref-policy';
+import { duplicateRefDenials, evaluateRefUpdates, principalLabel, servedConfigPushDenials, type GitPrincipal, unreadDefaultBranchDenials } from './ref-policy';
 import type { RefUpdate } from './receive-pack';
 
 const ZERO = '0'.repeat(40);
@@ -348,5 +348,15 @@ describe('duplicateRefDenials: one ref named twice', () => {
 
   test('a push that names each ref once is not refused', () => {
     expect(duplicateRefDenials([update('refs/heads/main'), update('refs/heads/other')])).toEqual([]);
+  });
+});
+
+describe('unreadDefaultBranchDenials: a push to a default branch that nobody reads', () => {
+  test('the default branch says why, in one line git prints whole; the rest of the push does not land either', () => {
+    const [main, other] = unreadDefaultBranchDenials([update('refs/heads/main'), create('refs/heads/other')], ctx);
+    expect(main!.reason).toStartWith('default_branch_not_read: ');
+    expect(main!.reason).toContain('turn on GitHub sync');
+    expect(main!.reason.length).toBeLessThanOrEqual(200);
+    expect(other!.reason).toBe('not pushed: main was refused');
   });
 });

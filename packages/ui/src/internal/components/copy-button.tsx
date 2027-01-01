@@ -8,7 +8,7 @@ import { AnimatedCopyIcon } from "../../animated-copy-icon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../primitives/button";
 import Hint from "../../primitives/hint";
-import { errorToast, successToast } from "../../primitives/toast";
+import { errorToast } from "../../primitives/toast";
 
 export function CopyButton({
   code,
@@ -52,7 +52,6 @@ export function CopyButton({
       await navigator.clipboard.writeText(typeof code === "function" ? code() : code);
       setCopied(true);
       setAnnouncement(copiedLabel);
-      successToast(copiedLabel);
       resetTimer.current = setTimeout(() => {
         setCopied(false);
         setAnnouncement("");
@@ -87,7 +86,7 @@ export function CopyButton({
           className={secondary ? cn("hit-area-3", className) : cn(
             "inline-flex items-center justify-center rounded-lg",
             "text-foreground hover:text-foreground hover:bg-muted-foreground/10",
-            "cursor-pointer transition-colors motion-safe:active:scale-[0.96]",
+            "cursor-pointer transition-colors",
             "hit-area-3 outline-none focus-visible:outline-none",
             className,
             sizeClasses[size ?? "md"],

@@ -7,7 +7,7 @@ import { beforeEach, expect, test } from 'bun:test';
 
 import { EXPERIMENT_OVERRIDE_PREFIX, type FlagClient, readVariant } from './experiments';
 
-const FLAG = 'signup-workspace-name-step';
+const FLAG = 'synthetic-experiment';
 const PERSON = 'synthetic-user';
 
 /** A PostHog client whose flags arrive when the test says so. */
@@ -47,12 +47,12 @@ beforeEach(() => {
 });
 
 test('the arm is read once, for the signed-in person, never from flags of an anonymous id', async () => {
-  const posthog = fakeClient({ [FLAG]: 'name_step' });
+  const posthog = fakeClient({ [FLAG]: 'test_arm' });
   const arm = readVariant(posthog.client, FLAG, PERSON);
   posthog.load('synthetic-anonymous-id');
   expect(posthog.reads).toEqual([]);
   posthog.load(PERSON);
-  expect(await arm).toBe('name_step');
+  expect(await arm).toBe('test_arm');
   expect(posthog.reads).toEqual([FLAG]);
   // Done: a later flag reload reads (and exposes) nothing more.
   posthog.load(PERSON);
@@ -79,7 +79,7 @@ test('an inactive flag, or flags that never arrive, give no arm and no exposure'
   inactive.load(PERSON);
   expect(await arm).toBeNull();
 
-  const silent = fakeClient({ [FLAG]: 'name_step' });
+  const silent = fakeClient({ [FLAG]: 'test_arm' });
   expect(await readVariant(silent.client, FLAG, PERSON, 0)).toBeNull();
   expect(silent.reads).toEqual([]);
   expect(silent.listeners.size).toBe(0);
@@ -87,11 +87,11 @@ test('an inactive flag, or flags that never arrive, give no arm and no exposure'
 
 test('a variant forced in this browser wins on every host and reads no flag', async () => {
   expect(await readVariant(null, FLAG, PERSON)).toBeNull();
-  globalThis.localStorage.setItem(`${EXPERIMENT_OVERRIDE_PREFIX}${FLAG}`, 'name_step');
-  expect(await readVariant(null, FLAG, PERSON)).toBe('name_step');
+  globalThis.localStorage.setItem(`${EXPERIMENT_OVERRIDE_PREFIX}${FLAG}`, 'test_arm');
+  expect(await readVariant(null, FLAG, PERSON)).toBe('test_arm');
   // Where PostHog runs, the forced arm still wins, and no read sends an exposure.
   const posthog = fakeClient({ [FLAG]: 'control' });
   posthog.load(PERSON);
-  expect(await readVariant(posthog.client, FLAG, PERSON)).toBe('name_step');
+  expect(await readVariant(posthog.client, FLAG, PERSON)).toBe('test_arm');
   expect(posthog.reads).toEqual([]);
 });

@@ -87,7 +87,6 @@ export interface ExportFile {
 
 /** One commit of the export: the files it writes, the paths it removes, and who and why. */
 export interface ExportCommit {
-  versionId: string;
   writes: ExportFile[];
   /** Each removes the file at exactly that path, never a file under it (a folder path removes nothing). */
   deletes: string[];

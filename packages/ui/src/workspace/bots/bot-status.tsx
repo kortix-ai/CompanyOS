@@ -53,6 +53,13 @@ const SIGNAL_MARK: Record<BotRowSignal, { tone: StatusTone; shape: 'halo' | 'dot
   working: { tone: 'success', shape: 'ring' },
 };
 
+/** The tone alone, for a host that draws every signal as one plain dot beside its words (`agents-section.tsx`). */
+export const BOT_SIGNAL_TONE: Record<BotRowSignal, StatusTone> = {
+  needs_you: SIGNAL_MARK.needs_you.tone,
+  unread: SIGNAL_MARK.unread.tone,
+  working: SIGNAL_MARK.working.tone,
+};
+
 /** The halo of the `halo` shape: the tone at low strength, outside the dot, so the row keeps its height. */
 const SIGNAL_HALO: Record<StatusTone, string> = {
   success: 'ring-kortix-green/25',
@@ -75,8 +82,7 @@ export function BotSignalMark({ signal, label, className }: { signal: BotRowSign
 /**
  * The trailing lane of a Bot row: the one signal `botRowSignal` picks (the
  * caller must act, else a result is ready, else work goes on), else nothing.
- * Never a count: the sidebar's Tasks row counts task work, and Review counts
- * the workspace inbox.
+ * Never a count: Review counts the workspace inbox.
  */
 export function BotRowState({ bot }: { projectId?: string; bot: Bot }) {
   const t = useTranslations('bots.nav');

@@ -34,7 +34,7 @@
  */
 
 import { isCanonicalRepoPath, walkRepositoryPaths } from '@kortix/manifest-schema';
-import { CONFIG_FOLDERS, type ConfigFolder, URI_SCHEME as SCHEME, canonicalTreePath, configFolderOf, openedPath, configRelativePath as relative } from '../../shared/config-folders';
+import { CONFIG_FOLDERS, CONFIG_ROOT_FILES, type ConfigFolder, URI_SCHEME as SCHEME, canonicalTreePath, configFolderOf, manifestNames, openedPath, configRelativePath as relative } from '../../shared/config-folders';
 
 /**
  * The fixed config folders ({@link CONFIG_FOLDERS}) and the folder a path is
@@ -44,12 +44,17 @@ import { CONFIG_FOLDERS, type ConfigFolder, URI_SCHEME as SCHEME, canonicalTreeP
  */
 export { CONFIG_FOLDERS, type ConfigFolder, configFolderOf };
 
-const ROOT_FILES = new Set(['AGENTS.md', 'CLAUDE.md']);
+const ROOT_FILES = new Set(CONFIG_ROOT_FILES);
 
-/** Why a path is config. */
-export type ConfigPathClass = 'manifest' | 'convention' | 'reference' | 'closure';
+/**
+ * Why a path is on the config volume. `tree` only with `config_one_tree`
+ * ({@link ConfigPathRules.oneTree}): a repository file no config reader
+ * reads. It is stored, versioned and shared like config, and no config
+ * release ships it ({@link isRuntimeConfigPath}).
+ */
+export type ConfigPathClass = 'manifest' | 'convention' | 'reference' | 'closure' | 'tree';
 
-export const CONFIG_PATH_CLASSES: readonly ConfigPathClass[] = ['manifest', 'convention', 'reference', 'closure'];
+export const CONFIG_PATH_CLASSES: readonly ConfigPathClass[] = ['manifest', 'convention', 'reference', 'closure', 'tree'];
 
 /** Files and folders the manifest (or a row of the workspace) names, as repository-relative paths. */
 export interface ConfigReferences {
@@ -66,12 +71,12 @@ export interface ConfigPathRules {
   references?: ConfigReferences;
   /** The files the release builder lists for any agent (`agentReleaseFiles`). */
   closure?: ReadonlySet<string>;
-}
-
-/** The manifest names: `<stem>.yaml`, `<stem>.yml`, `<stem>.toml` of `manifestPath`, and the root `kortix.yaml` / `kortix.yml`. */
-function manifestNames(manifestPath: string | null | undefined): string[] {
-  const stem = (relative(manifestPath?.trim() || 'kortix.yaml') ?? 'kortix.yaml').replace(/\.(toml|ya?ml)$/i, '');
-  return [`${stem}.yaml`, `${stem}.yml`, `${stem}.toml`, 'kortix.yaml', 'kortix.yml'];
+  /**
+   * The workspace's flag `config_one_tree` (one-tree plan, P1): every path
+   * but `memory/` is on the config volume, a path with no other class is
+   * `tree`, and `memory/` is the only content.
+   */
+  oneTree?: boolean;
 }
 
 /**
@@ -104,10 +109,13 @@ export function configPathsByName(manifestPath: string | null | undefined): { fi
  * under `memory/`, and anything under `apps/<slug>/` (a file directly in
  * `apps/` is no app's).
  */
-export function isContentPath(path: string): boolean {
+export function isContentPath(path: string, rules: Pick<ConfigPathRules, 'oneTree'> = {}): boolean {
   const p = relative(path);
   if (!p) return false;
-  return p.startsWith('memory/') || (p.startsWith('apps/') && p.split('/').length >= 3);
+  if (p.startsWith('memory/')) return true;
+  // One tree: `memory` itself is the memory folder's place (`/Memory`), never a tree file.
+  if (rules.oneTree) return p === 'memory';
+  return p.startsWith('apps/') && p.split('/').length >= 3;
 }
 
 /**
@@ -117,9 +125,9 @@ export function isContentPath(path: string): boolean {
  * says no to it too): the test of a view-mode session's config versions
  * (projects/routes/config-versions.ts).
  */
-export function isWorkspaceContent(path: string): boolean {
+export function isWorkspaceContent(path: string, rules: Pick<ConfigPathRules, 'oneTree'> = {}): boolean {
   const p = canonicalTreePath(path);
-  return isContentPath(p) || isContentPath(`${p}/child`);
+  return isContentPath(p, rules) || isContentPath(`${p}/child`, rules);
 }
 
 /**
@@ -137,12 +145,24 @@ export function configPathClass(path: string, rules: ConfigPathRules = {}): Conf
   const refs = rules.references ?? NO_CONFIG_REFERENCES;
   if (refs.files.has(p) || refs.folders.some((folder) => p.startsWith(`${folder}/`))) return 'reference';
   if (rules.closure?.has(p)) return 'closure';
+  if (rules.oneTree && !isContentPath(p, rules)) return 'tree';
   return null;
 }
 
-/** True when `path` is a config path: it has a class and is not content. */
+/** True when `path` is on the config volume: it has a class and is not content. */
 export function isConfigPath(path: string, rules: ConfigPathRules = {}): boolean {
-  return !isContentPath(path) && configPathClass(path, rules) !== null;
+  return !isContentPath(path, rules) && configPathClass(path, rules) !== null;
+}
+
+/**
+ * True when a config reader reads `path`: a config path whose class is not
+ * `tree`. What a config release ships and the compiled config may name. With
+ * `config_one_tree` off it equals {@link isConfigPath}.
+ */
+export function isRuntimeConfigPath(path: string, rules: ConfigPathRules = {}): boolean {
+  if (isContentPath(path, rules)) return false;
+  const cls = configPathClass(path, rules);
+  return cls !== null && cls !== 'tree';
 }
 
 /**
@@ -319,9 +339,43 @@ export const BOX_DRIVES_ROOT = '/drives';
  * (`memory`, `apps/site`), or a path under the box's Drive mount
  * (`/drives/...`, {@link BOX_DRIVES_ROOT}).
  */
-export function namesContent(path: string, folder: boolean): boolean {
+export function namesContent(path: string, folder: boolean, rules: Pick<ConfigPathRules, 'oneTree'> = {}): boolean {
   if (path === BOX_DRIVES_ROOT || path.startsWith(`${BOX_DRIVES_ROOT}/`)) return true;
-  return isContentPath(path) || (folder && isContentPath(`${path}/child/file`));
+  return isContentPath(path, rules) || (folder && isContentPath(`${path}/child/file`, rules));
+}
+
+/**
+ * Every manifest key that holds a command (or a list of them) a box runs:
+ * each command field of the manifest schema but an App's own (`apps.*`, which
+ * run on the App's machine, never in an agent's box), and `sandbox.on_boot`,
+ * which the daemon reads and the schema does not name. `*` is any entry.
+ * config-paths.test.ts fails when the schema gains a command field that is
+ * not here.
+ */
+export const BOX_COMMAND_KEYS = [
+  'agents.*.run',
+  'agents.*.workspace.setup',
+  'config_validator',
+  'environments.*.entrypoint',
+  'environments.*.setup',
+  'sandbox.on_boot',
+  'sandbox.templates.*.entrypoint',
+  'sandboxes.*.entrypoint',
+] as const;
+
+/**
+ * The {@link BOX_COMMAND_KEYS} a merged manifest document sets. The text of a
+ * command does not say which files it opens (AD54), so a caller asks only
+ * whether one is there. A value of any other shape counts: fail closed.
+ */
+export function boxCommandKeys(raw: Record<string, unknown>): string[] {
+  const at = (value: unknown, [key, ...rest]: readonly string[]): boolean => {
+    if (key === undefined) return !(value === undefined || value === null || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length));
+    if (value === null || typeof value !== 'object') return false;
+    if (key === '*') return Object.values(value).some((entry) => at(entry, rest));
+    return at((value as Record<string, unknown>)[key], rest);
+  };
+  return BOX_COMMAND_KEYS.filter((key) => at(raw, key.split('.')));
 }
 
 /**
@@ -351,9 +405,14 @@ export function namesContent(path: string, folder: boolean): boolean {
  * box's view (AD24: the folders a session mounts) and the writer's ceiling
  * (the permission each key needs).
  */
-export function contentDeclarations(raw: Record<string, unknown>, importFiles: readonly string[] = [], legacyOpencodeDir: string | null = null): ConfigReference[] {
+export function contentDeclarations(
+  raw: Record<string, unknown>,
+  importFiles: readonly string[] = [],
+  legacyOpencodeDir: string | null = null,
+  rules: Pick<ConfigPathRules, 'oneTree'> = {},
+): ConfigReference[] {
   return manifestReferences(raw, importFiles, legacyOpencodeDir)
-    .filter(({ path, folder }) => namesContent(path, folder))
+    .filter(({ path, folder }) => namesContent(path, folder, rules))
     .sort((a, b) => (a.key === b.key ? a.path.localeCompare(b.path) : a.key < b.key ? -1 : 1));
 }
 

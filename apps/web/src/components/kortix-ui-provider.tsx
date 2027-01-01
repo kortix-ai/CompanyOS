@@ -2,7 +2,6 @@
 
 import {
   SessionIdsProvider,
-  UiProvider,
   lazyClient,
   setUiHostEnv,
   setUiTelemetry,
@@ -14,6 +13,7 @@ import {
   type UiViewer,
 } from '@kortix/ui';
 import type { UiI18nHost } from '@kortix/ui/i18n';
+import { UiHostProvider } from '@kortix/ui/providers/ui-provider';
 import { setSilentErrorToastFilter } from '@kortix/ui/toast';
 import * as Sentry from '@sentry/nextjs';
 import NextImage from 'next/image';
@@ -128,6 +128,17 @@ const components: UiHostComponents = {
   ArtifactViewer: lazyClient(() =>
     import('@/features/artifacts/artifact-viewer').then((m) => m.ArtifactViewer),
   ),
+  // A goal beside an Agent's chat: loaded on first open only.
+  GoalViewer: lazyClient(() =>
+    import('@/features/workspace/goals/goal-detail').then((m) => m.GoalViewer),
+  ),
+  // The Drive and its files beside an Agent's chat: loaded on first open only.
+  DriveFolderView: lazyClient(() =>
+    import('@/features/drives/space-folder-view').then((m) => m.DriveFolderPanel),
+  ),
+  DriveFileView: lazyClient(() =>
+    import('@/features/drives/space-file-view').then((m) => m.SpaceFileView),
+  ),
   // The project home's announcement: the Kortix mobile app. Not in the Kortix in
   // Chrome side panel: its width reads as a phone, and a send passes through home.
   HomeAnnouncement: lazyClient(() =>
@@ -170,20 +181,29 @@ function RouteSessionIds({ children }: { children: ReactNode }) {
  * signed-in user and the organization branding. Mounted once, inside
  * I18nProvider and AuthProvider. KortixLogo calls `useBranding` where it
  * renders, so it reads BrandingProvider, which mounts lower down.
+ *
+ * `UiHostProvider`, not `UiProvider`: the public pages move with CSS only. The
+ * layout of every route that renders an `m.*` component mounts
+ * `InteractionProvider`; `components/public-shell.chunk.test.ts` names one that
+ * does not.
  */
 export function KortixUiProvider({ children }: { children: ReactNode }) {
   const common = useTranslations('common');
   const palette = useTranslations('commandPalette');
+  const image = useTranslations('imageGen');
   const strings = useMemo<UiStringsInput>(
     () => ({
       confirm: common('confirm'),
       cancel: common('cancel'),
       close: common('close'),
       back: common('back'),
+      clear: common('clear'),
       commandPaletteTitle: palette('title'),
       commandPaletteDescription: palette('description'),
+      imageLoading: image('loading'),
+      imageUnavailable: image('unavailable'),
     }),
-    [common, palette],
+    [common, palette, image],
   );
   // Read on first render, not at module load: the browser reads the runtime config script.
   const config = useMemo<Partial<UiHostConfig>>(
@@ -191,17 +211,20 @@ export function KortixUiProvider({ children }: { children: ReactNode }) {
       connectorsEnabled: isConnectorsEnabled(),
       managedModelsEnabled: isManagedProviderEnabled(),
       deploymentVersion: getEnv().VERSION,
+      standaloneGoalsEnabled: getEnv().STANDALONE_GOALS_ENABLED,
       // apps/web mounts the command palette (⌘K) and the settings shortcut (⌘,).
       commandPaletteShortcut: true,
       // apps/web/public/provider-icons holds the provider logos.
       sessionAttachmentMediaPath: '/api/session-attachment-media',
+      sessionWorkspaceMediaPath: '/api/session-workspace-media',
+      driveMediaPath: '/api/drive-media',
       providerIconBaseUrl: '/provider-icons',
       settingsShortcut: true,
     }),
     [],
   );
   return (
-    <UiProvider
+    <UiHostProvider
       strings={strings}
       link={HostLink}
       image={NextImage}
@@ -215,6 +238,6 @@ export function KortixUiProvider({ children }: { children: ReactNode }) {
       components={components}
     >
       <RouteSessionIds>{children}</RouteSessionIds>
-    </UiProvider>
+    </UiHostProvider>
   );
 }

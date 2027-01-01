@@ -1,5 +1,6 @@
 'use client';
 
+import { DisclosureInPlaceContext } from '../lib/disclosure-in-place';
 import { cn } from '../lib/utils';
 import { AnimatePresence, m, MotionConfig, Transition, Variant, Variants } from 'motion/react';
 import * as React from 'react';
@@ -248,8 +249,8 @@ export function DisclosureTrigger({
           onClick: activate,
           role: 'button',
           'aria-expanded': open,
-          // The region is unmounted while collapsed, so only promise an id that
-          // is actually in the document. A trigger whose content lives outside
+          // The region is unmounted or hidden while collapsed, so only promise an
+          // id that is actually on the page. A trigger whose content lives outside
           // `DisclosureContent` declares the prop itself, even as `undefined`
           // when no ids exist (`TurnWorkFold`), and that wins.
           'aria-controls': !open ? undefined : 'aria-controls' in typedChild.props ? typedChild.props['aria-controls'] : contentId,
@@ -277,17 +278,46 @@ export function DisclosureTrigger({
   );
 }
 
-export function DisclosureContent({
-  children,
-  className,
-  contentClassName,
-  variant = 'default',
-}: {
+type DisclosureContentProps = {
   children: React.ReactNode;
   className?: string;
   contentClassName?: string;
   variant?: 'default' | 'outline';
-}) {
+};
+
+/**
+ * Content that takes its whole height in one layout and fades in. Once opened it stays mounted
+ * and `hidden` while closed: opening it again highlights nothing anew, and a row inside it keeps
+ * its own open state and scroll position. It still renders with its parent, so a body closed while
+ * its work runs settles when the work does (its rows are memoized: an unchanged one is skipped).
+ */
+function InPlaceContent({ children, className, contentClassName, variant }: DisclosureContentProps) {
+  const { open, contentId } = useDisclosure();
+  const [mounted, setMounted] = useState(open);
+  // Content that is open when it mounts was already there: only an opening fades in.
+  const [fades, setFades] = useState(!open);
+  if (open && !mounted) setMounted(true);
+  if (!open && !fades) setFades(true);
+  return (
+    <div className={cn('overflow-hidden', variant === 'outline' && 'group-data-[state=open]:rounded-b-lg', className)}>
+      {mounted && (
+        <div
+          id={contentId}
+          hidden={!open}
+          className={cn(fades && 'animate-in fade-in-0 duration-normal ease-out', contentClassName)}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function DisclosureContent(props: DisclosureContentProps) {
+  return useContext(DisclosureInPlaceContext) ? <InPlaceContent {...props} /> : <AnimatedContent {...props} />;
+}
+
+function AnimatedContent({ children, className, contentClassName, variant = 'default' }: DisclosureContentProps) {
   const { open, variants, contentId } = useDisclosure();
 
   const combinedVariants = useMemo<Variants>(

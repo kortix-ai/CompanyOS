@@ -9,10 +9,10 @@
  * (support/apps-source-harness.ts).
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { projectFolderPath } from '../commands/apps-source.ts';
-import { api, box, drivesCalls, flagOff, MANIFEST, OTHER, projectFolder, runCli, setUp, sharedFolderAtProject, tearDown, writeFile } from './support/apps-source-harness.ts';
+import { api, archiveEntries, box, deployCall, drivesCalls, flagOff, MANIFEST, OTHER, projectFolder, runCli, setUp, sharedFolderAtProject, tearDown, writeFile } from './support/apps-source-harness.ts';
 
 beforeEach(setUp);
 afterEach(tearDown);
@@ -189,6 +189,43 @@ describe('kortix apps source', () => {
     expect(JSON.parse((await runCli(['apps', 'source', 'storefront', '--json'])).stdout)).toMatchObject({ location: 'drive', read_only: true });
     flagOff();
     expect(JSON.parse((await runCli(['apps', 'source', 'storefront', '--json'])).stdout)).toEqual({ slug: 'storefront', path: join(box.repo, 'apps', 'storefront'), location: 'checkout', read_only: false });
+  });
+
+  test('a read-only project folder with an App folder shared at write (AD98): source names the App’s own read-write mount; another App stays read-only', async () => {
+    const own = join(box.tmp, 'drives', 'storefront');
+    mkdirSync(own, { recursive: true });
+    mkdirSync(join(box.mount, 'Apps', 'storefront'), { recursive: true });
+    api.drives = [projectFolder(true), { driveId: 'drive-1', name: 'storefront', kind: 'project', mountPath: own, readOnly: false, subdir: '/Project/Apps/storefront' }];
+    expect(JSON.parse((await runCli(['apps', 'source', 'storefront', '--json'])).stdout)).toEqual({ slug: 'storefront', path: own, location: 'drive', read_only: false });
+    const crm = await runCli(['apps', 'source', 'crm']);
+    expect(crm.stdout).toBe(`${join(box.mount, 'Apps', 'sales', 'crm')}\n`);
+    expect(crm.stderr).toContain('note: the project folder is read-only in this session');
+    // The App's own mount holds the same shared files: no stage folder goes there.
+    mkdirSync(join(box.mount, 'Apps', 'sales', 'crm'), { recursive: true });
+    const staged = await runCli(['apps', 'stage', 'crm', '--to', join(own, 'build')]);
+    expect(staged.code).not.toBe(0);
+    expect(staged.stderr).toContain(`is inside the project folder ${own}`);
+  });
+
+  test('only an App folder shared at write is mounted (AD98, an agent that may not read /Project): source, stage and deploy use that mount; another App is refused, naming what is mounted', async () => {
+    const own = join(box.tmp, 'drives', 'storefront');
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, 'index.html'), '<!doctype html>');
+    api.drives = [{ driveId: 'drive-1', name: 'storefront', kind: 'project', mountPath: own, readOnly: false, subdir: '/Project/Apps/storefront' }];
+    expect(JSON.parse((await runCli(['apps', 'source', 'storefront', '--json'])).stdout)).toEqual({ slug: 'storefront', path: own, location: 'drive', read_only: false });
+    const staged = await runCli(['apps', 'stage', 'storefront', '--to', join(box.tmp, 'stage'), '--json']);
+    expect(staged.code).toBe(0);
+    expect(existsSync(join(box.tmp, 'stage', 'index.html'))).toBe(true);
+    const deployed = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
+    expect(deployed.code).toBe(0);
+    expect(await archiveEntries()).toContain('index.html');
+    expect(deployCall()?.body).toMatchObject({ source_ref: 'drive:/Project/Apps/storefront' });
+    for (const args of [['apps', 'source', 'crm'], ['apps', 'source']]) {
+      const r = await runCli(args);
+      expect(r.code, args.join(' ')).not.toBe(0);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toContain(`of the project folder it mounts only /Project/Apps/storefront at ${own}`);
+    }
   });
 
   test('resolves against the repository root, not the directory it runs in', async () => {

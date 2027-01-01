@@ -46,3 +46,18 @@ export async function spaceApps(projectId: string, spaceId: string, userId: stri
     .orderBy(desc(apps.createdAt));
   return accessibleApps(rows, userId);
 }
+
+/**
+ * The condition "a session of `agentName` deployed this App": the App list's
+ * `made_by_agent` filter. Derived from `app_deployments.source_session_id` →
+ * `project_sessions.agent_name`, like a channel's Apps. Nothing stored.
+ */
+export function madeByAgent(agentName: string) {
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(appDeployments)
+      .innerJoin(projectSessions, eq(projectSessions.sessionId, appDeployments.sourceSessionId))
+      .where(and(eq(appDeployments.appId, apps.appId), eq(projectSessions.agentName, agentName))),
+  );
+}

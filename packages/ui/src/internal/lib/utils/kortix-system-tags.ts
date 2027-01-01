@@ -31,6 +31,15 @@ export function stripKortixSystemTags(text: string): string {
 export { extractSessionReport, type SessionReport } from '@kortix/sdk';
 
 /**
+ * A message without the `[Review] ` marker the API writes before a reviewer's
+ * answer (an output's verdict, a reply on a change request). The marker is for
+ * the agent; a person reads "Approved: Launch page (version 2)."
+ */
+export function withoutReviewMark(text: string): string {
+  return text.startsWith('[Review] ') ? text.slice('[Review] '.length) : text;
+}
+
+/**
  * Check if a user message text is purely a kortix_system message
  * (no visible user content outside the tags).
  */

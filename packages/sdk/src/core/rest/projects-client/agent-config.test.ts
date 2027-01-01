@@ -107,6 +107,24 @@ describe('updateAgentConfig', () => {
     expect(calls).toHaveLength(0);
   });
 
+  test('a refused save rejects, and reaches the host onError unless the caller shows it', async () => {
+    const onError = mock(() => {});
+    configureKortix({
+      backendUrl: 'http://test.local',
+      getToken: async () => 'token',
+      onError,
+      fetch: async () => Response.json({ error: 'refused' }, { status: 403 }),
+    });
+    try {
+      await expect(updateAgentConfig('project-1', 'support', {}, { showErrors: false })).rejects.toThrow('refused');
+      expect(onError).not.toHaveBeenCalled();
+      await expect(updateAgentConfig('project-1', 'support', {})).rejects.toThrow('refused');
+      expect(onError).toHaveBeenCalledTimes(1);
+    } finally {
+      configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'token' });
+    }
+  });
+
   test('normalizes a deprecated response alias to canonical', async () => {
     nextBody = {
       ok: true,

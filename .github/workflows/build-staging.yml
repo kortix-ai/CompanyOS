@@ -379,9 +379,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # 32 GB: the kernel killed this build on the 16 GB tier (2026-12-19).
           - arch: amd64
             platform: linux/amd64
-            runner: ${{ vars.CI_RUNNER_L || 'ubuntu-24.04' }}
+            runner: ${{ vars.CI_RUNNER_XL || 'ubuntu-24.04' }}
           - arch: arm64
             platform: linux/arm64
             runner: ${{ vars.CI_RUNNER_L_ARM || 'ubuntu-24.04-arm' }}
@@ -401,6 +402,9 @@ jobs:
         run: pnpm --filter ./apps/web build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
+          # Next.js starts CIRCLE_NODE_TOTAL - 1 static-page workers (else one per
+          # CPU - 1: 7 on the XL runner). 3 workers keep ~8 GB per process.
+          CIRCLE_NODE_TOTAL: "4"
           NEXT_PUBLIC_BACKEND_URL: http://localhost:8008/v1
           NEXT_PUBLIC_APP_URL: http://localhost:3000
           NEXT_PUBLIC_URL: http://localhost:3000

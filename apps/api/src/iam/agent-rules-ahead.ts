@@ -15,7 +15,7 @@
 import type { AgentGrant } from '@kortix/db';
 import { PROJECT_ACTIONS } from './actions';
 import { config } from '../config';
-import { loadPlatformConnectorRules, loadProjectPoliciesFor } from '../connectors/project-policies';
+import { loadPlatformConnectorRules, loadPlatformConnectorRulesForAgents, loadProjectPoliciesFor } from '../connectors/project-policies';
 import type { Operation } from '../shared/operation-registry';
 import { agentPolicySet } from './agent-scope';
 import { enforcedSessionTrust } from './enforced-session-trust';
@@ -99,4 +99,40 @@ export async function agentOperationRunsAhead(input: {
     trust,
   });
   return decision.action === 'always_run';
+}
+
+/**
+ * {@link agentOperationRunsAhead} for many agents with no session (decision
+ * AD83), in the order of `agents`: the same answer for each, with the rules
+ * read once for all of them (`loadPlatformConnectorRulesForAgents`), never
+ * once per agent. A workspace with dozens of agents otherwise spends three
+ * statements per agent on every read that asks what each agent reads.
+ */
+export async function agentOperationsRunAhead(input: {
+  projectId: string;
+  agents: ReadonlyArray<{ agentName: string; grant: AgentGrant | null }>;
+  operation: Operation;
+}): Promise<boolean[]> {
+  const { operation, agents } = input;
+  if (agents.length === 0) return [];
+  if (config.KORTIX_AGENT_RULES === false) return agents.map(({ grant }) => decideListOnly(operation, grant).action === 'always_run');
+  const [stored, own] = await Promise.all([
+    loadProjectPoliciesFor(input.projectId),
+    loadPlatformConnectorRulesForAgents(
+      input.projectId,
+      KORTIX_CONNECTOR_SLUG,
+      agents.map(({ agentName, grant }) => ({ agentName, manifestSetName: agentPolicySet(grant, KORTIX_CONNECTOR_SLUG) })),
+    ),
+  ]);
+  const projectPolicies = stored.filter(isKortixPolicy);
+  return agents.map(({ grant }, i) =>
+    decideKortixOperation({
+      operation,
+      grant,
+      projectPolicies,
+      setPolicies: own[i]!.setPolicies,
+      connectorPolicies: own[i]!.connectorPolicies,
+      trust: 'principal',
+    }).action === 'always_run',
+  );
 }

@@ -155,9 +155,9 @@ const row = (params: Partial<Record<'tab' | 'view' | 'section', string>>, rows: 
   resolveAgentEditorRow({ tab: params.tab ?? null, view: params.view ?? null, section: params.section ?? null }, rows);
 
 describe('the one editor nav', () => {
-  test('five groups hold all eighteen rows once, in nav order', () => {
+  test('five groups hold all nineteen rows once, in nav order', () => {
     expect(AGENT_EDITOR_GROUPS.flatMap((group) => group.rows)).toEqual([...AGENT_EDITOR_ROWS]);
-    expect(AGENT_EDITOR_ROWS).toHaveLength(18);
+    expect(AGENT_EDITOR_ROWS).toHaveLength(20);
     expect(AGENT_EDITOR_GROUPS.map((group) => group.key)).toEqual(['agent', 'reach', 'work', 'boundary', 'build']);
   });
 
@@ -233,8 +233,8 @@ describe('the one editor nav', () => {
 
   test("the Bot modal's panes and the rows' first names map onto rows", () => {
     expect(row({ tab: 'general' }).row).toBe('general');
-    expect(row({ tab: 'capabilities' }).row).toBe('identity');
-    expect(row({ tab: 'abilities' }).row).toBe('identity');
+    expect(row({ tab: 'capabilities' }).row).toBe('browser');
+    expect(row({ tab: 'abilities' }).row).toBe('browser');
     // The modal's Apps pane was the connector grant.
     expect(row({ tab: 'access', view: 'connectors' }).row).toBe('connections');
     expect(row({ tab: 'apps' }).row).toBe('apps');
@@ -287,15 +287,15 @@ const simple = (params: Partial<Record<'tab' | 'view' | 'section', string>>, row
 describe('the simple editor nav', () => {
   test('three plain groups: Agent, Access, Work', () => {
     expect(AGENT_EDITOR_GROUPS_SIMPLE.map((group) => [group.key, [...group.rows]])).toEqual([
-      ['agent', ['general', 'instructions', 'model', 'identity']],
-      ['access', ['people', 'connections', 'apps', 'files', 'secrets', 'kortix']],
-      ['work', ['triggers', 'channels', 'skills', 'extensions', 'tools']],
+      ['agent', ['general', 'instructions', 'memory', 'model', 'identity']],
+      ['access', ['people', 'connections', 'browser', 'apps', 'files', 'secrets', 'kortix']],
+      ['work', ['triggers', 'skills', 'commands', 'extensions', 'tools']],
     ]);
     expect([...AGENT_EDITOR_ROWS_SIMPLE]).toEqual(AGENT_EDITOR_GROUPS_SIMPLE.flatMap((group) => [...group.rows]));
   });
 
-  test('Rules, Commands and Workspace are no rows of their own', () => {
-    for (const merged of ['rules', 'commands', 'workspace'] as const) expect(AGENT_EDITOR_ROWS_SIMPLE).not.toContain(merged);
+  test('Rules, Workspace and Channels are no rows of their own', () => {
+    for (const merged of ['rules', 'workspace', 'channels'] as const) expect(AGENT_EDITOR_ROWS_SIMPLE).not.toContain(merged);
   });
 
   test('old deep links land on the row that holds them now', () => {
@@ -304,9 +304,10 @@ describe('the simple editor nav', () => {
       agents: { row: 'kortix', focus: 'agents' },
       actions: { row: 'kortix', focus: 'actions' },
       permissions: { row: 'kortix', focus: 'actions' },
-      commands: { row: 'skills', focus: 'commands' },
-      advanced: { row: 'skills', focus: 'commands' },
+      commands: { row: 'commands' },
+      advanced: { row: 'commands' },
       workspace: { row: 'general', focus: 'workspace' },
+      channels: { row: 'identity' },
       kortix: { row: 'kortix' },
       skills: { row: 'skills' },
       general: { row: 'general' },
@@ -317,9 +318,9 @@ describe('the simple editor nav', () => {
     }
     expect(simple({ tab: 'access', view: 'permissions' })).toEqual({ row: 'kortix', focus: 'actions' });
     expect(simple({ tab: 'runtime', view: 'workspace' })).toEqual({ row: 'general', focus: 'workspace' });
-    expect(simple({ tab: 'access', view: 'commands' })).toEqual({ row: 'skills', focus: 'commands' });
+    expect(simple({ tab: 'access', view: 'commands' })).toEqual({ row: 'commands' });
     // The dialog's local state carries the row and its focus the same way.
-    expect(simple({ tab: 'skills', view: 'commands' })).toEqual({ row: 'skills', focus: 'commands' });
+    expect(simple({ tab: 'skills', view: 'commands' })).toEqual({ row: 'commands' });
     expect(simple({ tab: 'general', view: 'workspace' })).toEqual({ row: 'general', focus: 'workspace' });
   });
 
@@ -364,7 +365,7 @@ describe('the simple editor nav', () => {
     expect(YAML_KEY_EDITOR_ROW_SIMPLE.top_p).toBe('model');
     expect(YAML_KEY_EDITOR_ROW_SIMPLE.options).toBe('model');
     expect(YAML_KEY_EDITOR_ROW_SIMPLE.environment).toBe('general');
-    expect(YAML_KEY_EDITOR_ROW_SIMPLE.commands).toBe('skills');
+    expect(YAML_KEY_EDITOR_ROW_SIMPLE.commands).toBe('commands');
     expect(YAML_KEY_EDITOR_ROW_SIMPLE.subagents).toBe('kortix');
   });
 
@@ -381,7 +382,7 @@ describe('the simple editor nav', () => {
         { behavior: { prompt: 'old' } },
         { simple: true },
       ),
-    ).toEqual(['general', 'instructions', 'model', 'kortix', 'skills', 'tools']);
+    ).toEqual(['general', 'instructions', 'model', 'kortix', 'commands', 'tools']);
     // Flag off: unchanged.
     expect(changedEditorRows({ surprise: 1, commands: ['a'] }, {})).toEqual(['commands', 'workspace']);
   });

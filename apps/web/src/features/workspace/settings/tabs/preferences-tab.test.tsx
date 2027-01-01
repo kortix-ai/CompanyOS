@@ -92,6 +92,18 @@ describe('PreferencesTabView', () => {
     expect(switchTag(off)).toContain('aria-checked="false"');
   });
 
+  test('under Appearance the ring switch names the context window and shows its state', () => {
+    const switchTag = (out: string) => out.match(/<button[^>]*id="preferences-context-ring"[^>]*>/)?.[0] ?? '';
+    const ring = (enabled: boolean) =>
+      renderToStaticMarkup(
+        <PreferencesTabView copy={englishCopy} embedded contextRing={{ enabled, onChange: () => {} }} />,
+      );
+    expect(switchTag(ring(true))).toContain('aria-label="Show context window usage"');
+    expect(switchTag(ring(true))).toContain('aria-checked="true"');
+    expect(switchTag(ring(false))).toContain('aria-checked="false"');
+    expect(ring(true)).not.toContain('chat memory');
+  });
+
   test('offers both modifier keys and every shortcut', () => {
     const out = html();
     expect(out).toContain('>Cmd<');
@@ -101,7 +113,7 @@ describe('PreferencesTabView', () => {
   });
 
   test('the desktop app gets a Quick Entry shortcut control; the web does not', () => {
-    const quickEntry = (shortcut: string | null, inUse = false) =>
+    const quickEntry = (shortcut: string | null, inUse = false, unsupported = false) =>
       renderToStaticMarkup(
         <PreferencesTabView
           copy={englishCopy}
@@ -111,10 +123,12 @@ describe('PreferencesTabView', () => {
               description: englishMessages.settings.preferences.quickEntryDescription,
               off: englishMessages.settings.preferences.quickEntryOff,
               inUse: englishMessages.settings.preferences.quickEntryInUse,
+              wayland: englishMessages.settings.preferences.quickEntryWayland,
             },
             state: {
               shortcut,
               inUse,
+              unsupported,
               choices: [
                 { value: 'CommandOrControl+Shift+Space', label: 'Command + Shift + Space' },
                 { value: 'Alt+Space', label: 'Option + Space' },
@@ -131,6 +145,10 @@ describe('PreferencesTabView', () => {
     expect(on).not.toContain(englishMessages.settings.preferences.quickEntryInUse);
     expect(quickEntry(null)).toContain('>Off<');
     expect(quickEntry('Alt+Space', true)).toContain(englishMessages.settings.preferences.quickEntryInUse);
+    // Wayland: no key works everywhere, so the row says it and offers no choice.
+    const wayland = quickEntry(null, false, true);
+    expect(wayland).toContain('Wayland');
+    expect(wayland).not.toContain('preferences-quick-entry');
   });
 
   test('lists the shortcut that opens this very panel', () => {

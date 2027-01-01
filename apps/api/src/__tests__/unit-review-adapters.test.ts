@@ -180,13 +180,25 @@ describe('connectorCallToReviewItem', () => {
 });
 
 describe('changeRequestToReviewItem', () => {
+  test('the summary is the agent\'s own, else the first sentence of the description, else how many files change', () => {
+    const risk = { level: 'low', files_changed: 3 };
+    const summary = (over: Partial<typeof baseCr>) => changeRequestToReviewItem({ ...baseCr, ...over } as typeof baseCr).summary;
+    const description = '## What\n\n```sh\nrun\n```\n- **Adds** a [price table](https://example.test) to `pricing`\n\nMore.';
+    expect(summary({ description, metadata: { outcome: { summary: 'The page shows the yearly price' } } })).toBe('The page shows the yearly price');
+    expect(summary({ description, metadata: {} })).toBe('Adds a price table to pricing');
+    expect(summary({ description: 'x'.repeat(400), metadata: {} })).toHaveLength(300);
+    expect(summary({ description: '', metadata: { risk } })).toMatch(/^(Changes 3 files|A change to this workspace)$/);
+    expect(summary({ description: '# Title only', metadata: {} })).toBe('A change to this workspace');
+  });
+
   test('an open CR maps to a needs_you change item with a namespaced id', () => {
     const item = changeRequestToReviewItem(baseCr);
     expect(item.review_item_id).toBe(`${CR_ID_PREFIX}cr-1`);
     expect(item.kind).toBe('change');
     expect(item.status).toBe('needs_you');
     expect(item.title).toBe('Refresh the pricing page');
-    expect(item.summary).toBe('#7 · session/pricing → main');
+    // Plain words: the branch names are in `detail`.
+    expect(item.summary).not.toContain('→');
     expect(item.detail).toMatchObject({
       cr_id: 'cr-1',
       number: 7,
@@ -287,6 +299,15 @@ describe('changeRequestToReviewItem', () => {
       const detail = changeRequestToReviewItem({ ...baseCr, metadata: { outcome: { preview_url } } }).detail as Record<string, unknown>;
       expect('preview_url' in detail).toBe(false);
     }
+  });
+
+  test('only a completed automatic merge carries its agent into Done', () => {
+    const record = { agent: 'editor', status: 'merged', checked_at: '2026-06-30T12:00:00.000Z' };
+    const merged = { ...baseCr, status: 'merged' as const, metadata: { auto_merge: record } };
+    expect(changeRequestToReviewItem(merged).detail).toMatchObject({ merge_mode: 'auto', auto_merge: record });
+    const manual = { ...merged, metadata: { auto_merge: { ...record, status: 'held' } } };
+    expect(changeRequestToReviewItem(manual).detail).not.toHaveProperty('merge_mode');
+    expect(changeRequestToReviewItem({ ...merged, status: 'open' }).detail).not.toHaveProperty('auto_merge');
   });
 
   test('a reverted merge shows reverted_at from the revert columns', () => {

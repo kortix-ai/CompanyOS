@@ -36,6 +36,8 @@ const { LISTS } = await import('./helpers/path-access-seed-world');
 const { upsertResourceGrant } = await import('../iam');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { db } = await import('../shared/db');
+const { runWithContext } = await import('../lib/request-context');
+const { stageSnapshot } = await import('../lib/server-timing');
 const driveService = await import('../drives/service');
 const volumes = await import('../drives/volumes');
 const { seedListAccess, seedPathAccess } = await import('../projects/path-access-seed');
@@ -256,6 +258,14 @@ describe('the default "Can list" rows (AD82)', () => {
     expect(keyActor.credential.kind).toBe('agent_session');
     expect(await usableDriveAgents(keyActor, w.projectId, { person: true })).toEqual([]);
     expect(await usableDriveAgents(await actorForUser(person.userId, w.accountId), w.projectId, { person: true })).toEqual(['writer']);
+    // The agents and their rules come from one read of the manifest. Measured here (2026-12-25): 13 statements before, 11 after.
+    const personActor = await actorForUser(person.userId, w.accountId);
+    const statements = await runWithContext('GET', '/usable-agents', async () => {
+      await usableDriveAgents(personActor, w.projectId, { person: true });
+      return stageSnapshot().db?.count ?? 0;
+    });
+    expect(statements).toBeGreaterThan(0);
+    expect(statements).toBeLessThanOrEqual(11);
     // A personal token whose row carries an agent grant (and no session) acts for that grant, not as its person.
     const granted = await createAccountToken({
       accountId: w.accountId,

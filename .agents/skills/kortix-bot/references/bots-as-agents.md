@@ -44,7 +44,7 @@ The agent slug is the Bot's id. A non-primary agent (a helper such as a viewer) 
 
 | Concept | Lives in | Notes |
 |---|---|---|
-| Identity: name, description, color, mark | `kortix.yaml` `title`, `description`, `color`; `AgentMark` pixel tile from the slug | No uploaded avatars: an agent is a pixel mark everywhere. |
+| Identity: name, description, color, avatar | `kortix.yaml` `title`, `description`, `color`, `avatar`; `BotMarkTile` (`PixelBotAvatar`) with deterministic slug fallback | No uploaded avatars: every Bot renders a procedural Sculptured Pixel Bot (40 shapes, 2D/3D finishes, live eyes/working/icons). My Kortix keeps `KortixLogo`. |
 | Instructions | the agent's own prompt (`prompt` / `prompt_file`) | No second prompt. The chat behavior is a short platform note added after it. |
 | Model, skills, tools, apps, secrets, subagents | the agent block, unchanged | The Bot modal edits these through the existing agent config routes. |
 | Who may use it | agent IAM object grants (Share dialog) | Replaces `visibility` + `bot_members`. |
@@ -66,7 +66,7 @@ The agent slug is the Bot's id. A non-primary agent (a helper such as a viewer) 
 | D3 | Chat: one durable chat per (agent, person). Shared multi-person conversations are Channels (later, flag `channels`). | D (answered 2026-12-09) |
 | D4 | The chat runs the agent's own prompt. The API sets `kortix.agent_chat=true` plus `kortix.agent.chat_note` (the DM behavior, ≤ 4,000 chars). kortixd adds the note after the agent prompt. `kortix.agent.instructions` is no longer written for Bots. | D |
 | D5 | Context: record mode (already the default). No size rotation while the model view restores. On an unavoidable rotation (gone, failed, agent prompt changed) the new session gets a pointer note: earlier session ids plus `kortix sessions log <id> -n 50 --json`. No last-N tail, no summary model call. | D |
-| D6 | My Kortix: first in the Bots list, pinned, per-person, does work itself and hands off to other Bots with the `agent` tool. Not a router: the router was withdrawn on purpose (#14022). Its prompt stays platform-owned; its capability switches live in `agent_profiles`. | D (answered 2026-12-09) |
+| D6 | My Kortix: first in the Bots list, pinned, per-person, does work itself and hands off to other Bots with the `agent` tool. Not a router: the router was withdrawn on purpose (#14022). Its prompt stays platform-owned; its model is the workspace's default for the agent `mykortix` (`PUT /model-defaults`, scope `agent`, needs `project.model.write`), which its chat's model picker writes; its capability switches live in `agent_profiles`. | D (answered 2026-12-09) |
 | D7 | Never zero Bots: My Kortix is always there when `builtin_agents.my_kortix` is on. No hard block on usage. The empty Bots area shows templates. | D |
 | D8 | Personal vs Team. Personal = `owner_user_id` is you. Team = granted to the whole workspace or owned by someone else and granted to you. Any member may create a Personal Bot: the platform writes the agent with `primary: true`, grants it to the creator only, caps its grants at the creator's own rights (`findGrantEscalation`). Configure = owner or workspace admin. | D |
 | D9 | v0 Bot data: keep the tables, stop reading them, no automatic conversion. v0 was wip and off by default. | D (answered 2026-12-09) |
@@ -150,7 +150,10 @@ where no equivalent exists. iMessage keeps working only where v0 data exists, an
 3. **Bot page** = the DM: the v0 chat stack (`BotView`, `BotConversation`, `BotComposer`, task cards, right panel).
 4. **Bot modal** (agent-first config): General (name, description, color, instructions, model), Access (share),
    Apps, Drive, Capabilities, Advanced (opens the full agent page). Workspace settings stay where they are.
-5. **Create Bot**: template gallery + blank; optimistic row; lands in the DM with the template's starters.
+5. **New agent** (sidebar +, agent rail, All agents page, Customize → Agents): one field, the name
+   (`QuickAgentDialog`). `POST /bots` creates the Agent, the new row joins every cached list, and the dialog itself
+   opens its DM (`/bot/<slug>`), where the person onboards it by chatting. No My Kortix session stands in between.
+   A failed create keeps the dialog and the name. Flag off: the change-request modal (`CreateAgentModal`).
 
 ## 9. Not in this branch
 

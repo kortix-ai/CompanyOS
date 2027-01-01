@@ -33,10 +33,9 @@ import {
 
 export interface LocalSend {
   at: string;
-  kind: 'text' | 'attachment' | 'typing_start' | 'typing_stop';
+  kind: 'text' | 'typing_start' | 'typing_stop';
   to: string;
   text?: string;
-  filename?: string;
 }
 
 const SENDS_MAX = 200;
@@ -127,11 +126,6 @@ export function createLocalImessageProvider(opts: { secret: string; outboxFile: 
 
     async sendText(to, text): Promise<SendResult> {
       await record({ kind: 'text', to, text });
-      return { ok: true, providerMessageId: null };
-    },
-
-    async sendAttachment(to, file): Promise<SendResult> {
-      await record({ kind: 'attachment', to, filename: file.filename });
       return { ok: true, providerMessageId: null };
     },
 

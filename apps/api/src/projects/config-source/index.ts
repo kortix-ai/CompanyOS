@@ -109,6 +109,8 @@ export async function configVolumeFlag(project: ConfigStoreProject): Promise<boo
   return projectFeatureFlagEnabled(project.projectId, 'config_volume');
 }
 
+export { configOneTreeFlag } from './one-tree';
+
 const NO_HEAD_WARNED_MAX = 10_000;
 // replica-local: workspaces this replica warned about (flag on, no config
 // volume head), so each is logged once. Cleared when it reaches 10,000.

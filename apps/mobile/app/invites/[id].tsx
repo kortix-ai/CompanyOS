@@ -18,9 +18,10 @@
  */
 
 import * as React from 'react';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CommonActions, useNavigation } from 'expo-router/react-navigation';
+import { CommonActions, type NavigationProp, type ParamListBase, useNavigation } from 'expo-router/react-navigation';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { KortixLoader } from '@/components/kortix/kortix-loader';
@@ -69,8 +70,9 @@ function Message({ title, body, children }: { title: string; body?: string; chil
 
 export default function InviteScreen() {
   const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
-  const navigation = useNavigation();
+  const navigation = useNavigation<NavigationProp<ParamListBase>>();
   const queryClient = useQueryClient();
   const toast = useToast();
   const { t } = useLanguage();
@@ -88,10 +90,13 @@ export default function InviteScreen() {
   const invite = inviteQuery.data;
 
   // Back where the user came from; with nothing under this screen, the door.
+  // Skip this invite for the current app run so an errored, expired, or
+  // unconfirmed boot invite does not bounce straight back here from `/`.
   const leave = React.useCallback(() => {
+    if (id) skippedInvites.add(id);
     if (router.canGoBack()) router.back();
     else router.replace('/');
-  }, [router]);
+  }, [id, router]);
 
   const land = React.useCallback(
     async (landing: AccountInviteLanding) => {
@@ -115,8 +120,10 @@ export default function InviteScreen() {
       }
       useCurrentAccountStore.getState().setSelectedAccountId(landing.accountId);
       log.log(`🚀 invite ${id} → ${projectId ? `/projects/${projectId}` : '/projects'}`);
+      // The router ignores a payload that is not a complete state.
       navigation.dispatch(
         CommonActions.reset({
+          ...navigation.getState(),
           index: 0,
           routes: [projectId ? { name: 'projects/[id]', params: { id: projectId } } : { name: 'projects/index' }],
         })
@@ -127,6 +134,9 @@ export default function InviteScreen() {
 
   // Accepted before (a re-opened link): land at once, as web does.
   const landedRef = React.useRef(false);
+  React.useEffect(() => {
+    landedRef.current = false;
+  }, [id]);
   React.useEffect(() => {
     if (!invite?.email_matches_caller || !invite.accepted_at || landedRef.current) return;
     landedRef.current = true;
@@ -175,10 +185,10 @@ export default function InviteScreen() {
   );
 
   let content: React.ReactNode;
-  if (!signedIn || inviteQuery.isPending || (invite?.email_matches_caller && invite.accepted_at)) {
+  if (!signedIn || (!!id && inviteQuery.isPending) || (invite?.email_matches_caller && invite.accepted_at)) {
     content = <KortixLoader />;
-  } else if (inviteQuery.isError || !invite) {
-    const notFound = (inviteQuery.error as { status?: unknown } | null)?.status === 404;
+  } else if (!id || inviteQuery.isError || !invite) {
+    const notFound = !id || (inviteQuery.error as { status?: unknown } | null)?.status === 404;
     content = notFound ? (
       <Message
         title={t('invites.notFoundTitle', 'Invite not found')}
@@ -275,5 +285,19 @@ export default function InviteScreen() {
     );
   }
 
-  return <View className="flex-1 items-center justify-center bg-background px-8">{content}</View>;
+  return (
+    <ScrollView
+      className="flex-1 bg-background"
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={{
+        flexGrow: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 32,
+        paddingTop: insets.top + 24,
+        paddingBottom: insets.bottom + 24,
+      }}>
+      {content}
+    </ScrollView>
+  );
 }

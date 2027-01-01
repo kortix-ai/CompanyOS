@@ -14,7 +14,7 @@ type Doc = { paths: Record<string, Record<string, { responses?: Record<string, {
 const spec = (await (await app.request('http://localhost/v1/openapi.json')).json()) as Doc;
 
 test('GET /files/history: the 200 body is path, ref, commits, hasMore and source', () => {
-  const paths = Object.keys(spec.paths).filter((path) => path.endsWith('/files/history'));
+  const paths = Object.keys(spec.paths).filter((path) => path.endsWith('/files/history') && !path.startsWith('/v1/drives/')); // a Drive file's versions have their own shape
   expect(paths.length).toBeGreaterThan(0);
   for (const path of paths) {
     const body = spec.paths[path]?.get?.responses?.['200']?.content?.['application/json']?.schema;

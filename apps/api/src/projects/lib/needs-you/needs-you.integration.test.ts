@@ -8,14 +8,14 @@
  * and lists the creator's answer under resolved today.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { connectorCalls, projectGoalEvents, projectGoals, projectSessions, reviewItems, schema, sessionPendingQuestions } from '@kortix/db';
+import { connectorCalls, projectAccessRequests, projectGoalEvents, projectGoals, projectSessions, reviewItems, schema, sessionPendingQuestions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { db } from '../../../shared/db';
 import { removeSeeded, seedProject, seedSession, type SeededProject } from '../../../__tests__/helpers/integration-fixtures';
 import { ATTRIBUTION_MAX_DEPTH, attributeChains, loadSessionChains, rosterOf } from './attribution';
 import type { NeedsYouCaller } from './stores';
-import { openAskSessionsPage, readOpenGoals, readOpenReview, readResolvedAsks, readResolvedGoals, readResolvedReview, surfaceSessionIds } from './stores';
-import { surfaceSessionIdOf } from '../session-asks';
+import { openAskSessionsPage, readOpenGoals, readOpenJoinRequests, readOpenReview, readResolvedAsks, readResolvedGoals, readResolvedReview } from './stores';
+import { surfaceSessionIdOf, surfaceSessionIds } from '../session-asks';
 import type { ProjectReadView } from '../project-read-view';
 
 const { agentChatRuns, agentChats } = schema;
@@ -72,6 +72,33 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await removeSeeded([project, other]);
+});
+
+describe('requests to join the workspace', () => {
+  test('wait on whoever manages members, and on nobody once decided', async () => {
+    const ask = (email: string, status: 'pending' | 'approved', target = project) =>
+      db
+        .insert(projectAccessRequests)
+        .values({ accountId: target.account_id, projectId: target.project_id, requesterUserId: crypto.randomUUID(), requesterEmail: email, message: 'I run the shop', status })
+        .returning({ id: projectAccessRequests.requestId });
+    const [open] = await ask('sam@example.com', 'pending');
+    await ask('done@example.com', 'approved');
+    await ask('elsewhere@example.com', 'pending', other);
+    const manager = { ...caller(null), mayManageMembers: true };
+    const items = await readOpenJoinRequests(manager);
+    expect(items).toEqual([
+      expect.objectContaining({
+        id: `join:${open!.id}`,
+        kind: 'join',
+        title: 'sam@example.com asks to join',
+        detail: 'I run the shop',
+        session_id: null,
+        href: `/review?id=${encodeURIComponent(`join:${open!.id}`)}`,
+      }),
+    ]);
+    expect(await readOpenJoinRequests(caller(null))).toEqual([]);
+    expect(await readOpenJoinRequests({ ...manager, boundSessionId: crypto.randomUUID() })).toEqual([]);
+  });
 });
 
 describe('attribution: one recursive read for the batch', () => {
@@ -205,12 +232,35 @@ describe('review store', () => {
   });
 
   test('the needs_you segment lists open native items to a caller who may act', async () => {
-    const reviewer = { ...caller(null), reviewView: FULL_VIEW, reviewAct: true };
+    const reviewer: NeedsYouCaller = {
+      ...caller(null), reviewView: FULL_VIEW, reviewAct: true,
+      approvalCaller: async () => ({
+        callerUserId: PERSON, callerAuthType: 'supabase', callerSessionId: null,
+        callerCredentialKind: 'jwt', isManager: false,
+      }),
+    };
     const items = await readOpenReview(reviewer);
     expect(items.map((i) => i.id)).toEqual([`review:${open}`]);
     expect(items[0]).toMatchObject({ kind: 'review', title: 'Read the draft', detail: 'Two pages', href: `/review?id=${open}` });
     expect(await readOpenReview({ ...reviewer, reviewAct: false })).toEqual([]);
     expect(await readOpenReview({ ...reviewer, reviewView: null })).toEqual([]);
+  });
+
+  test('the feed includes pending items past the first Review page', async () => {
+    const reviewer: NeedsYouCaller = {
+      ...caller(null), reviewView: FULL_VIEW, reviewAct: true,
+      approvalCaller: async () => ({
+        callerUserId: PERSON, callerAuthType: 'supabase', callerSessionId: null,
+        callerCredentialKind: 'jwt', isManager: false,
+      }),
+    };
+    await db.insert(reviewItems).values(Array.from({ length: 201 }, (_, index) => ({
+      accountId: project.account_id, projectId: project.project_id, kind: 'output' as const,
+      status: 'needs_you' as const, title: `Draft ${index}`, createdBy: PERSON,
+    })));
+    const items = await readOpenReview(reviewer);
+    expect(items).toHaveLength(202);
+    expect(items.some(item => item.id === `review:${open}`)).toBe(true);
   });
 
   test('an item acted on today is resolved today; change requests and calls read without error', async () => {

@@ -652,6 +652,7 @@ const BEHAVIOR_KEYS_V3: readonly string[] = [
   'steps',
   'options',
   'color',
+  'avatar',
   'hidden',
   'tool_permissions',
 ];

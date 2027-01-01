@@ -129,6 +129,23 @@ export async function seedConfigWriters(projectId: string, accountId: string, pr
   };
 }
 
+/** A governed session of `worker` whose grant holds everything. */
+export async function allAgentSession(projectId: string, accountId: string, launcher: string): Promise<Actor> {
+  const sessionId = crypto.randomUUID();
+  await db.insert(projectSessions).values({ sessionId, accountId, projectId, branchName: `session-${sessionId.slice(0, 8)}`, agentName: 'worker', createdBy: launcher });
+  await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId, projectId, status: 'active', externalId: `all-${sessionId.slice(0, 8)}` });
+  const token = await createAccountToken({
+    accountId,
+    userId: launcher,
+    projectId,
+    sessionId,
+    name: 'synthetic-all-session',
+    agentGrant: { agent: 'worker', permissions: 'all', connectors: 'all', env: 'all', apps: 'all' },
+    serviceAccountId: await ensureAgentServiceAccount({ accountId, projectId, agentName: 'worker' }),
+  });
+  return { userId: launcher, accountId, credential: await tokenCredential(token.tokenId, accountId, sessionId), ctx: {} };
+}
+
 /**
  * A new member of `accountId` whose role on `projectId` holds every Manager
  * action except `without`, as a person actor. Synthetic name and

@@ -25,6 +25,7 @@
 import type { InlineExtension } from '@earendil-works/pi-coding-agent'
 import { CHAT_POST_NOTE_TYPE } from './chat-post'
 import { REPLY_NOTE_TYPE } from './reply-guard'
+import { UNSAVED_NOTE_TYPE } from './unsaved-changes'
 
 export const FOLLOW_THROUGH_NOTE_TYPE = 'kortix-follow-through'
 /** The project flag behind session loops and wake-ups (`reminders`, named Loops). */
@@ -177,8 +178,8 @@ export function followThroughNote(wait: OpenWait, chat = false): string {
     wait.kind === 'offer'
       ? `Your reply offers a later check instead of setting it: "${wait.offer}"`
       : wait.kind === 'promise'
-        ? `Your reply promises a later check, and no loop or wake-up is set to run it: "${wait.promise}"`
-        : `This turn acted on the outside world (${wait.actions.join(', ')}) and no loop or wake-up is set for what comes back.`
+        ? `Your reply promises a later check, and no trigger or wake-up is set to run it: "${wait.promise}"`
+        : `This turn acted on the outside world (${wait.actions.join(', ')}) and no trigger or wake-up is set for what comes back.`
   return [
     `[follow-through] ${why}`,
     'Never ask the person whether to follow up. Own the wait: set it now with `kortix_schedules` (`wake_on` when an event can wake you, else `follow_up`), with a `text` for the turn that wakes up: what is pending, what to check, what to do for each outcome, when to stop.',
@@ -187,8 +188,8 @@ export function followThroughNote(wait: OpenWait, chat = false): string {
   ].join('\n')
 }
 
-/** The hidden notes the runtime adds before a run may settle: this one, goal mode's (`goal-mode.ts`), the reply guard's (`reply-guard.ts`) and the chat post guard's (`chat-post.ts`). */
-const HIDDEN_NOTE_TYPES = new Set([FOLLOW_THROUGH_NOTE_TYPE, 'kortix-goal', REPLY_NOTE_TYPE, CHAT_POST_NOTE_TYPE])
+/** The hidden notes the runtime adds before a run may settle: this one, goal mode's (`goal-mode.ts`), the reply guard's (`reply-guard.ts`), the chat post guard's (`chat-post.ts`) and the unsaved changes' (`unsaved-changes.ts`). */
+const HIDDEN_NOTE_TYPES = new Set([FOLLOW_THROUGH_NOTE_TYPE, 'kortix-goal', REPLY_NOTE_TYPE, CHAT_POST_NOTE_TYPE, UNSAVED_NOTE_TYPE])
 
 /** A session entry that is a hidden settle note: the session log writes no message for it. */
 export function isHiddenNote(entry: { type?: string; customType?: string }): boolean {

@@ -107,6 +107,11 @@ beforeAll(async () => {
   await session(PINNED_SESSION, MEMBER);
 });
 
+/** The session's saved agent moves, as `session-agent-switch.ts` moves it. */
+async function switchedTo(sessionId: string, agentName: string) {
+  await db.update(projectSessions).set({ agentName }).where(eq(projectSessions.sessionId, sessionId));
+}
+
 /** A person's answer queued as a follow-up, as `deliverThroughQueue` writes it for an app route. */
 async function personFollowUp(sessionId: string, actorUserId: string, checkSenderAgent = true) {
   const { row } = await enqueueContinueSessionCommand({
@@ -164,15 +169,17 @@ describe('a queued prompt re-checks its sender agent grant at delivery', () => {
     ).resolves.toBe(AGENT);
   });
 
-  test('a prompt that names no model is checked against the agent it inherits', async () => {
-    // Another member's newer prompt runs `reviewer` with a model. A prompt
-    // with no model inherits that agent (`continuationOverrides`), so the gate
-    // asks about `reviewer`, which MEMBER may not run.
+  test("a prompt that names no agent is checked against the session's agent: a colleague switched it", async () => {
+    // Another member switched the session to `reviewer` (KRTX-5912: a prompt
+    // naming it moves the saved agent). A prompt that names no agent runs the
+    // session's agent, so the gate asks about `reviewer`, which MEMBER may not run.
     await grant(OTHER_AGENT, OTHER_MEMBER);
     const own = await personPrompt(SHARED_SESSION, MEMBER, {});
     await personPrompt(SHARED_SESSION, OTHER_MEMBER, { agent: OTHER_AGENT, model: { providerID: 'kortix', modelID: 'test' } });
+    await switchedTo(SHARED_SESSION, OTHER_AGENT);
 
-    expect(await deliveredAgent(SHARED_SESSION, own.payload.overrides ?? undefined)).toBe(OTHER_AGENT);
+    // No agent of its own, and none inherited from the colleague's row: the session's runs.
+    expect(await deliveredAgent(SHARED_SESSION, own.payload.overrides ?? undefined)).toBeUndefined();
     const refused = await assertSenderMayRunAgent(own, () => deliveredAgent(SHARED_SESSION, own.payload.overrides ?? undefined))
       .then(() => null, (error: unknown) => error);
     expect(refused).toBeInstanceOf(PromptDeliveryRefused);
@@ -187,10 +194,10 @@ describe('a queued prompt re-checks its sender agent grant at delivery', () => {
       assertSenderMayRunAgent(answer, () => deliveredAgent(FOLLOWUP_SESSION, answer.payload.overrides ?? undefined)),
     ).resolves.toBe(AGENT);
 
-    // Before delivery, a colleague's prompt names `reviewer` with a model. The
-    // follow-up names no model, so it inherits `reviewer`, which MEMBER may not run.
+    // Before delivery, a colleague's prompt names `reviewer` and switches the
+    // session to it. The follow-up runs the session's agent, which MEMBER may not run.
     await personPrompt(FOLLOWUP_SESSION, OTHER_MEMBER, { agent: OTHER_AGENT, model: { providerID: 'kortix', modelID: 'test' } });
-    expect(await deliveredAgent(FOLLOWUP_SESSION, answer.payload.overrides ?? undefined)).toBe(OTHER_AGENT);
+    await switchedTo(FOLLOWUP_SESSION, OTHER_AGENT);
 
     // The kick `deliverThroughQueue` sends: this row only, no sibling sweep.
     await drainSessionLifecycleQueue({ idempotencyKey: answer.idempotencyKey!, burst: false, coalesce: false });
@@ -210,15 +217,16 @@ describe('a queued prompt re-checks its sender agent grant at delivery', () => {
     const pinned = await pinnedSenderOverrides(answer, answer.payload.overrides ?? undefined);
     expect(pinned?.agent).toBe(AGENT);
 
-    // Then, before delivery resolves its overrides, a colleague's prompt names `reviewer`.
+    // Then, before delivery resolves its overrides, a colleague's prompt names `reviewer` and switches the session.
     await personPrompt(PINNED_SESSION, OTHER_MEMBER, { agent: OTHER_AGENT, model: { providerID: 'kortix', modelID: 'colleague' } });
+    await switchedTo(PINNED_SESSION, OTHER_AGENT);
     // Delivery reads the overrides again (`deliverQueuedContinue`): the approved
     // agent stays; only the model follows the session's newest pick.
     const delivered = await continuationOverrides(PINNED_SESSION, pinned);
     expect(delivered?.agent).toBe(AGENT);
     expect(delivered?.model).toEqual({ providerID: 'kortix', modelID: 'colleague' });
-    // Without the pin, the same read would run `reviewer`.
-    expect(await deliveredAgent(PINNED_SESSION, answer.payload.overrides ?? undefined)).toBe(OTHER_AGENT);
+    // Without the pin, the same read names no agent: delivery would run the session's, now `reviewer`.
+    expect(await deliveredAgent(PINNED_SESSION, answer.payload.overrides ?? undefined)).toBeUndefined();
   });
 
   test('a row nobody is asked about keeps its own overrides', async () => {

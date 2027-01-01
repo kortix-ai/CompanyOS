@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn } from 'bun:test';
 import * as archiveStore from '../config-releases/store';
 import { MemoryConfigArchiveStore } from '../config-releases/__tests__/fakes';
-import { configGitExports, configVolumes, connectorProjectPolicies, serviceAccounts } from '@kortix/db';
+import { configGitExports, configVolumes, connectorProjectPolicies, repoSyncLinks, serviceAccounts } from '@kortix/db';
 import { metadataReplace, projectsView, updateProjectRows } from '../workspaces/rows';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
@@ -14,7 +14,9 @@ type Cell = AuthorizationMatrixCell;
 const fake = fakePlatinum();
 const V1 = 'vc_00000000000000000000000001';
 const V2 = 'vc_00000000000000000000000002';
-const operations = ['config.versions.list', 'config.versions.get', 'config.changes.create', 'config.restore', 'config.versions.revert', 'config.export.get', 'config.export.set', 'config.export.run'];
+const operations = ['config.versions.list', 'config.versions.get', 'config.versions.files', 'config.changes.create', 'config.restore', 'config.versions.revert', 'config.export.get', 'config.export.set', 'config.export.run', 'git.sync.get', 'git.sync.set', 'git.sync.run', 'git.sync.deletes.confirm'];
+/** They answer 202: a job does the work. */
+const DUE = new Set(['config.export.run', 'git.sync.run']);
 function manifest(cell: Cell) {
   const rules = cell.policy === 'allow' ? '' : 'policies:\n' + operations.map(id => `  - match: kortix.${id}\n    action: ${cell.policy === 'deny' ? 'block' : 'require_approval'}\n`).join('');
   return `kortix_version: 3\nagents:\n  helper:\n    prompt: Help.\nconnectors:\n${KORTIX_AGENTS_RULE_ENTRY}\n${rules}`;
@@ -77,12 +79,12 @@ async function call(cell: Cell, id: string, input: NonNullable<Parameters<Cell['
       expect(final).toMatchObject({ state: 'ok', outcome: { upstream_status: 200 } });
       if (typeof final?.outcome?.output_preview !== 'string') throw new Error('No held output');
       const output: unknown = JSON.parse(final.outcome.output_preview);
-      expect(output).toMatchObject({ status: id === 'config.export.run' ? 202 : 200 });
+      expect(output).toMatchObject({ status: DUE.has(id) ? 202 : 200 });
       if (!output || typeof output !== 'object' || !('data' in output)) throw new Error('No route data');
       await positive(output.data);
     }
   } else {
-    expect(response.status, await response.clone().text()).toBe(permitted ? (id === 'config.export.run' ? 202 : 200) : 403);
+    expect(response.status, await response.clone().text()).toBe(permitted ? (DUE.has(id) ? 202 : 200) : 403);
     if (permitted) await positive(await response.json());
     else { expect(await response.json()).toMatchObject({ error: expect.anything() }); await unchanged(); }
   }
@@ -106,6 +108,14 @@ registerAuthorizationMatrix('git-config-versions-export', {
       const readback = await cell.request('config.versions.get', { params: { versionId: V2 }, credential: cell.person });
       expect(readback.status).toBe(200);
       expect(await readback.json()).toMatchObject({ version: { id: V2 }, files: expect.arrayContaining([expect.objectContaining({ path: 'notes.md', size: 16 })]), diff: expect.arrayContaining([expect.objectContaining({ path: 'notes.md', status: 'changed', patch: expect.stringContaining('+Second version.') })]) });
+    });
+  },
+  'config.versions.files': async cell => {
+    await volume(cell);
+    await call(cell, 'config.versions.files', { params: { versionId: V2 } }, manager(cell) && cell.caller !== 'service-account', async () => {
+      const readback = await cell.request('config.versions.files', { params: { versionId: V2 }, credential: cell.person });
+      expect(readback.status).toBe(200);
+      expect(await readback.json()).toMatchObject({ files: expect.arrayContaining([expect.objectContaining({ path: 'notes.md', size: 16 })]), next_cursor: null });
     });
   },
   'config.changes.create': async cell => { await configWrite(cell, 'config.changes.create'); },
@@ -153,7 +163,54 @@ registerAuthorizationMatrix('git-config-versions-export', {
       expect((await stored())?.nextAttemptAt?.getTime()).toBeGreaterThan(old.getTime());
     }, async () => { expect(await stored()).toEqual(before); });
   },
+  'git.sync.get': async cell => {
+    await volume(cell);
+    await call(cell, 'git.sync.get', {}, cell.caller === 'service-account' || cell.role !== 'none', body => {
+      expect(body).toMatchObject({ enabled: false, status: 'off', branch: 'main' });
+    });
+  },
+  'git.sync.set': async cell => {
+    await volume(cell);
+    await peopleOnly(cell, 'git.sync.set', { enabled: true }, async () => {
+      expect((await syncLink(cell))?.enabled).toBe(true);
+      await db.delete(repoSyncLinks).where(eq(repoSyncLinks.projectId, cell.projectId));
+    });
+  },
+  'git.sync.run': async cell => {
+    await volume(cell);
+    const later = new Date(Date.now() + 3_600_000);
+    await db.insert(repoSyncLinks).values({ projectId: cell.projectId, enabled: true, status: 'retrying', pending: false, nextAttemptAt: later }).onConflictDoUpdate({ target: [repoSyncLinks.projectId, repoSyncLinks.target], set: { enabled: true, pending: false, nextAttemptAt: later } });
+    const before = await syncLink(cell);
+    await call(cell, 'git.sync.run', {}, manager(cell) && cell.caller !== 'service-account', async body => {
+      expect(body).toMatchObject({ status: 'due' });
+      expect(await syncLink(cell)).toMatchObject({ pending: true, nextAttemptAt: null });
+    }, async () => { expect(await syncLink(cell)).toEqual(before); });
+  },
+  'git.sync.deletes.confirm': async cell => {
+    await volume(cell);
+    const deletes = { from: 'github' as const, count: 12, total: 20, paths: ['docs/a.md'], digest: 'matrix-digest' };
+    await db.insert(repoSyncLinks).values({ projectId: cell.projectId, enabled: true, deletes }).onConflictDoUpdate({ target: [repoSyncLinks.projectId, repoSyncLinks.target], set: { enabled: true, deletes, deletesConfirmed: null } });
+    await peopleOnly(cell, 'git.sync.deletes.confirm', { digest: deletes.digest }, async () => {
+      expect((await syncLink(cell))?.deletesConfirmed).toBe(deletes.digest);
+    });
+  },
 }, { metadata: { experimental: { config_volume: true, path_access: false, change_request_automerge: true } } });
+
+const syncLink = async (cell: Cell) => (await db.select().from(repoSyncLinks).where(eq(repoSyncLinks.projectId, cell.projectId)))[0];
+
+/** The GitHub sync setting, for people who administer the account: an owner's call lands, every other caller's answers 403 and changes nothing. */
+async function peopleOnly(cell: Cell, id: string, body: Record<string, unknown>, landed: () => Promise<void>) {
+  const before = await syncLink(cell);
+  const response = await cell.request(id, { body });
+  if (cell.caller === 'person' && cell.role === 'owner') {
+    expect(response.status, await response.clone().text()).toBe(200);
+    await landed();
+    return;
+  }
+  expect(response.status).toBe(403);
+  if (cell.sessionCaller) expect(await response.json()).toMatchObject({ code: 'operation_not_for_agents', operation: id });
+  expect(await syncLink(cell)).toEqual(before);
+}
 
 async function configWrite(cell: Cell, id: string) {
   await volume(cell);

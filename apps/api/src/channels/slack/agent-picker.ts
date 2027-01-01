@@ -36,11 +36,13 @@ export function buildAgentPickerBlocks(
   // session-start recovery picker leads with the failure it's recovering from.
   lead?: Array<Record<string, unknown>>,
   page = 0,
+  // A thread's session switches to a named agent; a channel may also follow the workspace default.
+  withDefault = true,
 ): Array<Record<string, unknown>> {
   // `default` is the always-available implicit agent. Listed first.
-  const rows: Array<{ name: string; description: string | null }> = [
-    { name: 'default', description: 'The Kortix workspace\'s default agent.' },
-  ];
+  const rows: Array<{ name: string; description: string | null }> = withDefault
+    ? [{ name: 'default', description: 'The Kortix workspace\'s default agent.' }]
+    : [];
   const current = currentAgent ?? 'default';
   const blocks: Array<Record<string, unknown>> = lead
     ? [...lead]

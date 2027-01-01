@@ -17,6 +17,7 @@
  * with the flag off none of these queries runs.
  */
 import { schema } from '@kortix/db';
+import { WORKSPACE_MEMORY_FOLDER_DIR } from '@kortix/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { actorForUser } from '../iam/actor';
@@ -25,8 +26,21 @@ import { logger } from '../lib/logger';
 import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
 import { projectPrimaryAgents } from './agent-drives';
-import { AGENTS_DIR, FOLDER_MARKER, agentFolder, agentFolderEligible, agentFolderGrants, agentFolderOwner, isAgentFolder } from './folders';
+import { driveStateOf, workspaceFolderOf } from './project-folder';
+import { AGENTS_DIR, FOLDER_MARKER, agentFolder, agentFolderEligible, agentFolderGrants, agentFolderOwner, isAgentFolder, MEMORY_DIR_NAME } from './folders';
 import { DriveStorageError, type DriveVolume, driveStorageAvailable, listVolumeFilesPage, type VolumeEntry, writeVolumeFile } from './volumes';
+
+/**
+ * The folder agent `slug` keeps its memory in: the one its turns list and its
+ * sessions write. `memory_v2` moves it into workspace memory (the `agent`
+ * store, memory/store-access.ts); before that it is `Memory/` in the agent's own folder,
+ * mounted at /drives/agent.
+ */
+export function agentMemoryRoot(metadata: unknown, slug: string): string {
+  return resolveFeatureFlag(metadata, 'memory_v2')
+    ? `${workspaceFolderOf(driveStateOf(metadata)).memory}/agents/${slug}`
+    : `${agentFolder(slug)}/${MEMORY_DIR_NAME}`;
+}
 
 /** The same bound as the Bot v0 spawn-chain walk (projects/lib/bots/memory.ts `sessionBot`). */
 const MAX_CHAIN_DEPTH = 20;
@@ -128,21 +142,22 @@ export async function agentOwnFolder(projectId: string, agentName: string): Prom
 /**
  * A person's computed grants on agents' own folders (`agentFolderGrants`).
  * The caller checks `kortix_v2_ux` and leaves admins out (they manage every
- * folder). `usable` and `mayWriteAgents` are asked only when the project has
+ * folder). `usable` and `writable` are asked only when the project has
  * a primary agent.
  */
 export async function agentFolderGrantsFor(input: {
   projectId: string;
   userId: string;
   usable: () => Promise<readonly string[]>;
-  mayWriteAgents: () => Promise<boolean>;
+  /** Of `agents`, the ones the person may write ({@link writableDriveAgents}). */
+  writable: (agents: readonly string[]) => Promise<readonly string[]>;
 }): Promise<Array<{ path: string; level: 'read' | 'write' }>> {
   const primary = await projectPrimaryAgents(input.projectId);
   const eligible = [...primary].filter((name) => agentFolderEligible(name, primary));
   if (eligible.length === 0) return [];
-  const [usable, mayWriteAgents, rows] = await Promise.all([
+  const [usable, writable, rows] = await Promise.all([
     input.usable(),
-    input.mayWriteAgents(),
+    input.writable(eligible),
     db
       .select({ agentName: schema.agentProfiles.agentName, ownerUserId: schema.agentProfiles.ownerUserId })
       .from(schema.agentProfiles)
@@ -152,7 +167,7 @@ export async function agentFolderGrantsFor(input: {
     userId: input.userId,
     primary,
     usable: new Set(usable),
-    mayWriteAgents,
+    writable: new Set(writable),
     owners: new Map(rows.map((row) => [row.agentName, row.ownerUserId])),
   });
 }
@@ -164,7 +179,7 @@ export async function agentFolderGrantsFor(input: {
  * nothing for the mount. Asked once per folder and process.
  */
 export async function ensureAgentFolderMade(volume: DriveVolume, path: string): Promise<void> {
-  if (!isAgentFolder(path)) return;
+  if (!isAgentFolder(path) && path !== WORKSPACE_MEMORY_FOLDER_DIR) return;
   const key = `${volume.name}\u0000${path}`;
   if (madeFolders.has(key)) return;
   madeFolders.add(key);

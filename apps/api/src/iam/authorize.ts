@@ -1,3 +1,5 @@
+import { drainCostReadQueries } from '../shared/cost-read-guard';
+import { requestMemo } from '../lib/request-context';
 /**
  * THE canonical authorization engine. One function, one fixed precedence, ten
  * steps, reading only the canonical stores.
@@ -32,9 +34,10 @@
  */
 import { timeStage } from '../lib/server-timing';
 import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
-import { accountGroupMembers, accountMembers, iamRoleActions, iamRoles, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
+import { accountGroupMembers, accountMembers, connectorCalls, iamRoleActions, iamRoles, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
 import { ssoProviderIdOf } from '../shared/auth-identity';
 import { db } from '../shared/db';
+import { jsonRows } from '../shared/json-rows';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { retryTransientDatabaseRead } from '../shared/database-errors';
 import { isImpersonatingAccount, isImpersonationBlockedAccount } from '../shared/impersonation';
@@ -144,6 +147,8 @@ export type Reason =
   /** A HUMAN_ONLY action (minting credentials, moving money; C8). No agent
    *  session, inherited or governed, ever passes it. */
   | 'agent_human_only_action'
+  /** The run of an approved call asked for an action its approver does not hold. */
+  | 'approver_insufficient'
   /** A workspace key's scope (`read` or a custom list) does not hold the
    *  action. The creator's role may; a key with that scope never does. */
   | 'key_scope_insufficient'
@@ -204,13 +209,19 @@ const deny = (reason: Reason): Verdict => ({ allowed: false, reason });
  *   8  the verdict, and which constraint denied it
  *   9  object grants
  *  10  the agent-session grant intersection
+ *  11  the run of an approved call: the approver holds the action too
  */
 export function authorize(actor: Actor, action: string, obj: Obj = { type: 'account' }): Promise<Verdict> {
   // `Server-Timing: iam` — every capability decision on the request path.
   // Both action names are accepted forever: a workspace name is evaluated as
   // the legacy name it aliases (`@kortix/shared/workspace-actions`), because the
   // catalog and every role row store the legacy name.
-  return timeStage('iam', () => authorizeObj(actor, toLegacyAction(action), obj));
+  return timeStage('iam', async () => {
+    const verdict = await authorizeObj(actor, toLegacyAction(action), obj);
+    const executionId = actor.ctx.approvedExecutionId;
+    if (!verdict.allowed || !executionId) return verdict;
+    return (await approverHolds(executionId, actor.accountId, toLegacyAction(action), obj)) ? verdict : deny('approver_insufficient');
+  });
 }
 
 async function authorizeObj(actor: Actor, action: string, obj: Obj): Promise<Verdict> {
@@ -278,7 +289,7 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
 
   // 3. The acting principal.
   const principal = actingPrincipal(actor);
-  const [rec, facts] = await Promise.all([
+  const [rec, facts] = await drainCostReadQueries([
     resolvePrincipal(principal, actor.accountId),
     workspaceFactsOf(actor.accountId),
   ]);
@@ -464,9 +475,7 @@ export async function agentPrincipalMay(input: {
   grant: AgentGrant;
 }): Promise<(action: string) => boolean> {
   const { accountId, projectId, serviceAccountId, grant } = input;
-  const decide = (raw: string, ceilingAllows: (action: string) => boolean) =>
-    agentPrincipalDecision({ action: toLegacyAction(raw), scope: 'project', targetProjectId: projectId, tokenProjectId: projectId, grant, ceilingAllows }).allowed;
-  if (serviceAccountId === null) return (raw) => decide(raw, (a) => AGENT_DEFAULT_CEILING.has(a));
+  if (serviceAccountId === null) return agentMayFrom(projectId, grant, null);
   // Loaded here: suites that stub ./actor name only the exports they use.
   const { loadServiceAccountActivation } = await import('./actor');
   const [rec, facts, activated] = await Promise.all([
@@ -474,8 +483,52 @@ export async function agentPrincipalMay(input: {
     workspaceFactsOf(accountId),
     loadServiceAccountActivation(serviceAccountId, accountId),
   ]);
+  return agentMayFrom(projectId, grant, { rec, activated, systemRoles: activated ? await loadSystemRoles() : null, soleProjectId: facts.soleProjectId });
+}
+
+/**
+ * {@link agentPrincipalMay} of many agents of one workspace, in order: the
+ * workspace facts once, and the activation of every service account in one
+ * read (`loadServiceAccountActivations`), never two statements per agent.
+ * Each agent's principal comes from its memo, as for one agent.
+ */
+export async function agentPrincipalsMay(input: {
+  accountId: string;
+  projectId: string;
+  agents: ReadonlyArray<{ serviceAccountId: string | null; grant: AgentGrant }>;
+}): Promise<Array<(action: string) => boolean>> {
+  const { accountId, projectId, agents } = input;
+  if (agents.length === 0) return [];
+  const { loadServiceAccountActivations } = await import('./actor');
+  const ids = agents.flatMap((agent) => (agent.serviceAccountId === null ? [] : [agent.serviceAccountId]));
+  const [recs, facts, activations] = await Promise.all([
+    Promise.all(agents.map((agent) => (agent.serviceAccountId === null ? null : resolvePrincipal({ type: 'service_account', id: agent.serviceAccountId }, accountId)))),
+    ids.length ? workspaceFactsOf(accountId) : null,
+    loadServiceAccountActivations(ids, accountId),
+  ]);
+  const systemRoles = [...activations.values()].some(Boolean) ? await loadSystemRoles() : null;
+  return agents.map(({ serviceAccountId, grant }, i) =>
+    serviceAccountId === null
+      ? agentMayFrom(projectId, grant, null)
+      : agentMayFrom(projectId, grant, { rec: recs[i] ?? null, activated: activations.get(serviceAccountId) === true, systemRoles, soleProjectId: facts!.soleProjectId }),
+  );
+}
+
+/**
+ * The answer of {@link agentPrincipalMay} from what it read. `principal`
+ * null: the agent has no service account, so the default ceiling applies.
+ */
+function agentMayFrom(
+  projectId: string,
+  grant: AgentGrant,
+  principal: { rec: PrincipalRecord | null; activated: boolean; systemRoles: Awaited<ReturnType<typeof loadSystemRoles>> | null; soleProjectId: string | null } | null,
+): (action: string) => boolean {
+  const decide = (raw: string, ceilingAllows: (action: string) => boolean) =>
+    agentPrincipalDecision({ action: toLegacyAction(raw), scope: 'project', targetProjectId: projectId, tokenProjectId: projectId, grant, ceilingAllows }).allowed;
+  if (principal === null) return (raw) => decide(raw, (a) => AGENT_DEFAULT_CEILING.has(a));
+  const { rec, activated, systemRoles, soleProjectId } = principal;
   if (!rec) return () => false;
-  const systemRole = activated ? effectiveProjectRole(await loadSystemRoles(), rec, projectId, facts.soleProjectId) : null;
+  const systemRole = activated && systemRoles ? effectiveProjectRole(systemRoles, rec, projectId, soleProjectId) : null;
   const obj: Obj = { type: 'project', id: projectId };
   return (raw) =>
     decide(raw, (a) => (activated ? (systemRole !== null && systemRole.actions.has(a)) || customRoleAllows(rec, 'project', a, obj) : AGENT_DEFAULT_CEILING.has(a)));
@@ -838,6 +891,31 @@ const TTL_MS = (() => {
   return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 15_000;
 })();
 
+/**
+ * The run of an approved call never exceeds its approver: every permission it
+ * asks for, beyond the operation's own, is one the approver holds now. The
+ * approver's second factor was checked when they decided
+ * (projects/lib/approval-operation.ts), so only their role is asked here.
+ */
+async function approverHolds(executionId: string, accountId: string, action: string, obj: Obj): Promise<boolean> {
+  const approver = await approverOf(executionId, accountId);
+  return approver !== null && (await authorizeObj(actorForUser(approver, accountId, { mfaAal: 'aal2' }), action, obj)).allowed;
+}
+
+const approverOf = ttlMemo({
+  ttlMs: TTL_MS,
+  keyFn: (executionId: string, accountId: string) => `${executionId}|${accountId}`,
+  loader: async (executionId: string, accountId: string): Promise<string | null> => {
+    const [row] = await db
+      .select({ approvedBy: connectorCalls.approvedBy })
+      .from(connectorCalls)
+      .where(and(eq(connectorCalls.executionId, executionId), eq(connectorCalls.accountId, accountId)))
+      .limit(1);
+    return row?.approvedBy ?? null;
+  },
+  shouldCache: (approver) => approver !== null,
+});
+
 /** An action a CUSTOM role grants the principal, and where it applies. */
 export interface CustomAction {
   scopeType: string;
@@ -881,10 +959,8 @@ export interface CustomRoleHeld {
 /**
  * Everything about the principal that does not depend on the object.
  *
- * FOUR queries, all in ONE `Promise.all` — depth, not count, is what costs time
- * on a page that fires 10+ authorized requests in parallel. That is the same
- * depth `resolveActorV2` had, and it must not grow: `loadProjectForUser` alone
- * runs at 194 call sites.
+ * One snapshot of identity, groups and grants. Independent aggregates avoid
+ * multiplying assignments by the number of groups or custom actions.
  *
  * Positive-only caching, deliberately: a freshly granted member sees access on
  * their very next request, while a revoked one keeps it for at most one TTL
@@ -906,7 +982,7 @@ async function resolvePrincipalUncached(
   if (!isUuid(accountId)) return null;
   const pid = principal.id;
 
-  // Group membership drives two of the four queries, so it is inlined as a
+  // Group membership drives two of the four projections, so it is inlined as a
   // subquery rather than awaited first — otherwise the whole resolve becomes
   // two round trips instead of one.
   const memberGroups = db
@@ -921,12 +997,12 @@ async function resolvePrincipalUncached(
   );
   const live = or(isNull(roleAssignments.expiresAt), gt(roleAssignments.expiresAt, sql`now()`));
 
-  const [identityRows, groupRows, assignmentRows, customRows] = await Promise.all([
+  const identity =
     // is_super_admin and mfa_required are NOT permissions — see the module note.
     db
       .select({
-        isSuperAdmin: accountMembers.isSuperAdmin,
-        mfaRequired: accountsView.mfaRequired,
+        isSuperAdmin: sql<typeof accountMembers.isSuperAdmin._.data>`${accountMembers.isSuperAdmin}`.as('isSuperAdmin'),
+        mfaRequired: sql<typeof accountsView.mfaRequired._.data>`${accountsView.mfaRequired}`.as('mfaRequired'),
         // SSO only: the account's IdP enforces sign-in for a domain it proved
         // control of, this person's email is in that domain, and this auth user
         // is not an identity of that IdP (a password, email-code or social
@@ -941,44 +1017,41 @@ async function resolvePrincipalUncached(
              AND enforcing.domain_verified_at IS NOT NULL
              AND enforcing.primary_domain = split_part(lower(trim(person.email)), '@', 2)
              AND ${ssoProviderIdOf(sql`person`)} IS DISTINCT FROM enforcing.supabase_sso_provider_id::text
-        )`,
+        )`.as('ssoRequired'),
       })
       .from(accountMembers)
       .innerJoin(accountsView, eq(accountsView.accountId, accountMembers.accountId))
       .where(and(eq(accountMembers.userId, pid), eq(accountMembers.accountId, accountId)))
-      .limit(1),
-    db
-      .select({ groupId: accountGroupMembers.groupId })
+      .limit(1);
+  const groups = db
+      .select({ groupId: sql<string>`${accountGroupMembers.groupId}`.as('groupId') })
       .from(accountGroupMembers)
-      .where(eq(accountGroupMembers.userId, pid)),
+      .where(eq(accountGroupMembers.userId, pid));
     // Assignments of SYSTEM roles, plus every object assignment. No action join:
     // the six system roles are memoized whole, so expanding them costs nothing.
-    retryTransientDatabaseRead(async () =>
-      db
+  const assignments = db
         .select({
-          roleId: roleAssignments.roleId,
-          scopeType: roleAssignments.scopeType,
-          scopeId: roleAssignments.scopeId,
-          objectType: roleAssignments.objectType,
-          principalType: roleAssignments.principalType,
-          roleKey: iamRoles.key,
-          roleScopeType: iamRoles.scopeType,
+          roleId: sql<typeof roleAssignments.roleId._.data>`${roleAssignments.roleId}`.as('roleId'),
+          scopeType: sql<typeof roleAssignments.scopeType._.data>`${roleAssignments.scopeType}`.as('scopeType'),
+          scopeId: sql<string | null>`${roleAssignments.scopeId}`.as('scopeId'),
+          objectType: sql<string | null>`${roleAssignments.objectType}`.as('objectType'),
+          principalType: sql<typeof roleAssignments.principalType._.data>`${roleAssignments.principalType}`.as('principalType'),
+          roleKey: sql<typeof iamRoles.key._.data>`${iamRoles.key}`.as('roleKey'),
+          roleScopeType: sql<typeof iamRoles.scopeType._.data>`${iamRoles.scopeType}`.as('roleScopeType'),
         })
         .from(roleAssignments)
         .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
-        .where(and(eq(roleAssignments.accountId, accountId), live, isNull(iamRoles.accountId), principalMatches)),
-    ),
+        .where(and(eq(roleAssignments.accountId, accountId), live, isNull(iamRoles.accountId), principalMatches));
     // Actions granted by CUSTOM roles. Joined here for the same reason the
     // legacy policy query joined: it keeps the resolve one round trip deep, and
     // it returns [] for the overwhelmingly common account with no custom roles.
-    retryTransientDatabaseRead(async () =>
-      db
+  const custom = db
         .select({
-          roleId: roleAssignments.roleId,
-          scopeType: roleAssignments.scopeType,
-          scopeId: roleAssignments.scopeId,
-          roleScopeType: iamRoles.scopeType,
-          action: iamRoleActions.action,
+          roleId: sql<typeof roleAssignments.roleId._.data>`${roleAssignments.roleId}`.as('roleId'),
+          scopeType: sql<typeof roleAssignments.scopeType._.data>`${roleAssignments.scopeType}`.as('scopeType'),
+          scopeId: sql<string | null>`${roleAssignments.scopeId}`.as('scopeId'),
+          roleScopeType: sql<typeof iamRoles.scopeType._.data>`${iamRoles.scopeType}`.as('roleScopeType'),
+          action: sql<typeof iamRoleActions.action._.data>`${iamRoleActions.action}`.as('action'),
         })
         .from(roleAssignments)
         .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
@@ -991,10 +1064,18 @@ async function resolvePrincipalUncached(
             isNull(roleAssignments.objectType),
             principalMatches,
           ),
-        ),
-    ),
-  ]);
+        );
 
+  const [{ identityRows, groupRows, assignmentRows, customRows }] = await retryTransientDatabaseRead(async () =>
+    db.select({
+      identityRows: jsonRows(identity), groupRows: jsonRows(groups),
+      assignmentRows: jsonRows(assignments), customRows: jsonRows(custom),
+    }).from(sql`(values (1)) snapshot(n)`),
+  );
+
+  if (principal.type === 'user') {
+    await requestMemo(`share-subject:${pid}`, async () => ({ userId: pid, groupIds: groupRows.map(row => row.groupId) }));
+  }
   const systemRoles = await loadSystemRoles();
 
   let accountRoleKey: string | null = null;
@@ -1351,7 +1432,7 @@ export async function workspaceRoleFor(actor: Actor, workspaceId: string): Promi
   const accountId = (await workspaceAccountOf(id)) ?? id;
   if (isImpersonatingAccount(actor.userId, accountId)) return 'owner';
   if (isImpersonationBlockedAccount(actor.userId, accountId)) return null;
-  const [rec, facts] = await Promise.all([
+  const [rec, facts] = await drainCostReadQueries([
     resolvePrincipal(actingPrincipal(actor), accountId),
     workspaceFactsOf(accountId),
   ]);

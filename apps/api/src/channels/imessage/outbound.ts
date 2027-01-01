@@ -19,7 +19,7 @@ import { hashHandleForLog } from '../../shared/imessage-pairing';
 import { enqueueJob, registerJobHandler, type Job } from '../../shared/job-queue';
 import { registerTurnAnswerListener, type TurnAnswer } from '../core/turn-answer';
 import { IMESSAGE_COPY } from './copy';
-import { imessageProvider } from './provider';
+import { imessageProvider } from './provider-config';
 import { imessagePlainText, splitForImessage } from './render';
 import {
   botById,
@@ -78,9 +78,9 @@ export async function sendImessageJob(job: Job): Promise<void> {
 
 registerJobHandler(IMESSAGE_OUTBOUND_QUEUE, sendImessageJob, 60_000);
 
-/** The Bot page in Kortix, for "the rest is in Kortix". */
+/** The Agent's page in Kortix, for "the rest is in Kortix". */
 function botPageUrl(projectId: string, botId: string): string {
-  return `${config.FRONTEND_URL.replace(/\/+$/, '')}/workspaces/${projectId}/bot/${botId}`;
+  return `${config.FRONTEND_URL.replace(/\/+$/, '')}/workspaces/${projectId}/agent/${encodeURIComponent(botId)}`;
 }
 
 /**

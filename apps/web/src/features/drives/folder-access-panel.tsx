@@ -152,7 +152,7 @@ export function FolderAccessPanel({
 
   return (
     <EditorSection
-      title={atRoot ? t('whoCanAccess') : t('whoCanAccessFolder', { name: name ?? folderName(path, t('files')) })}
+      title={atRoot ? t('whoCanAccess') : t('whoCanAccessFolder', { name: name ?? folderName(path, t) })}
       description={
         atRoot
           ? undefined

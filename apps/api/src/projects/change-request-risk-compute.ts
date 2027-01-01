@@ -4,15 +4,19 @@
 // One computation refreshes the mirror, runs the merge classification (the
 // manifest check and the secret scan, up to 10 s), lists the changed files and
 // previews the merge. The Review list polls every 8 s and reads only the stored
-// value; when it finds a value missing or computed for another head it asks for
-// a computation here and shows the old value meanwhile. The merge itself never
-// trusts the stored value: it classifies again.
+// value; when it finds a value missing, computed for another head, or 10
+// minutes old, it asks for a computation here and shows the old value
+// meanwhile. A rating reads the base tip, the head tip and the rules only, so
+// a computation first resolves the two tips: when neither moved and the rules
+// are the same, the stored rating stands and only its time is written. The
+// merge itself never trusts the stored value: it classifies again.
 
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, notLike, sql, type SQL } from 'drizzle-orm';
 import { changeRequests } from '@kortix/db';
 import { db } from '../shared/db';
 import { logger } from '../lib/logger';
-import { classifyMerge, type MergeClassification } from './change-request-governance';
+import { HELD_HEAD_REF_PREFIX, isHeldChangeRequest } from './change-requests';
+import { classifyCommits, resolveMergeTips, type MergeClassification, type MergeTips } from './change-request-governance';
 import {
   RISK_RULES_VERSION,
   rateChangeRisk,
@@ -33,7 +37,7 @@ import { loadProjectRow } from './lib/project-access';
 
 /** At most this many computations run at once on one API process. */
 const MAX_CONCURRENT = 2;
-/** A stored value older than this is computed again: the base may have moved. */
+/** A stored value older than this is checked again: the base may have moved. */
 const STALE_AFTER_MS = 10 * 60 * 1000;
 
 // replica-local: the change requests this process is computing or has queued,
@@ -95,6 +99,18 @@ export async function rateClassifiedChange(
   return { level, reasons, files: files.length, lines, kinds: changeFileKinds(files) };
 }
 
+/**
+ * The stored rating when it still describes `tips`: rated for this head and
+ * this base under the current rules, with a merge preview that answered. A
+ * preview that failed answered neither ready nor blocked: it is tried again.
+ */
+function keptRisk(metadata: unknown, tips: Pick<MergeTips, 'baseSha' | 'headSha'>): StoredChangeRisk | null {
+  const stored = storedRiskOf(metadata, tips.headSha);
+  if (!stored || stored.base_sha !== tips.baseSha) return null;
+  if (!stored.ready && !stored.blocked) return null;
+  return stored;
+}
+
 /** Compute and store the risk of one change request now. */
 export async function computeChangeRequestRisk(crId: string): Promise<StoredChangeRisk | null> {
   const [cr] = await db.select().from(changeRequests).where(eq(changeRequests.crId, crId)).limit(1);
@@ -103,7 +119,24 @@ export async function computeChangeRequestRisk(crId: string): Promise<StoredChan
   if (!row) return null;
   const project = await withProjectGitAuth(row);
 
-  const change = await classifyMerge(project, { baseRef: cr.baseRef, headRef: cr.headRef });
+  const tips = await resolveMergeTips(project, { baseRef: cr.baseRef, headRef: cr.headRef });
+  const kept = keptRisk(cr.metadata, tips);
+  if (kept) {
+    const checked: StoredChangeRisk = { ...kept, computed_at: new Date().toISOString() };
+    await storeRisk(crId, checked);
+    return checked;
+  }
+  // The rating never reads which agents the merge configures: building each
+  // agent's release for it cost a workspace with many agents thousands of git
+  // processes a minute. Nor does it read a manifest the merge leaves as it is:
+  // a kortix.yaml that imports a hundred files cost about five git processes
+  // per file at each end. The merge route classifies again, with both.
+  const change = await classifyCommits(
+    project,
+    tips.repoPath,
+    { baseRef: cr.baseRef, baseSha: tips.baseSha, headSha: tips.headSha },
+    { agentsChanged: false, skipUnchangedManifest: true },
+  );
   const [rated, preview] = await Promise.all([
     rateClassifiedChange(project, change),
     previewMerge(project, cr.baseRef, cr.headRef).catch(() => null),
@@ -132,16 +165,22 @@ export async function computeChangeRequestRisk(crId: string): Promise<StoredChan
     rules_version: RISK_RULES_VERSION,
     computed_at: new Date().toISOString(),
   };
-  // Merge one key into the metadata in the same UPDATE: another writer's key
-  // (`requested_changes`) is never lost. `updated_at` is left alone: this is
-  // bookkeeping, not activity on the change.
+  await storeRisk(crId, risk);
+  return risk;
+}
+
+/**
+ * Merge one key into the metadata in the same UPDATE: another writer's key
+ * (`requested_changes`) is never lost. `updated_at` is left alone: this is
+ * bookkeeping, not activity on the change.
+ */
+async function storeRisk(crId: string, risk: StoredChangeRisk): Promise<void> {
   await db
     .update(changeRequests)
     .set({
       metadata: sql`coalesce(${changeRequests.metadata}, '{}'::jsonb) || ${JSON.stringify({ risk })}::jsonb`,
     })
     .where(and(eq(changeRequests.crId, crId), eq(changeRequests.status, 'open')));
-  return risk;
 }
 
 /** Outdated ratings one read queues at most (see {@link openChangeRequestsWithOutdatedRisk}). */
@@ -167,6 +206,7 @@ export async function openChangeRequestsWithOutdatedRisk(
       and(
         eq(changeRequests.projectId, projectId),
         eq(changeRequests.status, 'open'),
+        notLike(changeRequests.headRef, `${HELD_HEAD_REF_PREFIX}%`),
         sql`(
           (${changeRequests.metadata} -> 'risk' ->> 'rules_version') is distinct from ${String(RISK_RULES_VERSION)}
           or (${changeRequests.headCommitSha} is not null
@@ -180,9 +220,9 @@ export async function openChangeRequestsWithOutdatedRisk(
   return rows.map((row) => row.crId);
 }
 
-/** Whether a stored value must be computed again for this row. */
-export function riskNeedsCompute(row: { status: string; metadata: unknown; headCommitSha: string | null }): boolean {
-  if (row.status !== 'open') return false;
+/** Whether a stored value must be computed again for this row. Never for a held config change: it has no branch to rate. */
+export function riskNeedsCompute(row: Pick<typeof changeRequests.$inferSelect, 'status' | 'metadata' | 'headCommitSha' | 'headRef'>): boolean {
+  if (row.status !== 'open' || isHeldChangeRequest(row)) return false;
   const stored = storedRiskOf(row.metadata, row.headCommitSha);
   if (!stored) return true;
   return Date.now() - Date.parse(stored.computed_at) > STALE_AFTER_MS;

@@ -42,7 +42,7 @@ import {
   InputGroupSearchIcon,
   InputGroupSearchInput,
 } from '../../primitives/input-group';
-import { Skeleton } from '../../primitives/skeleton';
+import { SettingsListSkeleton, SkeletonSwitch } from './settings-list-skeleton';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { cn } from '../../internal/lib/utils';
 import { BuiltinSkillModal } from '../skills/builtin-skill-modal';
@@ -277,19 +277,28 @@ export function CapabilityLibrary({
   const agentEditor = agent?.editor;
   const { project, builtin } = useMemo(() => {
     if (!agentEditor || !catalog) return { project: filteredProject, builtin: filteredBuiltin };
+    // An agent's list names each item in the body font. Skills show the name only:
+    // their routing text is written for the model, not for the person switching
+    // them. A skill whose flag is off keeps the line that says so.
+    const agentRow = (row: AccessItem): AccessItem => ({
+      ...row,
+      title: row.title ?? row.id,
+      description: view === 'skills' && !row.disabled ? undefined : row.description,
+    });
     return {
-      project: withSwitches(view, filteredProject, toolsById, extensionsById, agentEditor),
-      builtin: withSwitches(view, filteredBuiltin, toolsById, extensionsById, agentEditor),
+      project: withSwitches(view, filteredProject, toolsById, extensionsById, agentEditor).map(agentRow),
+      builtin: withSwitches(view, filteredBuiltin, toolsById, extensionsById, agentEditor).map(agentRow),
     };
   }, [agentEditor, catalog, view, filteredProject, filteredBuiltin, toolsById, extensionsById]);
 
   const grant =
-    agent && rows && (view !== 'extensions' || rows.project.length > 0)
+    // The mode is the draft's, so its tabs show at once; a change waits for the names it may write.
+    agent && (view !== 'extensions' || (rows?.project.length ?? 0) > 0)
       ? capabilityModeGrant(
           agent.editor.draft[view],
-          rows.ids,
+          rows?.ids ?? [],
           OMITTED[view],
-          (next) => agent.editor.set(view, next),
+          (next) => (rows ? agent.editor.set(view, next) : undefined),
         )
       : null;
 
@@ -325,7 +334,7 @@ export function CapabilityLibrary({
         {items.map((row) => (
           <CatalogCard
             key={row.id}
-            title={row.title ?? <span className="font-mono !tracking-normal">{row.id}</span>}
+            title={row.title ?? row.id}
             description={row.disabled && openBuiltin ? t('flagOff') : typeof row.description === 'string' ? row.description : undefined}
             badges={row.status}
             className={cn(row.disabled && 'opacity-60')}
@@ -361,7 +370,7 @@ export function CapabilityLibrary({
   );
 
   const body = catalog && railCard ? (
-    <div data-testid={`capability-library-${view}`} data-grant={JSON.stringify(agent?.editor.draft[view] ?? null)}>
+    <div className={reveal} data-testid={`capability-library-${view}`} data-grant={JSON.stringify(agent?.editor.draft[view] ?? null)}>
       {cardRows.length > 0 ? (
         <AccessList items={cardRows} />
       ) : (
@@ -387,13 +396,7 @@ export function CapabilityLibrary({
     // Project admin loads into the same card grid it renders.
     <CatalogGridSkeleton count={6} />
   ) : (
-    <EditorList>
-      {[0, 1, 2, 3].map((i) => (
-        <li key={i} className="flex min-h-12 items-center gap-3 px-4 py-2">
-          <Skeleton className="h-4 w-40 rounded-md" />
-        </li>
-      ))}
-    </EditorList>
+    <SettingsListSkeleton rows={view === 'extensions' ? 6 : 12} dense line={view !== 'skills'} control={<SkeletonSwitch />} />
   );
 
   return (
@@ -441,7 +444,7 @@ export function CapabilityLibrary({
 const noopOpenSkill = () => undefined;
 
 /** Skills' own controls, in both modes: New (chat or form), each skill's files, Remove. */
-function useSkillManagement(projectId: string, on: boolean) {
+export function useSkillManagement(projectId: string, on: boolean) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const accountId = useProjectAccountId(projectId);
   const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SKILL_WRITE, { accountId }).allowed === true;

@@ -522,9 +522,16 @@ export interface AppLogsOptions {
 }
 
 /** The project's Apps the caller may open (a project manager: every App). */
-export async function listApps(projectId: string): Promise<App[]> {
+/** Options for {@link listApps}. */
+export interface ListAppsOptions {
+  /** Only the Apps a session of this agent deployed (`made_by_agent`). */
+  madeByAgent?: string;
+}
+
+export async function listApps(projectId: string, options: ListAppsOptions = {}): Promise<App[]> {
+  const suffix = appendQuery({ made_by_agent: options.madeByAgent });
   const data = unwrap(
-    await backendApi.get<{ apps: App[] }>(appsPath(projectId)),
+    await backendApi.get<{ apps: App[] }>(`${appsPath(projectId)}${suffix}`),
     'Failed to list Apps',
   );
   return data.apps;

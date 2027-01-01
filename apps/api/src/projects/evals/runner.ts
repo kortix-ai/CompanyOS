@@ -64,6 +64,7 @@ import {
 } from './store';
 import { loadTask, loadTaskFolder, projectAt, treeFor, type EvalTaskRef } from './task-source';
 import { bootedAgent, readManifestEvals, sandboxAgents } from './config';
+import { scriptAgent } from './script-agent';
 import { readSessionLogPage } from '../session-log-read';
 import { FEATURE_FLAGS_ENV_NAME, featureFlagsEnvValue } from '../lib/feature-flag-env';
 
@@ -310,9 +311,9 @@ const modelId = (ref: string | null): string | null => (ref ? ref.replace(/^kort
 
 /**
  * The agent a session of `oracle` or `nop` runs as. They call no model, so the
- * session only provides the sandbox: the first agent kortix.yaml declares,
- * because My Kortix (often the default) always boots its own sandbox and never
- * a task's image.
+ * session only provides the sandbox. Fresh workspaces use My Kortix so setup
+ * and reference solutions can configure agents under the existing rules.
+ * Other tasks use a declared agent because My Kortix cannot boot a task image.
  */
 async function sandboxAgentFor(ctx: TrialContext, trial: EvalTrialRow, project: ProjectRow): Promise<string> {
   const approved = keptAgentsOf(ctx.job, trial).sandbox_agent;
@@ -320,7 +321,7 @@ async function sandboxAgentFor(ctx: TrialContext, trial: EvalTrialRow, project: 
   // A fresh workspace is read at its own head: the job's commit is another repository's.
   const ref = project.projectId === ctx.project.projectId ? jobRef(ctx) : project.defaultBranch;
   const { declared } = await readManifestEvals(await projectAt(project, ref), ref).catch(() => ({ declared: [] as string[] }));
-  return sandboxAgents(declared)[0]!;
+  return scriptAgent(project.projectId !== ctx.project.projectId, sandboxAgents(declared)[0]!);
 }
 
 /**

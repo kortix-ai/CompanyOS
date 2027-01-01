@@ -20,11 +20,11 @@
 import { chalkInk } from '@kortix/shared';
 
 import { cn } from '../../lib/utils';
-import { AgentMarkGlyph, agentMarkVars } from '../../internal/components/agent-mark';
+import { AgentInlineMark } from '../../internal/components/agent-mark';
 
 /**
  * The text before a chip's name. A chip with a glyph (skill, artifact, App,
- * file, Drive file, session, an agent's pixel mark) shows no `@` or `/`:
+ * file, Drive file, session, an agent's face) shows no `@` or `/`:
  * the glyph already says what it is. A person keeps `@`, its only cue. The text the agent
  * receives is built elsewhere (`serialize.ts`) and keeps its prefix.
  */
@@ -54,6 +54,7 @@ const CHIP_KIND_LABEL: Record<string, string> = {
   artifact: 'Artifact',
   command: 'Skill',
   app: 'App',
+  goal: 'Goal',
   session: 'Session',
   agent: 'Agent',
   person: 'Member',
@@ -131,6 +132,7 @@ export function chipClass(kind: string): string {
 /** Phosphor (regular) glyphs, as path data: the editor's chip is plain DOM, not React. */
 const CHIP_ICON_PATHS = {
   globe: "M128,24h0A104,104,0,1,0,232,128,104.12,104.12,0,0,0,128,24Zm87.62,96H175.79C174,83.49,159.94,57.67,148.41,42.4A88.19,88.19,0,0,1,215.63,120ZM96.23,136h63.54c-2.31,41.61-22.23,67.11-31.77,77C118.45,203.1,98.54,177.6,96.23,136Zm0-16C98.54,78.39,118.46,52.89,128,43c9.55,9.93,29.46,35.43,31.77,77Zm11.36-77.6C96.06,57.67,82,83.49,80.21,120H40.37A88.19,88.19,0,0,1,107.59,42.4ZM40.37,136H80.21c1.82,36.51,15.85,62.33,27.38,77.6A88.19,88.19,0,0,1,40.37,136Zm108,77.6c11.53-15.27,25.56-41.09,27.38-77.6h39.84A88.19,88.19,0,0,1,148.41,213.6Z",
+  target: "M221.87,83.16A104.1,104.1,0,1,1,195.67,49l22.67-22.68a8,8,0,0,1,11.32,11.32l-96,96a8,8,0,0,1-11.32-11.32l27.72-27.72a40,40,0,1,0,17.87,31.09,8,8,0,1,1,16-.9,56,56,0,1,1-22.38-41.65L184.3,60.39a87.88,87.88,0,1,0,23.13,29.67,8,8,0,0,1,14.44-6.9Z",
   cards: "M208,88H48a16,16,0,0,0-16,16v96a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V104A16,16,0,0,0,208,88Zm0,112H48V104H208v96ZM48,64a8,8,0,0,1,8-8H200a8,8,0,0,1,0,16H56A8,8,0,0,1,48,64ZM64,32a8,8,0,0,1,8-8H184a8,8,0,0,1,0,16H72A8,8,0,0,1,64,32Z",
   lightning: "M215.79,118.17a8,8,0,0,0-5-5.66L153.18,90.9l14.66-73.33a8,8,0,0,0-13.69-7l-112,120a8,8,0,0,0,3,13l57.63,21.61L88.16,238.43a8,8,0,0,0,13.69,7l112-120A8,8,0,0,0,215.79,118.17ZM109.37,214l10.47-52.38a8,8,0,0,0-5-9.06L62,132.71l84.62-90.66L136.16,94.43a8,8,0,0,0,5,9.06l52.8,19.8Z",
   file: "M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-32-80a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,136Zm0,32a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,168Z",
@@ -147,7 +149,7 @@ export interface ChipVisual {
   iconColor?: string;
   /** Extra classes on the glyph: the App globe is blue. */
   iconClass?: string;
-  /** An agent: its pixel mark (`pixel-mark.ts`) stands in for the glyph. */
+  /** An agent: its face (`AgentInlineMark`) stands in for the glyph. */
   agentSlug?: string;
 }
 
@@ -170,6 +172,8 @@ export function chipVisual(kind: string, label: string, value?: string): ChipVis
       return { iconPath: null, agentSlug: value || label };
     case 'artifact':
       return { iconPath: CHIP_ICON_PATHS.cards, iconColor: ink() };
+    case 'goal':
+      return { iconPath: CHIP_ICON_PATHS.target, iconColor: ink() };
     case 'command':
       return { iconPath: CHIP_ICON_PATHS.lightning, iconColor: chalkInk(label) };
     case 'person': {
@@ -234,8 +238,8 @@ export interface MentionChipProps {
 function ChipIcon({ visual }: { visual: ChipVisual }) {
   if (visual.agentSlug) {
     return (
-      <span aria-hidden className="inline-flex shrink-0 self-center" style={agentMarkVars(visual.agentSlug)}>
-        <AgentMarkGlyph slug={visual.agentSlug} size={14} trim />
+      <span aria-hidden className="inline-flex shrink-0 self-center">
+        <AgentInlineMark slug={visual.agentSlug} known />
       </span>
     );
   }

@@ -12,7 +12,8 @@ import { projectsView } from '../../workspaces/rows';
 /**
  * Read by kortixd (lib/config/feature-flags.ts) and the CLI (feature-flags.ts): the project's
  * enabled flags, comma-separated. A managed skill or CLI command behind a flag exists in the box
- * only while the flag is listed. Boot-only.
+ * only while the flag is listed. Set at boot; kortixd then keeps the config flags (`config_volume`,
+ * `path_access`, `config_one_tree`) current from each config release answer.
  */
 export const FEATURE_FLAGS_ENV_NAME = 'KORTIX_FEATURE_FLAGS';
 
@@ -103,7 +104,7 @@ export const AGENT_BROWSER_MAX_OUTPUT_CHARS = 12_000;
  * (apps/cli/src/commands/browser-provider.ts). Without these two variables
  * agent-browser starts the image's Chromium, as it does in every box without
  * the flag. Its page output is capped at {@link AGENT_BROWSER_MAX_OUTPUT_CHARS}.
- * Boot-only, like every flag here.
+ * Boot-only: the box never updates it.
  */
 export function sessionBrowserSandboxEnv(metadata: unknown, withheld: ReadonlySet<FeatureFlagKey> = NOTHING_WITHHELD): Record<string, string> {
   if (!resolveFeatureFlag(metadata, 'platinum_browser') || withheld.has('platinum_browser')) return {};

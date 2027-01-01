@@ -108,7 +108,7 @@ describe('a turn starts for another person (bindSessionTurnIdentity)', () => {
     await db.delete(driveMountRevocations).where(eq(driveMountRevocations.sandboxId, box.sessionId));
   });
 
-  test("a refused detach refuses the reader's turn, and its pass cannot re-level the box; the retried turn, with no token change, runs only once /Project is read-only", async () => {
+  test("a refused detach refuses the reader's turn, while its pass re-levels /Project; the retried turn, with no token change, runs once the refused folder left", async () => {
     const w = await world('turn-refused-retry-follow');
     const launcher = await person(w, 'launcher', { projectRole: 'manager' });
     const reader = await person(w, 'reader');
@@ -122,8 +122,10 @@ describe('a turn starts for another person (bindSessionTurnIdentity)', () => {
     } finally {
       platinum.onSandboxRequest = null;
     }
-    platinum.reset();
-    // The retry: the token already acts as the reader, so no token changes; the drop lands, then the box follows.
+    // One folder that stays does not keep /Project above the reader's level.
+    await expectReadOnly(box);
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
+    // The retry: the token already acts as the reader, so no token changes; the drop lands.
     expect(await turnOf(w, box, reader)).toBe(false);
     expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(false);
     await expectReadOnly(box);

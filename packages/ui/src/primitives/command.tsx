@@ -1,5 +1,6 @@
 'use client';
 
+import { MagnifyingGlassIcon } from '@phosphor-icons/react';
 import * as React from 'react';
 import { useUiStrings } from '../providers/ui-provider';
 
@@ -152,10 +153,14 @@ function CommandInput({
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input> & {
   compact?: boolean;
-  /** Sits before the text field: a search glyph, or a sub-page's back chip. */
+  /**
+   * Sits before the text field: a search glyph, or a sub-page's back chip. In a
+   * picker's drawer it defaults to the search glyph.
+   */
   leftElement?: React.ReactNode;
   rightElement?: React.ReactNode;
 }) {
+  const sheet = React.useContext(CommandSheetContext);
   return (
     <div
       data-slot="command-input-wrapper"
@@ -164,7 +169,10 @@ function CommandInput({
         compact ? 'h-11 gap-2.5 px-4' : 'h-10 gap-3 px-4',
       )}
     >
-      {leftElement}
+      {leftElement ??
+        (sheet ? (
+          <MagnifyingGlassIcon aria-hidden className="text-muted-foreground size-4.5 shrink-0" />
+        ) : null)}
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
@@ -354,6 +362,21 @@ const COMMAND_POPOVER_DENSITY = [
   '[&_[cmdk-group-heading]]:!px-1.5 [&_[cmdk-group-heading]]:!pt-2 [&_[cmdk-group-heading]]:!pb-1 [&_[cmdk-group-heading]]:!text-xs [&_[cmdk-group-heading]]:!tracking-[0.12em]',
 ].join(' ');
 
+/**
+ * A picker in the drawer sits on the menu drawer's grid (`drawerRow`): rows
+ * inset `2` from the sheet, content `2.5` inside the row. So the search glyph,
+ * the row icons and the rules all start `4.5` from the edge.
+ */
+const COMMAND_SHEET_GRID = [
+  '[&_[data-slot=command-item]]:min-h-10 [&_[data-slot=command-item]]:gap-3 [&_[data-slot=command-item]]:px-2.5',
+  '[&_[data-slot=command-group]]:px-2 [&_[data-slot=command-group]]:py-2',
+  '[&_[cmdk-group-heading]]:!px-2.5 [&_[cmdk-group-heading]]:!text-muted-foreground [&_[cmdk-group-heading]]:!tracking-normal',
+  '[&_[data-slot=command-input-wrapper]]:mx-4.5 [&_[data-slot=command-input-wrapper]]:h-11 [&_[data-slot=command-input-wrapper]]:gap-3 [&_[data-slot=command-input-wrapper]]:px-0',
+  '[&_[data-slot=command-input]]:h-11',
+  '[&_[data-slot=command-separator]]:mx-4.5 [&_[data-slot=command-group]_[data-slot=command-separator]]:mx-2.5 [&_[data-slot=command-group]_[data-slot=command-separator]]:my-2',
+  '[&_[data-slot=command-list]]:max-h-[55vh]',
+].join(' ');
+
 function CommandPopoverContent({
   children,
   side = 'top',
@@ -373,6 +396,7 @@ function CommandPopoverContent({
   defaultValue?: string;
 }) {
   const sheet = React.useContext(CommandSheetContext);
+  const commandRef = React.useRef<HTMLDivElement>(null);
   if (sheet) {
     // One surface: the menu drawer's colour, with the list straight on it.
     return (
@@ -380,14 +404,24 @@ function CommandPopoverContent({
         bare
         // A tap leaves focus where it is: focusing the search field would raise
         // the phone keyboard over the list. A keyboard open focuses as usual.
-        initialFocus={(openType) => openType !== 'touch'}
-        className={cn(COMMAND_POPOVER_DENSITY, className)}
+        initialFocus={(openType) => {
+          if (openType === 'touch') return false;
+          // Enter in the search field picks the highlighted row, so that row must be lit.
+          const root = commandRef.current;
+          if (!root) return true;
+          root.dataset.nav = 'keyboard';
+          return root.querySelector<HTMLElement>('[data-slot=command-input]') ?? true;
+        }}
+        className={cn(COMMAND_POPOVER_DENSITY, COMMAND_SHEET_GRID, className)}
       >
         <Command
+          ref={commandRef}
           shouldFilter={shouldFilter}
           defaultValue={defaultValue}
+          // No key pressed yet: a sheet opened by touch lights no row but the picked one.
+          data-nav="pointer"
           className={cn(
-            CMDK_SHARED_CLASSES,
+            '[&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0',
             'min-h-0 flex-1 overflow-y-auto rounded-none bg-transparent pb-[env(safe-area-inset-bottom)]',
           )}
         >

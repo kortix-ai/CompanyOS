@@ -1,10 +1,8 @@
 /**
  * The Artifacts screen's key table.
  *
- * Same `Binding` shape as `src/keymap.ts`, so the integrator can splice this
- * array into the global KEYMAP and the help overlay (`?`) renders these rows
- * with no extra work. `KeyScope` has no `'artifacts'` member yet, so the scope
- * is widened locally (`ArtifactsBinding`).
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`).
  *
  * A binding that is not in this table does not exist: the Artifacts screen
  * never compares `key.name` inline.
@@ -12,17 +10,9 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-/** `KeyScope` plus the scope this feature owns. */
-export type ArtifactsKeyScope = KeyScope | 'artifacts';
-
-/** A `Binding` whose scope may be `'artifacts'`. */
-export interface ArtifactsBinding extends Omit<Binding, 'scope'> {
-  scope: ArtifactsKeyScope;
-}
-
-export const ARTIFACTS_KEYS: readonly ArtifactsBinding[] = [
+export const ARTIFACTS_KEYS: readonly Binding[] = [
   {
     id: 'artifacts.down',
     scope: 'artifacts',
@@ -136,7 +126,5 @@ export const ARTIFACTS_KEYS: readonly ArtifactsBinding[] = [
 
 /** True when `event` matches any chord of the Artifacts binding with this id. */
 export function matchesArtifactsBinding(event: KeyEvent, id: string): boolean {
-  const binding = ARTIFACTS_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(ARTIFACTS_KEYS, event, id);
 }

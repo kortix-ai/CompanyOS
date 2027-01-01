@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 // Straight from the engine + the actor builder, not the barrel: the barrel is
 // replaced wholesale by `mock.module` in several route tests, so every name
@@ -15,7 +14,6 @@ import { invalidateIamCacheForUser, registerPrincipalScopedMemo } from '../../ia
 // that.
 import { buildDenialError, denialReasonMessage } from '../../iam/denial-message';
 import { projectRoleForUser } from '../../iam/read-models';
-import { db } from '../../shared/db';
 import { captureProductEvent } from '../../shared/product-analytics';
 import { IMPERSONATION_INVALID_CODE, impersonatedAccountFor } from '../../shared/impersonation';
 import { accountKeyForWorkspaceId, resolveAccountId } from '../../shared/resolve-account';
@@ -24,7 +22,7 @@ import { logger } from '../../lib/logger';
 import { setContextField } from '../../lib/request-context';
 import { effectiveProjectRole, type AccountRole, type ProjectAccessAction, type ProjectRole } from '../access';
 import { getAccountMembership } from './user-identity';
-import { projectsView } from '../../workspaces/rows';
+import { projectRowOf } from '../../workspaces/rows';
 
 // Memoized briefly (positive hits only) — same rationale and trade-off as
 // getAccountMembership: runs on every project request. Each statement is a
@@ -400,15 +398,11 @@ async function denyProjectAccess(input: {
 /**
  * The project row a project request names, or null when the id is malformed,
  * the project does not exist, or it is archived. Binds the request context's
- * account and project.
+ * account and project. `request`: its context, to use the read its gate began.
  */
-export async function loadProjectRow(projectId: string) {
+export async function loadProjectRow(projectId: string, request?: object) {
   if (!isUuid(projectId)) return null;
-  const [row] = await db
-    .select()
-    .from(projectsView)
-    .where(eq(projectsView.projectId, projectId))
-    .limit(1);
+  const row = await projectRowOf(projectId, request);
   if (!row || row.status === 'archived') return null;
   setContextField('accountId', row.accountId);
   setContextField('projectId', row.projectId);

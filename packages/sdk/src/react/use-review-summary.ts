@@ -43,7 +43,7 @@ export function nextReviewItemsCursor(page: ReviewItemsPage): string | undefined
 export function reviewItemsOf(
   data: { pages: ReadonlyArray<Pick<ReviewItemsPage, 'review_items'>> } | undefined,
 ): ApiReviewItem[] {
-  return data?.pages.flatMap((page) => page.review_items) ?? [];
+  return data?.pages.flatMap((page) => page.review_items ?? []) ?? [];
 }
 
 /**

@@ -319,7 +319,7 @@ export class SessionLogJournal {
   /**
    * Collect the adapter's changes and send them. Resolves within `timeoutMs`,
    * or as soon as the journal backs off (a 503 must not hold every turn end
-   * for 3 s): true when everything collected is acknowledged, false otherwise
+   * for 3 s): true when collection and acknowledgement finish before the deadline, false otherwise
    * (sending continues in the background).
    */
   async flush(timeoutMs = JOURNAL_ACK_TIMEOUT_MS): Promise<boolean> {
@@ -333,12 +333,12 @@ export class SessionLogJournal {
       })
       .catch((err) => logger.warn('[session-log] journal flush failed', { err: String(err) }))
     let timer: ReturnType<typeof setTimeout> | undefined
-    const timedOut = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, timeoutMs)
+    const timedOut = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(true), timeoutMs)
     })
-    await Promise.race([work, timedOut])
+    const expired = await Promise.race([work, timedOut])
     clearTimeout(timer)
-    return this.clean && !this.off
+    return !expired && this.clean && !this.off
   }
 
   /** The stop path: one immediate attempt, at most `timeoutMs` (0: none), then no more sends. */

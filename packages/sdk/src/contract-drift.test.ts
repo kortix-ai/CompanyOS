@@ -41,6 +41,7 @@ import type { AccountInviteDescribeRedacted, KortixAccount } from './core/rest/p
 import type { RoleAssignment } from './core/rest/projects-client/assignments';
 import type { ChangeRequest } from './core/rest/projects-client/change-requests';
 import type { ConfigExportRunResult, ConfigExportState } from './core/rest/projects-client/config-export';
+import type { GitSyncRunResult, GitSyncState } from './core/rest/projects-client/git-sync';
 import type {
   ConfigChangeInput,
   ConfigChangeApplied,
@@ -108,6 +109,7 @@ import type {
 import type { CaptureSearchHit, CaptureSearchResult, CaptureWorkspace } from './core/rest/platform-client/capture';
 import type {
   Bot,
+  BotAvatar,
   BotChannel,
   BotChat,
   BotChatWorker,
@@ -123,8 +125,12 @@ import type {
   BotRun,
   BotUpdateInput,
   BotCapability,
+  BotDeleteResponse,
   BotLastMessage,
   BotSuggestionsRequestResponse,
+  BotLayoutResponse,
+  BotTab,
+  BotTabsResponse,
   BotTask,
   BotTaskCounts,
   BotTaskCreateInput,
@@ -135,6 +141,7 @@ import type {
   BotTaskView,
   BotMessage,
   BotMessageArtifact,
+  BotMessageOrigin,
   BotMessageAuthor,
   BotMessageListOptions,
   BotMessageSendInput,
@@ -254,6 +261,22 @@ export function contractDrift(): void {
   fits<C.Bot>(wire<Bot>());
   noPhantom<NoPhantom<Bot, C.Bot>>();
   noPhantom<NoPhantom<C.Bot, Bot>>();
+  // The Agent page's tabs: the record and the response both ways.
+  fits<BotTab>(wire<C.BotTab>());
+  fits<C.BotTab>(wire<BotTab>());
+  fits<BotDeleteResponse>(wire<C.BotDeleteResponse>());
+  fits<C.BotDeleteResponse>(wire<BotDeleteResponse>());
+  noPhantom<NoPhantom<BotDeleteResponse, C.BotDeleteResponse>>();
+  noPhantom<NoPhantom<C.BotDeleteResponse, BotDeleteResponse>>();
+  // The person's arrangement of the Agents list.
+  fits<BotLayoutResponse>(wire<C.BotLayoutResponse>());
+  fits<C.BotLayoutResponse>(wire<BotLayoutResponse>());
+  noPhantom<NoPhantom<BotLayoutResponse, C.BotLayoutResponse>>();
+  noPhantom<NoPhantom<C.BotLayoutResponse, BotLayoutResponse>>();
+  fits<BotTabsResponse>(wire<C.BotTabsResponse>());
+  fits<C.BotTabsResponse>(wire<BotTabsResponse>());
+  noPhantom<NoPhantom<BotTabsResponse, C.BotTabsResponse>>();
+  noPhantom<NoPhantom<C.BotTabsResponse, BotTabsResponse>>();
   fits<BotChat>(wire<C.BotChat>());
   noPhantom<NoPhantom<BotChat, C.BotChat>>();
   noPhantom<NoPhantom<C.BotChat, BotChat>>();
@@ -307,6 +330,10 @@ export function contractDrift(): void {
   fits<C.BotMessageArtifact>(wire<BotMessageArtifact>());
   noPhantom<NoPhantom<BotMessageArtifact, C.BotMessageArtifact>>();
   noPhantom<NoPhantom<C.BotMessageArtifact, BotMessageArtifact>>();
+  fits<BotMessageOrigin>(wire<C.BotMessageOrigin>());
+  fits<C.BotMessageOrigin>(wire<BotMessageOrigin>());
+  noPhantom<NoPhantom<BotMessageOrigin, C.BotMessageOrigin>>();
+  noPhantom<NoPhantom<C.BotMessageOrigin, BotMessageOrigin>>();
   fits<BotMessagesResponse>(wire<C.BotMessagesResponse>());
   noPhantom<NoPhantom<BotMessagesResponse, C.BotMessagesResponse>>();
   noPhantom<NoPhantom<C.BotMessagesResponse, BotMessagesResponse>>();
@@ -472,6 +499,10 @@ export function contractDrift(): void {
   noPhantom<NoPhantom<ConfigExportState, C.ConfigExportState>>();
   fits<ConfigExportRunResult>(wire<C.ConfigExportRunResult>());
   noPhantom<NoPhantom<ConfigExportRunResult, C.ConfigExportRunResult>>();
+  fits<GitSyncState>(wire<C.GitSyncState>());
+  noPhantom<NoPhantom<GitSyncState, C.GitSyncState>>();
+  fits<GitSyncRunResult>(wire<C.GitSyncRunResult>());
+  noPhantom<NoPhantom<GitSyncRunResult, C.GitSyncRunResult>>();
 
   fits<KortixAccount>(wire<C.AccountSummary>());
   noPhantom<NoPhantom<KortixAccount, C.AccountSummary>>();
@@ -482,6 +513,11 @@ export function contractDrift(): void {
   fits<CaptureSearchResult>(wire<C.CaptureSearchResult>());
   noPhantom<NoPhantom<CaptureSearchResult, C.CaptureSearchResult>>();
   noPhantom<NoPhantom<CaptureSearchHit, C.CaptureSearchHit>>();
+
+  fits<BotAvatar>(wire<C.BotAvatar>());
+  fits<C.BotAvatar>(wire<BotAvatar>());
+  noPhantom<NoPhantom<BotAvatar, C.BotAvatar>>();
+  noPhantom<NoPhantom<C.BotAvatar, BotAvatar>>();
 
   // GET .../log (P4.2). `SessionLogPage` is written out in the SDK (no zod). Its envelope is
   // checked both ways here; the records inside (`SessionLogMessage`, the thread and session

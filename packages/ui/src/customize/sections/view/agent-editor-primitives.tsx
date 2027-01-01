@@ -5,9 +5,11 @@
  * titled section, a row (label left, control right), and a block (label above
  * a full-width control).
  *
- * There is deliberately NO icon slot. Every group used to open with a glyph —
- * a stack, a chip, a gauge, a shield — and not one of them named anything the
- * words beside it did not already say. Type carries the hierarchy: section
+ * One grid for every row: an optional icon, the label, its help under the
+ * label, the control at the right edge. A setting has no icon: a glyph beside
+ * "Model" says nothing the word does not. A row that names an app, an account
+ * or a folder leads with its mark (`icon`), one width for all of them, centred
+ * on the label's line. Type carries the hierarchy: section
  * titles at `text-sm font-medium`, help at `text-xs text-muted-foreground`.
  * Those two sizes are the whole scale; nothing in the editor is smaller.
  */
@@ -15,7 +17,7 @@
 import type * as React from 'react';
 import { createContext, useContext, type ReactNode } from 'react';
 
-import { SettingsRowGroup } from '../../../primitives/settings-row';
+import { SETTINGS_ROW_GROUP_CLASS, SettingsRowGroup } from '../../../primitives/settings-row';
 import { SettingsSectionHeader } from '../../../primitives/settings-section-header';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
 import { cn } from '../../../internal/lib/utils';
@@ -36,12 +38,6 @@ import { UiLink as Link } from '../../../providers/ui-provider';
  */
 export type EditorSectionStyle = 'flat' | 'panel' | 'tab' | 'flush';
 
-/**
- * `flush`: the `panel` layout without the card. Rows keep their hairlines and
- * the keyline hang, so labels start on the heading's text edge, but the group
- * draws no fill and no outer border (the one agent editor, `kortix_v2_ux` on).
- */
-export const FLUSH_ROW_GROUP_CLASS = 'border-0 bg-transparent';
 const EditorSectionStyleContext = createContext<EditorSectionStyle>('flat');
 export function EditorSectionStyleProvider({
   value,
@@ -104,7 +100,7 @@ export function EditorSection({
         {bare ? (
           children
         ) : (
-          <SettingsRowGroup className={style === 'flush' ? FLUSH_ROW_GROUP_CLASS : undefined}>{children}</SettingsRowGroup>
+          <SettingsRowGroup>{children}</SettingsRowGroup>
         )}
       </section>
     );
@@ -130,13 +126,16 @@ export function EditorSection({
 /**
  * The bordered list a section hands its rows to: one `bg-popover` group,
  * hairlines between rows, no per-row box. A stack of individually bordered
- * cards read as ten announcements; one group reads as one list.
+ * cards read as ten announcements; one group reads as one list. In `flush`
+ * it is the page's row group: the card hangs, its rows start on the heading's
+ * text edge.
  */
 export function EditorList({ className, ...props }: React.ComponentProps<'ul'>) {
+  const flush = useContext(EditorSectionStyleContext) === 'flush';
   return (
     <ul
       className={cn(
-        'bg-popover divide-border divide-y overflow-hidden rounded-lg border',
+        flush ? SETTINGS_ROW_GROUP_CLASS : 'bg-popover divide-border divide-y overflow-hidden rounded-lg border',
         className,
       )}
       {...props}
@@ -155,28 +154,43 @@ export function EditorList({ className, ...props }: React.ComponentProps<'ul'>) 
 export function SettingRow({
   label,
   help,
+  icon,
+  inline = false,
+  testId,
   focus,
   children,
 }: {
-  label: string;
+  label: ReactNode;
   help?: ReactNode;
+  /** The mark of the app, account or folder the row names. */
+  icon?: ReactNode;
+  /** The control is one icon button or switch: it stays beside the label at every width. */
+  inline?: boolean;
+  testId?: string;
   /** The word a deep link's `focus` names (`data-editor-focus`): the editor scrolls this row into view. */
   focus?: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const style = useContext(EditorSectionStyleContext);
   return (
     <div
       data-editor-focus={focus}
+      data-testid={testId}
       className={cn(
-        'flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6',
+        inline
+          ? 'flex items-center justify-between gap-6'
+          : 'flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6',
         style === 'flat' ? 'py-3.5' : 'px-4 py-3',
         focus && 'scroll-mt-6',
       )}
     >
-      <SettingLabel label={label} help={help} />
+      <SettingLabel label={label} help={help} icon={icon} />
       {/* The control sits at the row's right edge. */}
-      <div className="flex w-full shrink-0 sm:w-52 sm:justify-end">{children}</div>
+      {inline ? (
+        <div className="flex shrink-0 items-center justify-end gap-3">{children}</div>
+      ) : (
+        <div className="flex w-full shrink-0 sm:w-52 sm:justify-end">{children}</div>
+      )}
     </div>
   );
 }
@@ -208,14 +222,25 @@ export function SettingBlock({
  * an id we could point `htmlFor` at, and a `<label>` that references nothing
  * is a dangling a11y reference plus a cursor that lies. Each control carries
  * its own `aria-label` instead.
+ *
+ * `icon` fills one slot as tall as the label and its help line together (`size-9`),
+ * centred on the pair, so every label beside an icon starts on one x.
+ * `help` is a `div`: a caller may pass a link or a loading bar.
  */
-function SettingLabel({ label, help }: { label: string; help?: ReactNode }) {
-  return (
-    <div className="min-w-0 space-y-1">
-      <span className="text-foreground block text-sm font-medium">{label}</span>
+export function SettingLabel({ label, help, icon }: { label: ReactNode; help?: ReactNode; icon?: ReactNode }) {
+  const text = (
+    <div className={cn('min-w-0', icon && 'flex-1')}>
+      <div className="text-foreground text-sm font-medium">{label}</div>
       {help ? (
-        <p className="text-muted-foreground text-xs leading-relaxed text-pretty">{help}</p>
+        <div className="text-muted-foreground text-xs leading-normal text-pretty">{help}</div>
       ) : null}
+    </div>
+  );
+  if (!icon) return text;
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <span className="flex size-9 shrink-0 items-center justify-center">{icon}</span>
+      {text}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import type { ProjectSecretsResponse, ProjectSummary } from '../api/types.ts';
 import { takeFlags } from '../command-argv.ts';
 import { fail, takeFlagBool, takeFlagValue, tokenRejectedLine } from '../command-helpers.ts';
 import { readState } from '../config-sync.ts';
+import { sessionTreeRoot } from './config-tree.ts';
 import { otherWorkspaceLine, pulledFolderTarget, type FolderWords } from '../config-folders.ts';
 import {
   commitIfNeeded,
@@ -650,6 +651,10 @@ async function shipConfigVolume(client: ApiClient, auth: Auth, project: ProjectS
       `  ${C.dim}config  ${C.reset}its config volume, as kortix config push saves it\n\n`,
   );
   const pulled = readState(process.cwd());
+  if (!pulled && sessionTreeRoot()) {
+    process.stderr.write(`${status.err("These are this session's workspace files: ship does not save them.")}\n  Run ${C.cyan}kortix config push -m "<what and why>"${C.reset}.\n`);
+    return 1;
+  }
   if (!pulled) {
     process.stderr.write(
       `${status.err(`${name} keeps its config in its config volume, so ship never pushes git there.`)}\n` +

@@ -378,6 +378,25 @@ export async function pollWorkspaceProviderOAuth(
 /** @deprecated Use `pollWorkspaceProviderOAuth`. Kept permanently. */
 export const pollProjectProviderOAuth = pollWorkspaceProviderOAuth;
 
+/**
+ * Finish a redirect sign-in (`google`, the Google AI Ultra plan): `start`
+ * returned the provider's consent page as `verification_url` with no
+ * `user_code`; after approving, the member pastes the address the browser
+ * landed on. `failed` stores nothing; `expired` means start again.
+ */
+export async function completeWorkspaceProviderOAuth(
+  projectId: string,
+  provider: string,
+  input: { flowId: string; callbackUrl: string },
+): Promise<Exclude<ProviderOAuthPoll, { status: 'pending' }>> {
+  return unwrap(
+    await backendApi.post<Exclude<ProviderOAuthPoll, { status: 'pending' }>>(
+      `/workspaces/${projectId}/oauth/${encodeURIComponent(provider)}/complete`,
+      { flow_id: input.flowId, callback_url: input.callbackUrl },
+    ),
+  );
+}
+
 export async function deleteWorkspaceProviderOAuth(projectId: string, provider: string) {
   return unwrap(
     await backendApi.delete<{ ok: boolean }>(

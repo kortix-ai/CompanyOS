@@ -153,10 +153,12 @@ contracts['connections.set'] = async cell => {
 contracts['connections.list_all'] = async cell => {
   await standaloneManager(cell);
   const resource = await seedConnection(cell);
-  const status = mayManage(cell) ? 200 : 403;
+  // The roster is person-only: a session-bound credential is refused whatever its role, even a manager.
+  const sessionBound = cell.sessionCaller;
+  const status = sessionBound ? 403 : mayManage(cell) ? 200 : 403;
   const output = status === 200 ? { connections: expect.arrayContaining([{
     connection_id: resource.id, connector_alias: resource.slug, owner_type: 'project', owner_id: null, status: 'active',
-  }]) } : cell.role === 'none' ? noWorkspace(cell) : { error: expect.any(String) };
+  }]) } : cell.role === 'none' ? noWorkspace(cell) : sessionBound ? { code: 'session_bound_caller', error: expect.any(String) } : { error: expect.any(String) };
   await assertOperation(cell, 'connections.list_all', {}, status, output,
     async () => { expect((await resource.stored())?.status).toBe('active'); },
     async () => {

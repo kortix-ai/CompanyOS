@@ -63,6 +63,8 @@ export function useAgentUseCounts(projectId: string, agentName: string, config: 
           (a) => a.target.kind === 'agent' && (a.target.agent === 'default' && fallback ? fallback : a.target.agent) === agentName,
         ).length
       : undefined,
+    /** The triggers that name this agent itself: the ones its delete removes. */
+    ownTriggerCount: triggers.data?.triggers.filter((a) => a.target.kind === 'agent' && a.target.agent === agentName).length,
     peopleCount: grants.data
       ? grants.data.grants.filter((g) => g.resource_type === 'agent' && g.resource_id === agentName).length
       : undefined,

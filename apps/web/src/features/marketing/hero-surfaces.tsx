@@ -1,6 +1,7 @@
 'use client';
 
 import { CopyButton } from '@kortix/ui/markdown';
+import { InteractionProvider } from '@kortix/ui/interaction-provider';
 import { KortixLogo } from '@/components/sidebar/kortix-logo';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@/components/ui/marketing/button';
@@ -434,13 +435,13 @@ function subscribeSystemTheme(onChange: () => void): () => void {
   return () => query.removeEventListener('change', onChange);
 }
 
+function readSystemTheme(): 'light' | 'dark' {
+  return window.matchMedia(SYSTEM_DARK_MEDIA).matches ? 'dark' : 'light';
+}
+
 /** The OS colour scheme; `null` on the server and during hydration. */
 function useSystemTheme(): 'light' | 'dark' | null {
-  return useSyncExternalStore(
-    subscribeSystemTheme,
-    () => (window.matchMedia(SYSTEM_DARK_MEDIA).matches ? 'dark' : 'light'),
-    () => null,
-  );
+  return useSyncExternalStore(subscribeSystemTheme, readSystemTheme, () => null);
 }
 
 /**
@@ -599,9 +600,10 @@ function WebSurface() {
   const override = themeOverride(theme, systemTheme);
   const reducedMotion = usePrefersReducedMotion();
   // An OS colour-scheme flip mid-session changes which `media` query matches,
-  // but a <video> never re-runs selection on its own: remount it.
-  const [systemEpoch, setSystemEpoch] = useState(0);
-  useEffect(() => subscribeSystemTheme(() => setSystemEpoch((n) => n + 1)), []);
+  // but a <video> never re-runs selection on its own: remount it. Hydration
+  // already keys on the real OS theme (a key is never in the server HTML), so
+  // `null` turning into a theme does not restart the video the server sent.
+  const osTheme = systemTheme ?? (typeof window === 'undefined' ? null : readSystemTheme());
   const media = SHOWCASE_MEDIA[theme ?? 'light'];
   return (
     <div className="bg-card relative h-full w-full">
@@ -620,7 +622,7 @@ function WebSurface() {
         // The key is the theme mechanism: changing it remounts the element,
         // which is the only way a <video> re-runs source selection.
         <ShowcaseVideo
-          key={override ?? `system-${systemEpoch}`}
+          key={override ?? `system-${osTheme}`}
           override={override}
           label={tI18nComplete.raw('text2df16c3ffc5e')}
         />
@@ -645,7 +647,9 @@ function WebSurface() {
 function CopyInstallCommand() {
   return (
     <span className="border-border bg-background/80 absolute top-2 right-2 z-10 inline-flex rounded-lg border shadow-sm backdrop-blur-sm sm:top-3 sm:right-3">
-      <CopyButton code={KORTIX_CLI_INSTALL_COMMAND} />
+      <InteractionProvider>
+        <CopyButton code={KORTIX_CLI_INSTALL_COMMAND} />
+      </InteractionProvider>
     </span>
   );
 }

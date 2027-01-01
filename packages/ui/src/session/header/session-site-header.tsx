@@ -6,7 +6,7 @@ import { useSessionListActions } from '../actions/use-session-list-actions';
 import { useLocalizedUiCatalog } from '../../i18n/ui-catalog/use-localized-ui-catalog';
 
 import { Button } from '../../primitives/button';
-import { sessionCanBeStopped } from '../actions/session-label';
+import { sessionCanBeStopped, sessionDisplayStatus } from '../actions/session-label';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -19,9 +19,11 @@ import Hint from '../../primitives/hint';
 import Loading from '../../primitives/loading';
 import { Skeleton } from '../../primitives/skeleton';
 import { useOptionalSidebar } from '../../primitives/sidebar';
+import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import { useIsMobile } from '../../hooks/use-mobile';
 import { useSessionIds } from '../../providers/session-ids';
 import { errorToast, successToast } from '../../primitives/toast';
+import { CopyMenuItem } from '../../internal/components/copy-menu-item';
 import { copyToClipboard } from '../../internal/lib/utils/clipboard';
 import { CompactModal } from './compact-modal';
 import { SessionChangesIndicator } from './session-changes-indicator';
@@ -36,6 +38,12 @@ import { SessionGoalIndicator } from './session-goal-indicator';
 import { SessionRemindersIndicator } from './session-reminders-indicator';
 import { SessionTitleInput } from './session-title-input';
 import { SessionEmbedMenuItem } from './session-embed-menu-item';
+import type { AgentEditorRow } from '../../customize/agents/agent-tabs';
+import { isMyKortixAgentName } from '@kortix/shared';
+import { isMyKortixBot } from '../../lib/bot-identity';
+import { BotMarkTile } from '../../internal/components/bot-mark';
+import { agentChatHref } from '../../workspace/bots/agent-sections';
+import { SessionStatusMark } from '../list/session-status-mark';
 import { subagentTitle } from '../agents/agent-model';
 import { SubagentHoverCard } from './subagent-hover-card';
 import { Copy } from '../../icons/copy';
@@ -69,6 +77,8 @@ import { Kbd, KbdGroup } from '../../primitives/kbd';
 import { createProjectSession, directSubsessions, restartProjectSession, stopProjectSession } from '@kortix/sdk';
 import {
   qk,
+  useBots,
+  useFeatureFlag,
   useProjectSession,
   useRuntimeSupports,
   useSessionChildren,
@@ -94,12 +104,18 @@ import {
   PushPinSlashIcon,
   ArrowCounterClockwiseIcon as RotateCcw,
   ShareNetworkIcon as Share,
+  SlidersHorizontalIcon,
   SquareIcon as Square,
   TerminalIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { memo, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useMemo, useRef, useState } from 'react';
+
+/** The agent's settings dialog, loaded when it first opens. */
+const AgentEditorDialog = lazy(() =>
+  import('../../customize/agents/agent-editor-dialog').then((m) => ({ default: m.AgentEditorDialog })),
+);
 
 const modKey =
   typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
@@ -118,6 +134,16 @@ const DEV_TOOLS: {
     { view: 'browser', label: 'Preview', Icon: AppWindowIcon },
     { view: 'files', label: 'Files', Icon: FolderSimpleIcon },
   ];
+
+/** The title. A new name fades in where the old one stood; the first one just shows. */
+function FadeTitle({ text }: { text: string }) {
+  const [first] = useState(text);
+  return (
+    <span key={text} className={cn('min-w-0 truncate', text !== first && 'animate-in fade-in-0 duration-(--duration-slow) ease-out')}>
+      {text}
+    </span>
+  );
+}
 
 interface SessionSiteHeaderProps {
   sessionId: string;
@@ -144,6 +170,7 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tPalette = useTranslations('commandPalette');
+  const tBots = useTranslations('botPage');
   const tNotifications = useTranslations('notifications');
   const tPinArchive = useTranslations('sidebar.pinArchive');
   const localizedDevTools = useLocalizedUiCatalog(DEV_TOOLS);
@@ -244,6 +271,16 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
       : null;
   const canManageSharing = !!projectSession && projectSession.can_manage_sharing !== false;
   const canManageLifecycle = !!projectSession && projectSession.can_manage_lifecycle !== false;
+  // Agent settings opens over the session, for a viewer who may change the agent it runs
+  // (`canOpenAgentEditorDialog`). A sub-session runs a subagent, which has no such dialog.
+  const agentPages = useFeatureFlag(projectId ?? '', 'kortix_v2_ux').enabled === true;
+  const bots = useBots(agentPages && isProjectSession && !parent ? (projectId ?? null) : null, { archived: true });
+  const agentName = projectSession?.agent_name?.trim();
+  const sessionBot = agentName
+    ? bots.data?.find((bot) => bot.access.configure && (isMyKortixAgentName(agentName) ? isMyKortixBot(bot) : bot.bot_id === agentName))
+    : undefined;
+  const [agentRow, setAgentRow] = useState<AgentEditorRow | null>(null);
+  const agentDialogMounted = useMountAfterOpen(agentRow !== null);
   // Share opens the access dialog; on a phone it is a row of the session menu.
   const shareInMenu = Boolean(isProjectSession && projectSession && ShareSessionModal);
   // The Share button's accessible name. A member who cannot change access
@@ -288,6 +325,13 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
     if (canRename) setIsRenaming(true);
   };
 
+  // The state the sidebar shows for this session, on the title too. A session at rest shows none.
+  const rowStatus = agentPages && projectSession && !parent ? sessionDisplayStatus(projectSession) : null;
+  const titleStatus = live ? 'running' : rowStatus === 'needs-you' || rowStatus === 'failed' ? rowStatus : null;
+  // The agent this session belongs to, for anyone who may open it: its mark leads to its chat.
+  const ownerBot = agentName ? bots.data?.find((bot) => (isMyKortixAgentName(agentName) ? isMyKortixBot(bot) : bot.bot_id === agentName)) : undefined;
+  const ownerHref = ownerBot && projectId ? agentChatHref(projectId, ownerBot.bot_id) : null;
+
   const titleButton = (
     <Button
       type="button"
@@ -295,7 +339,8 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
       onClick={startRename}
       className="text-foreground min-w-0 shrink justify-start px-2.5 transition-[color,background-color] duration-(--duration-normal) ease-out"
     >
-      <span className="min-w-0 truncate">{headerTitle}</span>
+      <FadeTitle text={headerTitle} />
+      {titleStatus ? <SessionStatusMark status={titleStatus} waitingOn="answer" /> : null}
     </Button>
   );
 
@@ -364,10 +409,10 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
 
   // The desktop shell has no address bar, so the menu is the only way to
   // share a session: the ID for support and the CLI, the link for people.
-  const copyValue = async (label: string, value: string) => {
-    if (await copyToClipboard(value)) successToast(tPalette('copied', { label }));
-    else errorToast(tPalette('copyFailed'));
+  const copyValue = async (value: string) => {
+    if (!(await copyToClipboard(value))) throw new Error('copy');
   };
+  const copyFailed = () => errorToast(tPalette('copyFailed'));
 
   // The embed snippet left the Session access dialog (KRTX-4639): a developer
   // affordance does not belong in a permissions dialog. Its one entry point is
@@ -397,6 +442,16 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
               <DropdownMenuSeparator />
             </>
           )}
+
+          {sessionBot ? (
+            <>
+              <DropdownMenuItem className="cursor-pointer" onSelect={() => setAgentRow('general')}>
+                <SlidersHorizontalIcon />
+                {tSimple('agentSettings')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
 
           {/* Restart, Reload, Stop and Delete belong to the session owner or
               a project manager: the server answers anyone else 403. */}
@@ -437,20 +492,12 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
 
       {isProjectSession && (
         <>
-          <DropdownMenuItem
-            className="cursor-pointer"
-            onClick={() => copyValue(tPalette('copySessionId'), projectSessionId!)}
-          >
-            <Copy />
+          <CopyMenuItem Item={DropdownMenuItem} icon={<Copy />} copy={() => copyValue(projectSessionId!)} onError={copyFailed}>
             {tPalette('copyAction', { label: tPalette('copySessionId') })}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            className="cursor-pointer"
-            onClick={() => copyValue(tPalette('copySessionLink'), window.location.href)}
-          >
-            <LinkSimpleIcon />
+          </CopyMenuItem>
+          <CopyMenuItem Item={DropdownMenuItem} icon={<LinkSimpleIcon />} copy={() => copyValue(window.location.href)} onError={copyFailed}>
             {tPalette('copyAction', { label: tPalette('copySessionLink') })}
-          </DropdownMenuItem>
+          </CopyMenuItem>
           {canEmbed && projectId && projectSessionId && (
             <SessionEmbedMenuItem projectId={projectId} sessionId={projectSessionId} />
           )}
@@ -626,6 +673,14 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
                 </span>
               </>
             )}
+
+            {ownerBot && ownerHref ? (
+              <Hint side="bottom" sideOffset={4} label={tBots('header.openAgent', { name: ownerBot.name })}>
+                <Button type="button" variant="ghost" size="icon" aria-label={tBots('header.openAgent', { name: ownerBot.name })} onClick={() => router.push(ownerHref)} className="shrink-0">
+                  <BotMarkTile bot={ownerBot} tile={20} />
+                </Button>
+              </Hint>
+            ) : null}
 
             {/* Split control: the name renames in place, the caret opens the
                 session menu. Two buttons, not one trigger, so a click on the
@@ -878,6 +933,17 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
         {isProjectSession && <PreviousRepositoryNotice />}
       </div>
 
+      {projectId && sessionBot && agentDialogMounted ? (
+        <Suspense fallback={null}>
+          <AgentEditorDialog
+            projectId={projectId}
+            bot={sessionBot}
+            row={agentRow}
+            onRowChange={setAgentRow}
+            onOpenChange={(open) => setAgentRow(open ? (agentRow ?? 'general') : null)}
+          />
+        </Suspense>
+      ) : null}
       <CompactModal sessionId={sessionId} open={compactOpen} onOpenChange={setCompactOpen} simple />
 
       {isProjectSession && (

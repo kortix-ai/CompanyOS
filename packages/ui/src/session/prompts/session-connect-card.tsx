@@ -20,8 +20,8 @@
  * call names (`connectorSignInRequests`) and finishes each through
  * `connectionSignInSteps`: the window opens inside the click, the first request
  * records a sign-in that already finished at the provider, and only an
- * unfinished one goes to a new sign-in page. Finalize tells the session that
- * asked, so the agent continues on its own.
+ * unfinished one goes to a new sign-in page. The finished sign-in tells the
+ * session that asked, so the agent continues on its own.
  */
 
 import {

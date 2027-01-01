@@ -155,6 +155,7 @@ export async function deliver(input: DeliverInput, deps: NotifierDeps = liveNoti
         sessionId: input.sessionId ?? null,
         triggerSlug: input.triggerSlug ?? null,
         accountId: input.accountId,
+        dedupeKey: input.dedupeKey ?? null,
         answerButtons: input.answerButtons ?? null,
         pushBody: input.pushBody ?? null,
       });

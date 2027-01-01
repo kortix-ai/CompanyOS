@@ -207,8 +207,8 @@ export const ACCESS_COPY: Record<AppAccessMode, { label: string; desc: string }>
   // account. A false promise about access, in the one dialog where people
   // reason about access, is worse than a longer label.
   private: { label: 'Just you', desc: 'You, and anyone who can manage this workspace' },
-  project: { label: 'Whole team', desc: 'Every member of this workspace' },
-  restricted: { label: 'Select members', desc: 'Chosen members and groups' },
+  project: { label: 'Everyone in workspace', desc: 'Every member of this workspace' },
+  restricted: { label: 'Specific people or groups', desc: 'Only the people and groups you pick.' },
   // These two describe PUBLIC traffic only. Both are still team-visible: a
   // password protects the App's hostname from the internet, it never hides the
   // App from the teammates who operate it. Read as "only people with the

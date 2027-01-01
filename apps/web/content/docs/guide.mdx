@@ -3,7 +3,9 @@ title: Guide
 description: "What each part of Kortix CompanyOS does, how it works, and how to set it up."
 ---
 
-Kortix is an open-source CompanyOS: the cloud-native agent harness for companies. Your agents, their skills and what they may access are files in one git repository. Kortix runs the agents in the cloud, each session on its own cloud computer, and your team works with them from the web, desktop and mobile apps, or from Slack, Microsoft Teams, Telegram and Discord.
+Kortix is the open-source CompanyOS for AI-native companies. Connect your data sources, orchestrate agents, and share their skills, memory and connectors across your team. Bring your own model keys and run Kortix in our managed cloud or on your own infrastructure.
+
+Your agents, their skills and what they may access are files in one git repository. Each session runs on its own cloud computer. Your team works with agents from the web, desktop and mobile apps, or from Slack, Microsoft Teams, Telegram and Discord.
 
 This guide explains each part of Kortix in the order you meet it, and how to set it up in the web app. To build on Kortix from code or run it on your own servers, read [Developers](/docs/developers).
 
@@ -23,7 +25,7 @@ A session is one piece of agent work. You describe a task, and an agent picks it
 The agent follows its instructions and skills, uses its tools and connectors, and produces the result. When it needs a decision, it asks you.
 </Step>
 <Step title="A person approves changes to the workspace">
-When an agent changes the workspace itself, for example a skill or its memory, it opens a change request. A person reviews it on the **Review** page and merges it.
+When an agent changes the workspace itself, for example a skill or its memory, it opens a change request and asks for approval. A person approves it above the chat input of that session, or on the **Review** page.
 </Step>
 </Steps>
 
@@ -194,7 +196,7 @@ Open **Workspace settings** → **Workspaces**, or type "members" in the command
 Invite your teammates to the workspace. They see the invitation in their workspace list, or under **Invites** in the mobile app.
 </Step>
 <Step title="Let them run an agent">
-A member can start sessions only with an agent assigned to them, to one of their groups, or to the whole workspace. Assign an agent on its **People** page under **Customize** → **Agents**, or open **Workspace settings** → **Workspaces** → the workspace → **Grant access**.
+A member can start sessions only with an agent assigned to them, to one of their groups, or to the whole workspace. Open the agent under **Customize** → **Agents**, select **Share**, and choose who can use it, or open **Workspace settings** → **Workspaces** → the workspace → **Grant access**.
 </Step>
 </Steps>
 
@@ -206,7 +208,7 @@ Roles and groups are described in [People and access](/docs/guide#teams).
 | --- | --- |
 | **New session** | Starts a session. |
 | **Inbox** | Your notifications from every workspace. The number is how many you have not read. |
-| **Customize** | Your agents and what they use: **Agents**, **Skills**, **Connectors**, **Triggers**, **Loops**, **Models**, **Secrets**, **Repo**, **Review** and **Settings**. **Settings** opens **Workspace admin**, which holds the workspace's settings, including **Feature flags**. |
+| **Customize** | Your agents and what they use: **Agents**, **Skills**, **Connectors**, **Triggers**, **Models**, **Secrets**, **Repo**, **Review** and **Settings**. **Settings** opens **Workspace admin**, which holds the workspace's settings, including **Feature flags**. |
 | **Drive** | **My files**: your own files and what agents remember about you. |
 | **Apps** | The workspace's Apps. |
 | **Artifacts** | The docs and web pages shared in the workspace. |
@@ -222,7 +224,7 @@ Kortix tells you when something needs you or is done:
 
 - A session you started, prompted or follow finishes, fails, asks you a question or asks for a permission.
 - Someone shares a session with you.
-- A trigger or loop you follow starts failing, is paused, or works again.
+- A trigger you follow starts failing, is paused, or works again.
 - Someone comments on an Artifact you follow.
 - Your capture computer stops recording, or records again.
 
@@ -257,11 +259,11 @@ Access is denied by default. An agent gets no connector, secret, skill, App or w
 
 - **It has your rights and no more.** In this workspace, My Kortix can do what your role allows: create and change agents, connectors, schedules and people. When your role does not allow something, it says so and names the people who can grant it.
 - **It asks first** before an action that affects other people (an invitation, a role change), deletes something, or gives an agent more access. It shows what changes, before and after.
-- **It hands off the work.** Writing, research, code and anything that uses a connected app go to the agent made for the job, each in its own session. Open that session from its card in your session.
+- **It hands off the work.** Writing, research, code and anything that uses a connected app go to the agent made for the job, each in its own session. Open that session from its card in your session. When no agent is made for a task, My Kortix does it itself.
 - **Each action is a card** that shows what it did, what changed, and a link to the page where you see the change.
 - **Workspace settings stay with you.** Billing, the workspace's members and other workspaces are out of its reach. It tells you where to click.
 
-Every new workspace also has one workspace agent, `worker`. It is the general-purpose agent that My Kortix hands work to when no other agent fits. It may use every connector, secret, skill and Kortix permission in the workspace, and it works on a copy of the workspace's repository. Edit its instructions to fit your company. A workspace created before `worker` existed has an agent called `kortix` instead.
+Every new workspace also has one workspace agent, `worker`. It is the general-purpose agent that My Kortix brings in for work that runs in parallel. It may use every connector, secret, skill and Kortix permission in the workspace, and it works on a copy of the workspace's repository. Edit its instructions to fit your company. A workspace created before `worker` existed has an agent called `kortix` instead.
 
 My Kortix is on when the workspace's `kortix.yaml` sets `builtin_agents.my_kortix: true`, as every new workspace does.
 
@@ -280,11 +282,11 @@ To steer the work, tell My Kortix what you want:
 | "Tell the session working on the pricing page that the copy is approved." | That session gets the message. Type `@` to pick a session by name. |
 | "Tell me when it's done." | You get one notice when that session finishes. |
 
-When work waits on someone else, such as replies to emails an agent sent, the agent sets its own check-ins and My Kortix tells you what each check found. See [Loops](#reminders).
+When work waits on someone else, such as replies to emails an agent sent, the agent sets its own check-ins and My Kortix tells you what each check found. See [Session triggers](#reminders).
 
 **Messages from other sessions.** A message from another session shows as one line, for example **Message from @reviewer**. It never approves anything for you. To decide on each message yourself, set the session to **Hold messages**: each message then waits 5 minutes for your **Approve** or **Deny**. **Refuse messages** turns them all away.
 
-**Workflows.** For a big job, such as checking every page of a website, My Kortix proposes a workflow: a plan that runs many agents at once. You approve it first. Its card shows each agent's progress and has **Pause**, **Restart**, **Stop** and **Save**. To ask for a workflow, write `ultracode` in your message. One workflow runs at most 50 agents, 8 at a time, for at most 2 hours. A workflow with more than 25 agents shows **Large workflow**.
+**Workflows.** For a big job, such as checking every page of a website, My Kortix proposes a workflow: a plan that runs many agents at once. You approve it first. Its card shows each agent's progress and has **Pause**, **Restart**, **Stop** and **Save**. To ask for a workflow, write `ultracode` in your message. One workflow runs for at most 2 hours, with no fixed count of agents or how many run at once; pass `max_agents` to set a count you approve if you want one. When the workspace is short of capacity, agents wait (the card shows how many are working and how many are waiting) and start by themselves. A workflow with more than 25 agents shows **Large workflow**.
 
 **Helpers for one job.** You can ask for a helper with its own instructions, a faster or a stronger model, or read-only access: "have a fast model read these 40 pages, and the strongest one write the summary." My Kortix sets it up for this job only and changes no agent. A new tool or extension is a change to the workspace: an agent proposes it, and it works after you approve it.
 
@@ -394,7 +396,7 @@ You decide what an agent may do without a person. Each of its tools follows one 
 
 Connectors can hold actions for approval too. A connector rule can hold an action, such as sending an email, until a person approves it. Held actions appear under **Approvals** in the session header and on the **Review** page, where you approve or deny each one.
 
-Changes to the workspace itself go through review as well. When an agent changes a skill, its memory or another agent, it opens a change request. A person reviews it on the **Review** page and selects **Ship it** to merge it.
+Changes to the workspace itself go through review as well. When an agent changes a skill, its memory or another agent, it opens a change request. The session is marked as waiting for you, and the request stays above its chat input with **Merge**, **Ask for changes** and **Dismiss** until someone decides. A person can also review it on the **Review** page and select **Ship it** to merge it.
 
 <Callout type="warning">
 `worker` holds every Kortix permission, so it is allowed to merge its own change requests. Its standing instructions tell it to merge only when you ask. To require a person every time, remove the merge permission from the agent's **Kortix permissions**.
@@ -531,6 +533,8 @@ A tool that runs somewhere else can be listed on the Apps page too. An agent add
 
 Drive holds files that outlive a session. Every person has their own folder, **My files**. When an agent makes a file for you, it saves it there, and what agents remember about you lives there too. Open **Drive** in the sidebar to browse, upload and edit your files.
 
+Where Memory v2 is available, open **Files → Memory** and choose **Wiki**, **Agents**, or **Only me**. These are ordinary Markdown files. If Files shows the wiki as read-only, your workspace may still allow you to edit it with `kortix memory` or through your agent.
+
 ### Folders
 
 - **My files.** Your own folder. Only you and the people you share it with see it. Workspace admins open it only when a workspace owner turns on **Admins can open private sessions, channels and folders** under **Workspace settings** → **General**. The folder lists each admin who opened it. In a private session that you started, it opens as `/drives/me` and as `~/Desktop`, so the agent reads your context and saves its work where you look. With Drive-style access on, a session you start with an agent sees only the agent's view: none of your files, until you add them. You can add all of them, or some files and folders. My Kortix acts as you, so it always sees all of your files. A picked file arrives in the session as a copy, and a save goes back to Drive. Your **Memory** folder reaches every session, whatever you choose, so your personal memory keeps working. In a private channel's thread, Memory is read-only, like the rest of your folder. Before you send the first message, open the session settings menu (the gear beside the composer) and pick **Files**: **None of your files**, **All your files**, or **Choose files…**, which picks files and folders of **My files**. That choice is for one session, and the row shows it read-only once the session runs. To save your own default for an agent, open the agent, then **Basics** → **Your sessions** → **Your files**. It applies only to sessions you start and changes no one else's. From the CLI, `kortix sessions new --files plan.md,notes/`, `--no-files` or `--all-files` changes it for one session. A session that an agent starts for you, such as the sessions of a goal it starts, never sees more of your files than the agent's own session. The one addition is the goal's own folder, `Goals/<goal>` in **My files**: the goal's sessions always read and write it, and no other session does. When you leave a workspace or are removed, your saved choices there are deleted. When a member leaves the workspace or is removed, their folder is never given to a new member.
@@ -538,6 +542,7 @@ Drive holds files that outlive a session. Every person has their own folder, **M
 - **What a session opens.** A private session that you started opens **My files**. A session another person can reach does not: a shared session, a session in a Space they see, a session that one of those started, or a fork of one of those. A session also stops opening it when another person sends it a message (an admin, a teammate, a Bot chat member), answers its question, reacts to its message, gives change request feedback or approves its connector call with a note, or when a trigger, an email or another person's agent sends it work. This includes a trigger that you set on your own private session: after it runs once, that session no longer opens **My files**. A session that email, Telegram, Discord or a phone call prompts never opens it. Once another person could reach a session, it never opens your **My files** again, even after you stop sharing it. If the folder is still in that session's computer, your next message removes it first. If your folder cannot leave a running session, the session does not take another person's message until the folder is gone. A session in a private channel's thread also opens that channel's folder. With shared Drives on, a session also opens the Drives of its agent. The file `/drives/README.md` in the session lists what is open.
 - **Search.** `kortix search <words>` finds files by name and by text in every folder you may open, including folders a session did not open. In a session, it searches the folders that session may use.
 - **Large files.** Drive takes a file of any size, up to the workspace's storage limit: in the web app, with `kortix drive put <local> <path>`, or through the API. A file over 64 MiB uploads in 1 MiB blocks, and only the blocks that Drive does not have yet are sent. The file appears when its last block arrives.
+- **Earlier versions of a file.** Where the workspace's Files are live, Kortix keeps what each write replaced for about 7 days, also when a session's shell command wrote it. `kortix drive history <path>` lists the versions and `kortix drive cat <path> --at <id>` prints one. In `/Project` and workspace memory you need write on the file, elsewhere manage.
 
 Every workspace has a Drive. Its files are stored on [Platinum](https://www.platinum.dev), where sessions run.
 
@@ -613,11 +618,11 @@ Artifacts are on in every project.
 - **A doc** is a folder in Drive with an `index.md`. It opens in an editor. It saves itself 2 seconds after you stop typing, and every save is a version. When someone else saves the doc while you edit it, autosave stops and you pick **Reload** or **Keep mine**. **Export as PDF** prints it.
 - **A page** is a folder with an `index.html` and its files: styles, scripts, images. It opens in a sandbox: its scripts run, but they cannot reach Kortix or your account.
 - **Where it lives.** A new Artifact is a folder under `Artifacts` in **My files**. An agent can also share a folder that is already in Drive. **Stop sharing** removes the Artifact and its links. Its files stay in Drive.
-- **Who sees it.** **Private** (only you and the people you add), **Workspace** (everyone in the workspace) or **Public** (anyone with the link, without signing in). Its creator and workspace managers change it with **Share**. To edit an Artifact, you need write access to its folder in Drive.
+- **Who sees it.** **Private** (only you and the people you add), **Workspace** (everyone in the workspace) or **Public** (anyone with the link, without signing in). A public link does not list the Artifact for anyone else: it shows in other people's **Artifacts** only after it is moved to a folder. Its creator and workspace managers change it with **Share**. To edit an Artifact, you need write access to its folder in Drive.
 - **Versions.** **History**, the clock button in the header, lists the saves by day. Saves less than 5 minutes apart show as one row. Open a save to read it. **Restore** writes it back as a new save.
 - **Ask AI** in the header opens a chat beside the Artifact. Your first message starts a session that edits it, and you see the edits as they land.
 
-Open **Artifacts** in the sidebar to see every Artifact you can open. Filter by **All**, **Yours**, **Shared with you** or **Pinned**, search by title and description, and select **New doc** to start a doc.
+Open **Artifacts** in the sidebar to see the Artifacts listed for you: yours, those shared with you or with the workspace, and public ones in a folder. The page opens on **Yours**. Select **All** to see everything listed for you, with its folders. Filter by **Shared with you** or **Pinned**, search by title and description, and select **New doc** to start a doc.
 
 ### Organize Artifacts in folders
 
@@ -625,7 +630,7 @@ Select **New folder** in Artifacts. Enter a name and choose an icon or emoji wit
 
 Drag an Artifact onto a folder, or use its menu → **Move to folder**. Choose **No folder** to return it to the root. Drag a folder onto another folder to nest it, or onto the path above the grid to move it up. A folder's menu lets its creator or a workspace manager edit its name and icon, move it, or delete it. Deleting a folder moves its subfolders and Artifacts up one level. Moving an Artifact does not change its Drive path, links, or sharing.
 
-Folder names are visible to workspace members. Each Artifact keeps its own access rules. Search from the root to find Artifacts across folders.
+Folder names are visible to workspace members. Each Artifact keeps its own access rules. Search on the **All** tab to find Artifacts across folders.
 
 Agents publish and save Artifacts from the command line. The full list is in [Artifact commands](/docs/developers#artifact-commands).
 
@@ -720,7 +725,7 @@ Choose **Approve** or **Deny**, with an optional note to the agent. **Approve** 
 
 - An approval covers one exact action. If a detail changes, the action needs a new approval.
 - An approved action runs once, and the agent does not send it again. Kortix checks the workspace's rules again when it runs the action, so a **Block** rule still wins.
-- A workspace manager, or the person who started the session, decides.
+- A workspace manager, or the person who started the session, decides. To approve a change to the workspace itself, such as its members or settings, the person also needs the permission to make that change. They can always deny it.
 - A held action expires when nobody decides within 24 hours, unless your workspace sets another time.
 - There is no "approve everything in this session". An action that must run unattended needs an **Allow** rule.
 - A script that signs in with a workspace token gets the same treatment: **Approve** runs its call, and the script reads the outcome. A script with any other token must send the same call again within 15 minutes after the approval.
@@ -736,7 +741,7 @@ Connectors also work the other way round: your AI tool can start Kortix sessions
 
 <video src="/media/guide/automations.mp4" aria-label="Triggers in Kortix: creating a daily scheduled trigger" controls muted playsInline preload="metadata" style={{ width: '100%', borderRadius: '8px', border: '1px solid var(--border)' }} />
 
-A trigger starts agent work with nobody at the keyboard. It reads **When** an event happens, **then** do something. Everything that can start a trigger is an event, and each one comes from somewhere:
+A trigger runs work on a schedule or when an event happens. Use a Scheduled trigger for a time or cadence, or an Event trigger for something that happens in Kortix or another app:
 
 | When | Comes from | Good for |
 | --- | --- | --- |
@@ -747,17 +752,18 @@ A trigger starts agent work with nobody at the keyboard. It reads **When** an ev
 
 Connector events are experimental and off by default. Turn them on in **Workspace admin** → **Feature flags** → **Composio event triggers**.
 
-| Target | A fire | Called |
-| --- | --- | --- |
-| **Agent** | Starts a new session of that agent, on its own cloud computer. | A trigger |
-| **Session** | Wakes one session that already exists, with its full history. | A loop |
+| Target | What happens when it fires |
+| --- | --- |
+| **Agent** | Starts a new session of that agent, on its own cloud computer. |
+| **Session** | Wakes an existing session, with its full history. |
+| **App** | Calls an App route without starting a session. |
 
 Any source works with either target. To react to something outside Kortix, use a webhook when the other system can send one. Otherwise, use a schedule that checks it.
 
 A trigger lives in one of two places:
 
 - **In `kortix.yaml`**, under `triggers:`. It changes through a commit, so it is reviewed like code. The **Triggers** page and the API mark it **kortix.yaml**.
-- **Created at runtime**, in the database. An agent or a person creates it with one command or API call, with no commit, and it is gone when you remove it. Every loop is one. The **Triggers** page marks it **Created at runtime**.
+- **Created at runtime**, in the database. An agent or a person creates it with one command or API call, with no commit, and it is gone when you remove it. A session check-in is one example. The **Triggers** page marks it **Created at runtime**.
 
 <a id="the-kinds-of-trigger" />
 
@@ -811,25 +817,25 @@ To create a trigger at runtime, use the CLI: `kortix triggers add "<prompt>"` wi
 
 <a id="reminders" />
 
-### Loops
+### Session triggers
 
-A loop is a trigger that wakes the session that created it instead of starting a new one. It sends a message into that session later, once or on repeat: "in 24 hours, check whether the vendor replied." The session wakes with its full history and continues.
+A session trigger wakes an existing session instead of starting a new one. It sends a message into that session later, once or on repeat: "in 24 hours, check whether the vendor replied." The session wakes with its full history and continues.
 
-A session can also be woken by a webhook, an event or a merged change request: `kortix triggers add "…" --on cr-merged --cr <id>`. From a terminal, `kortix loop "…" --in 24h` sets a loop. Loops are on by default. They are listed on the **Triggers** page under **Created at runtime**, and each session shows the triggers that wake it.
+A session can also be woken by a webhook, an event or a merged change request: `kortix triggers add "…" --on cr-merged --cr <id>`. From a terminal, `kortix triggers add "…" --in 24h` sets a scheduled trigger. Scheduled session triggers are on by default. They are listed on the **Triggers** page under **Created at runtime**, and each session shows the triggers that wake it.
 
 #### Agents follow up on their own
 
 You do not have to say "check back later". When an agent does something whose answer comes later, such as emailing a vendor, submitting a form, opening a change request or starting a deploy, it sets its own check-in before it stops:
 
-1. **It picks the signal.** When the answer can announce itself (a change request merges, a connected inbox gets a new email, a system calls a link, an App reports a change), the session wakes the moment it happens. Otherwise, and as a backup when the answer may never come, it sets a loop.
-2. **It paces the loop to the wait.** For replies from people: a first check a few hours later, in their working hours, then a few times a day. For a deploy: every 10 to 30 minutes. For a slow vendor: once a day. Every loop has an end date, 14 days unless you name another.
+1. **It picks the signal.** When the answer can announce itself (a change request merges, a connected inbox gets a new email, a system calls a link, an App reports a change), the session wakes the moment it happens. Otherwise, and as a backup when the answer may never come, it sets a scheduled trigger.
+2. **It paces the check-in to the wait.** For replies from people: a first check a few hours later, in their working hours, then a few times a day. For a deploy: every 10 to 30 minutes. For a slow vendor: once a day. Every check-in has an end date, 14 days unless you name another.
 3. **It tells you in one line**, for example: "I'll check for replies every 3 hours until 14 Nov, or until all 12 answer."
 4. **Each check** looks for the answer and acts on it. You hear only what changed. After several checks with nothing new, the agent checks less often.
-5. **It cleans up.** When the work is done or the end date passes, the agent removes its loops.
+5. **It cleans up.** When the work is done or the end date passes, the agent removes its session triggers.
 
-**See or stop a loop.** A session with an active loop shows a clock at the top. Select it to see each loop and when it runs next, and to pause or remove it. The **Triggers** page lists the loops of every session. You can also tell the agent "stop checking".
+**See or stop a session trigger.** A session with an active trigger shows a clock at the top. Select it to see what wakes the session, and to pause or remove the trigger. Find them on the **Triggers** page, or tell the agent "stop checking".
 
-**Long jobs.** For a job with many parts or many days, such as "find printers, get 12 quotes and order from the best one", the agent plans the parts, hands the parallel ones to other agents, sets a check-in for each wait, and keeps a short status note so that every check-in starts where the last one stopped. When the work will repeat, such as a quote round every quarter, it offers to set up a trigger or a dedicated agent, and asks you first. When the job is done, it removes its loops, stops the agents it started, and sends you a short final report.
+**Long jobs.** For a job with many parts or many days, such as "find printers, get 12 quotes and order from the best one", the agent plans the parts, hands the parallel ones to other agents, sets a check-in for each wait, and keeps a short status note so that every check-in starts where the last one stopped. When the work will repeat, such as a quote round every quarter, it offers to set up a trigger or a dedicated agent, and asks you first. When the job is done, it removes its session triggers, stops the agents it started, and sends you a short final report.
 
 To watch something around the clock, such as a status page or a price, an agent can build a small App that checks it on a schedule and reports an App event only when it changes. The App runs on its own, apart from any session, and wakes the session the moment the change happens. See [Apps](#apps).
 
@@ -839,7 +845,7 @@ To watch something around the clock, such as a status page or a price, an agent 
 - **Auto-pause.** A trigger that hits its hourly limit 2 hours in a row pauses itself. It shows **Paused** until you select **Resume**.
 - **No model or no credits.** A trigger runs without a person, so it can use only model keys and accounts shared with the whole workspace. When the workspace has none, or the wallet cannot pay for a run, the trigger pauses when you save it or at its first refused run. The list shows **No model** or **No credits**, and the trigger page says why. It resumes by itself a few minutes after you add a shared model key in **Models** or top up the wallet. A trigger you save turned off is not checked.
 - **Failures.** A failed run shows **Last run didn’t finish**. When a trigger's runs start to fail, a workspace owner's phone gets one notification.
-- **Pause everything.** **Workspace settings** → **Settings** → **Triggers** → **Pause all triggers** stops every schedule, webhook, event and loop in the workspace.
+- **Pause everything.** **Workspace settings** → **Settings** → **Triggers** → **Pause all triggers** stops all scheduled and event triggers in the workspace.
 
 ## Computers
 
@@ -1024,6 +1030,7 @@ Connect a Claude Pro or Max plan, and Claude models run on it: **Claude Opus 5.5
 - Set a **Usage limit** to keep part of an account's plan for yourself: open its menu and choose **Usage limit** → **Stop at 80%** (50% to 90%). When its 5-hour or weekly window reaches that share, Kortix stops using the account and moves sessions to another account. The account serves again when that window resets. Its usage bar marks the limit. From a terminal, run `kortix providers limit "<label>" 80`, or `off` to remove it.
 - When every account a session may use is paused or at its usage limit, the workspace's [fallback models](/docs/guide#fallback-models) take over the turn. Without them, the turn ends with a message that says the accounts are paused, or when the first one is back.
 - Anthropic can refuse a Claude account, for example when the Claude organization it belongs to turned Claude Code off. The request then moves to the next Claude account the session may use, and Kortix skips the refused account for 15 minutes at a time. Under **Models** → **Anthropic**, the account shows Anthropic's reason. When no account is left, the turn ends with a message that names the refused accounts and the fix. The account works again on its own once Anthropic accepts it: you do not reconnect it.
+- OpenAI can refuse a model on a ChatGPT account, for example when its paid plan ended. The request then moves to the next ChatGPT account the session may use, and Kortix uses the refused account last for 15 minutes at a time. Under **Models** → **OpenAI**, the account shows OpenAI's reason. Check the account's plan on ChatGPT: once OpenAI serves the model again, the reason goes away on its own.
 - Claude Code features that Kortix has no version of do not apply: plan usage (`/usage`), auto mode and Claude Code's own skills.
 
 **A ChatGPT subscription also generates images.** With a connected ChatGPT account, the `image_gen` tool can use `gpt-image-2` on your plan. ChatGPT sets its own image limit, separate from the chat limit, and reaching it does not pause the account for chat. An OpenAI, Google, xAI or OpenRouter key also generates images. Kortix-managed models do not generate images. See [Generate images](/docs/developers#generate-images).
@@ -1051,7 +1058,7 @@ Open **Customize** → **Models** → **Providers** and paste a key. For a ChatG
 For a Claude subscription, open **Customize** → **Models** → **Providers** → **Anthropic**. Under **Claude accounts**, choose **Sign in with Claude**, name the account and choose who can use it. Approve Kortix on claude.com, paste the code that Claude shows you, and choose **Connect Claude**. The Claude models then appear in the model picker under **Claude subscription**. To share an account later, open its menu and choose **Manage access**. From a terminal, run `kortix providers login claude`. A token made with `claude setup-token` works too: pipe it to `kortix providers login claude --token-stdin`.
 </Step>
 <Step title="Pick another model">
-Choose a model in the composer's model picker. A stopped session uses the new model when it starts again. Switching the model of a running session restarts the agent on its computer and ends the turn in progress.
+Choose a model in the composer's model picker. The picker changes at once and the next turn runs on the new model. A turn in progress keeps its own model, also for a message you send while it runs.
 </Step>
 <Step title="Set a budget">
 Open **Customize** → **Models** → **Costs**. Set a limit per day, week or month. Choose **Block** to refuse new requests at the limit, or **Warn only** to let them run.
@@ -1082,20 +1089,26 @@ Workspace owners, admins and workspace managers get an email at 80% and at 100% 
 
 Open **Customize** → **Models** → **Routing** to list up to 8 models that the gateway tries in order when a model fails. When a fallback model answers, the composer shows **Running on** and its name. A request on your own key moves to a Kortix-billed model only when your own fallback list names that model.
 
-The fallback list also takes over when the requested model is unknown or retired, and when every Claude account of a session is at its plan limit. With the fallback condition **Any error**, it also takes over when the requested model's provider has no key connected. Every successful gateway answer names the model you asked for (`x-kortix-requested-model`) and the model that answered (`x-kortix-model`). When they differ, a fallback model answered.
+The fallback list also takes over when the requested model is unknown or retired, and when every Claude account of a session is at its plan limit. With the fallback condition **Any error**, it also takes over when the requested model's provider has no key connected or its account does not run that model. Every successful gateway answer names the model you asked for (`x-kortix-requested-model`) and the model that answered (`x-kortix-model`). When they differ, another model answered, and the response explains why:
+
+- `x-kortix-fallback-from` — the model that could not serve the request (absent when project routing picked another model before any attempt).
+- `x-kortix-fallback-reason` — a stable code, for example `model_refused` (the provider account does not run this model), `model_not_found`, `provider_not_connected`, `rate_limited`, `upstream_unavailable`, or `route_policy` (the project routing chose another model).
+- `x-kortix-fallback-detail` — one readable line from the failed attempt.
+
+On `POST /v1/chat/completions`, a fallback answer also carries a `kortix` object in the JSON body and in every SSE `data:` chunk: `{"requested_model":"…","served_model":"…","fallback":{"reason":"…","detail":"…"}}`. The `model` field is always the model that answered; `kortix` is absent when the requested model answered. `/v1/messages` and `/v1/responses` carry the same `x-kortix-*` headers.
 
 ## Outcomes
 
 An outcome in Kortix is a **goal**: what you want, plus a definition of done. The agent assigned to it works on it, wake after wake, until a separate verifier session confirms that it is done.
 
-Goals are experimental and off by default. Turn them on in **Workspace admin** → **Feature flags** → **Goals**. Goals also need loops, which are on by default.
+Standalone Goals are experimental. A workspace admin can enable the Goals engine when needed; chat goal mode is separate. Scheduled session triggers are on by default and provide the heartbeat. The standalone Goals list and creation UI are hidden by default. Open an existing goal from its session or a goal notification to use its controls.
 
 Three things work together:
 
 | Part | Decides |
 | --- | --- |
 | Agent | Who works on the goal. The agent's grants decide what the goal may touch. |
-| Loop or trigger | When work starts: the heartbeat, your answer, a merged change request. |
+| Triggers | When work starts: the heartbeat, your answer, a merged change request. |
 | Goal | What done means. Kortix keeps the goal's state; the brief and the proof sit in a folder in Drive. |
 
 ### How it works
@@ -1188,16 +1201,16 @@ When a goal cannot go on by itself, its page says **Blocked**, why, and the next
 
 <Steps>
 <Step title="Turn on Goals">
-Turn on **Goals** in **Workspace admin** → **Feature flags**.
+Turn on **Goals** in **Workspace admin** → **Feature flags**. A chat can work on a goal without it; a goal's own page needs it.
 </Step>
 <Step title="State the outcome">
-On the **Goals** page, **New goal** starts one from the outcome, or from a template. In a session that is already under way, say "make this a goal".
+In a chat, say "make this a goal" and what you want. The chat then works on it until it is done.
 </Step>
 <Step title="Read the plan">
 The agent writes the done criteria, starts the work, and asks you for what only you can give.
 </Step>
 <Step title="Follow it">
-Open **Goals** in the workspace sidebar. It lists every goal you can see: your own, the ones for you, the ones shared with you, and every goal for a workspace admin. **Assigned to me** shows the goals that are for you. A goal's page shows its brief, criteria, activity, the next and last wake, the wakes used today, and the sessions, with the controls you may use.
+Follow a goal in its chat, or open its page from its session or a goal notification. A goal's page shows its brief, criteria, activity, the next and last wake, the wakes used today, and the sessions, with the controls you may use.
 </Step>
 </Steps>
 
@@ -1406,7 +1419,7 @@ The caller hears nothing until a client connects, and their audio before that is
 
 - **US texting.** US carriers deliver texts from a local number only once the number is on a registered 10DLC campaign. Until then, the number receives texts and makes calls, and an outbound text is refused with the carrier's reason.
 - **STOP and HELP.** The carrier answers STOP, HELP and START itself and blocks texts to a person who sent STOP. Those words never reach the agent.
-- **Loops.** When one person sends more than 30 texts in an hour (10 when the other side is a Kortix number), the agent reads the rest after the hour. The texts are kept, and the number's card says so.
+- **Rate limit.** When one person sends more than 30 texts in an hour (10 when the other side is a Kortix number), the agent reads the rest after the hour. The texts are kept, and the number's card says so.
 - **Calls.** A call lasts at most 2 hours. International calls and texts are off: numbers reach US and Canadian numbers. A number never texts, calls, transfers or forwards to a pay-per-call number (+1 900, +1 976).
 - **Send limits.** A number sends at most 60 texts and places at most 20 calls an hour. Past that, the agent is told to try again later, and the number's card says so.
 - **When a call ends.** An agent that placed a call goes on with its task after the hang-up: "call them, then report back" finishes.
@@ -1555,8 +1568,8 @@ A session is private to the person who started it. The owner chooses who else ca
 | Option | Who can open it |
 | --- | --- |
 | **Only you** | The owner. This is the default. |
-| **Specific people** | The owner, plus the members and groups they pick. |
-| **Whole workspace** | Every member of the workspace. |
+| **Specific people or groups** | The owner, plus the members and groups they pick. |
+| **Everyone in workspace** | Every member of the workspace. |
 
 Everyone with access can read the session and continue it. Only the owner can change who has access.
 

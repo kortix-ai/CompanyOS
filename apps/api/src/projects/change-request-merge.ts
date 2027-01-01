@@ -52,7 +52,7 @@ import {
   type LandedChangeRequest,
   type MergePending,
 } from './change-requests';
-import { ConfigServedFromVolumeError, servedFromVolumeMessage } from './manifest-io';
+import { ConfigServedFromVolumeError, DefaultBranchNotReadError, servedFromVolumeMessage } from './manifest-io';
 import { resolveManifestPiPackageLists } from './lib/compile-agent-config';
 import { wakeGoalForMergedChangeRequest } from './lib/goal-wake';
 import { CR_AUTOMERGE_FOREIGN_PUSH, foreignPushReason, recordServerBranchMove } from './lib/session-foreign-push';
@@ -152,6 +152,8 @@ export interface MergeChangeRequestInput {
    * Absent for a person's merge, which checks the tip as it is.
    */
   expectedHeadSha?: string | null;
+  /** An independent review covers only this base, including on retries. */
+  reviewedBaseSha?: string;
   /**
    * Auto-merge: the tip the origin session's own latest push through Kortix
    * recorded on its branch; null when none is recorded. Once the branch tip is
@@ -614,6 +616,9 @@ async function landMerge(
     const checked = await checkAttempt(input, projectForGit);
     if (!('change' in checked)) return checked;
     const { change } = checked;
+    if (input.reviewedBaseSha && change.baseSha !== input.reviewedBaseSha) {
+      return refuse(409, 'CR_REVIEW_REQUIRED', { code: 'CR_REVIEW_REQUIRED', error: 'The base changed. Review the updated change.' });
+    }
     const risky = await maxRiskRefusal(input, projectForGit, change);
     if (risky) return risky;
     let secrets: Record<string, unknown> | undefined;
@@ -693,6 +698,7 @@ async function landMerge(
       if (error instanceof ConfigServedFromVolumeError) {
         return { ...servedFromVolumeRefusal(error, await hiddenFor(input, change.baseSha, change.headSha)), headSha: change.headSha };
       }
+      if (error instanceof DefaultBranchNotReadError) return { ...refuse(409, error.code, { error: error.message, code: error.code }), headSha: change.headSha };
       if (error instanceof MergeConflictError) {
         return { ...conflictRefusal(error.code, error.message, error.conflicts, await hiddenFor(input, change.baseSha, change.headSha)), headSha: change.headSha };
       }

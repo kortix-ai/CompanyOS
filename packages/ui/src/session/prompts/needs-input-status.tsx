@@ -15,19 +15,25 @@ import { StatusBadge } from '../../primitives/status';
  * What the card asks for. A question keeps "Needs your input"; the others
  * name the action, with the same verbs as the scroll-to-latest button.
  */
-export type NeedsInputAsk = 'question' | 'permission' | 'approval' | 'access' | 'grant';
+export type NeedsInputAsk = 'question' | 'permission' | 'approval' | 'access' | 'grant' | 'review';
 
-export function NeedsInputStatus({ ask = 'question' }: { ask?: NeedsInputAsk } = {}) {
+/** The words for one ask: the verb of its kind, "Needs your input" for a question. */
+export function useNeedsInputLabel(ask: NeedsInputAsk): string {
   const t = useTranslations('questionPrompt');
   const tThreads = useTranslations('threads');
-  const label =
-    ask === 'access'
-      ? tThreads('scrollToLatestAccess')
-      : ask === 'permission' || ask === 'approval'
-        ? tThreads('scrollToLatestPermission')
+  return ask === 'access' || ask === 'grant'
+    ? tThreads('scrollToLatestAccess')
+    : ask === 'permission' || ask === 'approval'
+      ? tThreads('scrollToLatestPermission')
+      : ask === 'review'
+        ? tThreads('scrollToLatestReview')
         : t('needsInput');
+}
+
+export function NeedsInputStatus({ ask = 'question' }: { ask?: NeedsInputAsk } = {}) {
+  const label = useNeedsInputLabel(ask);
   return (
-    <div role="status" className="mb-2 flex items-center gap-1.5">
+    <div role="status" className="relative mb-2 flex items-center gap-1.5">
       <span aria-hidden="true" className="text-kortix-orange inline-flex shrink-0">
         <SessionDotMatrix size={12} />
       </span>
@@ -41,7 +47,8 @@ export function NeedsInputStatus({ ask = 'question' }: { ask?: NeedsInputAsk } =
 /**
  * The fill of the one primary action on a card the run waits on: the
  * question's Next / Submit, the colleague access Allow, the permission
- * Allow once. The brand accent (`kortix-base`), the same on all three. The
+ * Allow once, a held call's Approve. The brand accent (`kortix-base`), the
+ * same on all of them, so stacked cards read as one set. The
  * Button keeps its own press scale. White is the label on the brand blue in
  * both themes; no semantic ink token stays white in dark.
  */

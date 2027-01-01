@@ -41,7 +41,7 @@ mock.module('@/lib/public-env-server', () => ({
   getServerPublicEnv: () => ({ APP_URL: 'http://localhost:13000', BACKEND_URL: 'http://localhost:8008/v1' }),
 }));
 mock.module('@/lib/auth/sign-out-actions', () => ({ clearAuthBounceCookie: async () => {} }));
-mock.module('@kortix/sdk', () => ({ checkAccessEmail: async () => check, submitAccessRequest: async () => ({}) }));
+mock.module('@kortix/sdk', () => ({ checkAccessEmail: async () => check, submitAccessRequest: async () => ({}), issueMobileHandoffCode: async () => ({ code: 'synthetic-handoff-code' }) }));
 mock.module('@/i18n/get-translations', () => ({ getTranslations: async () => translator }));
 mock.module('@/lib/supabase/server', () => ({
   createClient: async () => ({ auth: { signUp, signInWithOtp, signInWithPassword } }),

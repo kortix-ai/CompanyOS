@@ -28,7 +28,8 @@ registerAuthorizationMatrix('product-review', Object.fromEntries(operations.map(
     const manager = cell.caller === 'named-agent' || cell.caller === 'child' || cell.caller === 'cron' ||
       ((cell.caller === 'person' || cell.caller === 'my-kortix') && (cell.role === 'owner' || cell.role === 'manager'));
     const allowed = member && (!acting || manager);
-    const expected = operation === 'review.summary.get' ? { needs_you_total: 1 }
+    // The badge counts what the caller may decide: a caller who only reads Review is not waited on.
+    const expected = operation === 'review.summary.get' ? { needs_you_total: manager ? 1 : 0 }
       : operation === 'review.items.list' ? { review_items: expect.arrayContaining([expect.objectContaining({ review_item_id: item.reviewItemId })]) }
       : operation === 'review.items.get' ? { review_item: { review_item_id: item.reviewItemId, title: item.title } }
       : submitting ? { title: 'Synthetic submitted output', created_by: userId, detail: { synthetic: true } }

@@ -26,7 +26,9 @@ import {
   publicUpstreamError,
   shownModel,
   shownProvider,
+  tagSseLines,
 } from './public-identity';
+import { headerSafe, modelIdentity } from './model-fallback';
 import { createSettlement } from './settlement';
 import { relayStream } from './streaming';
 import { createTraceEmitter } from './trace';
@@ -66,6 +68,15 @@ export async function respond(input: ResponseInput): Promise<Response> {
   let attempts = outcome.attempts;
   let candidatesTried = outcome.candidatesTried;
   const { attemptFailures } = outcome;
+  // Set when another model answered than the one the client asked for: who
+  // answered, which model could not, and why. Absent when the requested model
+  // answered, so existing answers are unchanged.
+  const fallbackIdentity = modelIdentity({
+    requestedModel,
+    servedModel: routedModel,
+    routeModel,
+    attemptFailures,
+  });
   // Untried pool candidates of the SAME model, if any — "next pooled key"
   // gets first refusal on a stream-cut retry before re-dispatching the same
   // descriptor. Computed once `served` is known so it excludes whichever key
@@ -298,7 +309,16 @@ export async function respond(input: ResponseInput): Promise<Response> {
   // A name a header cannot carry is left out rather than failing the answer.
   const nameModels = (headers: Headers): Headers => {
     for (const [name, value] of [['x-kortix-requested-model', requestedModel], ['x-kortix-model', routedModel]] as const) {
-      if (/^[\x20-\x7e]{1,200}$/.test(value)) headers.set(name, value);
+      const safe = headerSafe(value);
+      if (safe) headers.set(name, safe);
+    }
+    if (fallbackIdentity) {
+      // A route_policy reroute had no failed model to name, so `from` is absent.
+      const from = attemptFailures.length ? headerSafe(routeModel) : null;
+      if (from) headers.set('x-kortix-fallback-from', from);
+      headers.set('x-kortix-fallback-reason', fallbackIdentity.fallback.reason);
+      const detail = headerSafe(fallbackIdentity.fallback.detail);
+      if (detail) headers.set('x-kortix-fallback-detail', detail);
     }
     return headers;
   };
@@ -320,8 +340,13 @@ export async function respond(input: ResponseInput): Promise<Response> {
         // non-public-provider descriptor can still reach here non-2xx.
         treatAsSse: upstream.ok,
         redispatch: upstream.ok && streamRedispatchBody ? redispatchStream : undefined,
-        ...(served.publicProvider
-          ? { rewriteLines: (text: string) => publicSseLines(text, routedModel) }
+        ...(served.publicProvider || fallbackIdentity
+          ? {
+              rewriteLines: (text: string) => {
+                if (served.publicProvider) return publicSseLines(text, routedModel, fallbackIdentity ?? undefined);
+                return fallbackIdentity ? tagSseLines(text, fallbackIdentity) : text;
+              },
+            }
           : {}),
       }),
       {
@@ -365,7 +390,7 @@ export async function respond(input: ResponseInput): Promise<Response> {
   if (served.publicProvider) {
     const publicText =
       data && typeof data === 'object' && !Array.isArray(data)
-        ? JSON.stringify(publicPayload(data as Record<string, unknown>, routedModel))
+        ? JSON.stringify(publicPayload(data as Record<string, unknown>, routedModel, fallbackIdentity ?? undefined))
         : responseText;
     return new Response(publicText, {
       status: upstream.status,
@@ -373,7 +398,11 @@ export async function respond(input: ResponseInput): Promise<Response> {
       headers: nameModels(publicResponseHeaders(upstream.headers)),
     });
   }
-  return new Response(responseText, {
+  const taggedText =
+    fallbackIdentity && data && typeof data === 'object' && !Array.isArray(data)
+      ? JSON.stringify({ ...(data as Record<string, unknown>), kortix: fallbackIdentity })
+      : responseText;
+  return new Response(taggedText, {
     status: upstream.status,
     statusText: upstream.statusText,
     headers: nameModels(passthroughHeaders(upstream.headers)),

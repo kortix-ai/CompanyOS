@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { accounts, chatInstalls, projectSecrets, projects } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../shared/db';
+import { runWithContext } from '../lib/request-context';
+import { stageSnapshot } from '../lib/server-timing';
 import { decryptChannelSecret, deleteProjectSecrets, listProjectsForWorkspace, readSecret, upsertSecret } from './install-store';
 import { loadSlackInstall, saveSlackInstall } from './slack/installs';
 
@@ -79,6 +81,19 @@ describe('shared channel secrets on migrated PostgreSQL', () => {
       await saveSlackInstall({ projectId, teamId: 'synthetic-workspace', teamName, botToken: 'synthetic-token', signingSecret: 'synthetic-signing', botUserId: 'synthetic-bot' });
       expect(await loadSlackInstall(projectId)).toMatchObject({ workspaceId: 'synthetic-workspace', workspaceName: teamName, botUserId: 'synthetic-bot' });
     }
+    const individual = await runWithContext('GET', '/test/slack-summary-before', async () => {
+      await readSecret(projectId, 'SLACK_TEAM_ID');
+      await readSecret(projectId, 'SLACK_TEAM_NAME');
+      await readSecret(projectId, 'SLACK_BOT_USER_ID');
+      return stageSnapshot().db?.count ?? 0;
+    });
+    const batched = await runWithContext('GET', '/test/slack-summary-after', async () => {
+      expect(await loadSlackInstall(projectId)).toMatchObject({ workspaceId: 'synthetic-workspace' });
+      return stageSnapshot().db?.count ?? 0;
+    });
+    console.info(`Slack summary SQL: individual=${individual}; batched-with-timestamp=${batched}`);
+    expect(individual).toBeGreaterThan(0);
+    expect(batched).toBeLessThan(individual);
     await db.insert(chatInstalls).values([
       { platform: 'teams', platformTeamId: 'synthetic-workspace', projectId: otherProjectId },
       { platform: 'slack', platformTeamId: 'synthetic-other-workspace', projectId: otherProjectId },

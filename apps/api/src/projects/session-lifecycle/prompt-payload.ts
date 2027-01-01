@@ -209,8 +209,8 @@ export interface QueuedContinueSessionPayload {
    *  that they may run the agent the delivery runs, as it does for a
    *  `bindTurnIdentity` prompt. Absent on rows queued before the check. */
   checkSenderAgent?: boolean;
-  /** The Kortix session whose agent sent this prompt. Absent when a person
-   *  sent it. Set by the server from the caller's credential, never the body. */
+  /** The Kortix session whose agent wrote this prompt: it sent it, or edited
+   *  it last. Absent when a person did. Set by the server from the caller's credential, never the body. */
   authorSessionId?: string;
   /** A notice batch (session-notice-batch.ts): every session whose notice it
    *  carries. `authorSessionId` names only the first notice's. */
@@ -231,7 +231,9 @@ export interface QueuedContinueSessionPayload {
    * (`bootClaimHold`). ONE-SHOT: the box's claim, the drain's claim
    * (`claimDueLifecycleCommands`) and the release (`releaseBootHold`) each
    * remove it in the same statement that takes the row. Whoever removes it
-   * from a `queued` row delivers it, and nothing can put it back.
+   * from a `queued` row delivers it, and nothing can put it back. One write
+   * removes it and delivers nothing: an agent session's edit
+   * (`editInboxPrompt`) leaves the row due now, for the drain.
    */
   bootClaimUntil?: string;
 }

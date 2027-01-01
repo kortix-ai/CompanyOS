@@ -1,11 +1,8 @@
 /**
  * The Apps screen's key table.
  *
- * Same `Binding` shape as `src/keymap.ts`, so the integrator can splice this
- * array into the global KEYMAP and the help overlay (`?`) renders these rows
- * with no extra work. `KeyScope` in `keymap.ts` has no `'apps'` member yet and
- * widening a shared file is the integrator's call, so the scope is widened
- * locally instead (`ScreenBinding`).
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`).
  *
  * A binding that is not in this table does not exist: the Apps screen never
  * compares `key.name` inline.
@@ -13,17 +10,9 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-/** `KeyScope` plus the screens wave 2 adds. Local until `keymap.ts` widens. */
-export type ScreenScope = KeyScope | 'apps' | 'customize';
-
-/** A `Binding` whose scope may be one of the wave-2 screens. */
-export interface ScreenBinding extends Omit<Binding, 'scope'> {
-  scope: ScreenScope;
-}
-
-export const APPS_KEYS: readonly ScreenBinding[] = [
+export const APPS_KEYS: readonly Binding[] = [
   {
     id: 'apps.down',
     scope: 'apps',
@@ -91,7 +80,5 @@ export const APPS_KEYS: readonly ScreenBinding[] = [
 
 /** True when `event` matches any chord of the Apps binding with this id. */
 export function matchesAppsBinding(event: KeyEvent, id: string): boolean {
-  const binding = APPS_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(APPS_KEYS, event, id);
 }

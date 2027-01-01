@@ -137,7 +137,7 @@ describe('pageSearchInputs: names that moved on the settings page', () => {
   const pages = [
     page('appearance', 'Appearance', [['appearance', 'Appearance']]),
     page('general', 'General', [['general', 'Workspace'], ['branding', 'Branding']]),
-    page('keys', 'Keys and secrets', [['api-keys', 'API keys'], ['secrets', 'Secrets'], ['oauth', 'OAuth apps']]),
+    page('keys', 'API keys', [['api-keys', 'Keys'], ['oauth', 'OAuth apps']]),
     page('audit', 'Audit log', [['audit', 'Audit log']]),
   ];
   const { sections, entries } = pageSearchInputs(pages);
@@ -152,7 +152,7 @@ describe('pageSearchInputs: names that moved on the settings page', () => {
     expect(hrefOf('Language')).toBe(`/workspaces/${PID}/settings/appearance`);
   });
 
-  test('OAuth apps open their Keys and secrets tab; Audit log its own page', () => {
+  test('OAuth apps open their API keys tab; Audit log its own page', () => {
     expect(hrefOf('OAuth')).toBe(`/workspaces/${PID}/settings/keys?tab=oauth`);
     // One result, not the tab and the entry both.
     expect(searchSettings('OAuth', sections, entries).map((r) => r.label)).toEqual(['OAuth apps']);

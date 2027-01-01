@@ -11,7 +11,7 @@ const MAX_FORMATTER_CACHE = 32;
 const exactFormatCache = new Map<string, Intl.DateTimeFormat>();
 const dayFormatCache = new Map<string, Intl.DateTimeFormat>();
 
-function getExactFormat(locale: string): Intl.DateTimeFormat {
+export function getExactFormat(locale: string): Intl.DateTimeFormat {
   let cached = exactFormatCache.get(locale);
   if (cached) return cached;
   if (exactFormatCache.size >= MAX_FORMATTER_CACHE) {

@@ -4,6 +4,7 @@
  * query keys colocated with the rest of the file-explorer caches.
  */
 
+import { retryWhileGitIsBusy } from '../merge-retry';
 import {
   closeChangeRequest,
   getChangeRequest,
@@ -98,7 +99,7 @@ export async function performMerge(
     ...(expectedRevision === undefined ? {} : { expected_revision: expectedRevision }),
     ...(options?.max_risk ? { max_risk: options.max_risk } : {}),
   };
-  return mergeChangeRequest(projectId, crId, Object.keys(body).length ? body : undefined);
+  return retryWhileGitIsBusy(() => mergeChangeRequest(projectId, crId, Object.keys(body).length ? body : undefined));
 }
 
 export async function performClose(projectId: string, crId: string) {

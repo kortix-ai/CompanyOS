@@ -7,7 +7,7 @@
  * - `features/session/turn/status-elapsed.ts` — `statusElapsedFrame`;
  * - `features/session/session-busy-indicator.tsx` — the default label;
  * - `features/session/session-error-banner.tsx` — `GatewayMetaLine`,
- *   `GatewayAttemptFailureList`, `SessionRetryDisplay` copy.
+ *   `SessionRetryDisplay` copy.
  *
  * No React / React Native import.
  */
@@ -22,8 +22,8 @@ import {
 export const STATUS_THROTTLE_MS = 2500;
 /** After this long on one status the row shows the elapsed time (web `STATUS_STALL_AFTER_MS`). */
 export const STATUS_STALL_AFTER_MS = 20_000;
-/** The label before any status arrives (web `DEFAULT_STATUS`). */
-export const BUSY_DEFAULT_STATUS = 'Thinking';
+/** Honest label while a real turn runs with no activity phrase yet. */
+export const BUSY_WORKING_LABEL = 'Working…';
 /** The label while a retry is scheduled and no countdown is known (the SDK's `turnRetryLabel`). */
 export const BUSY_RETRY_LABEL = turnRetryLabel(null);
 
@@ -134,9 +134,4 @@ export function failureTarget(failure: GatewayAttemptFailure): string {
 export function failureLine(failure: GatewayAttemptFailure): string {
   const status = failure.status !== undefined ? `HTTP ${failure.status} ·` : '';
   return ` · ${status}${String(failure.code)} · ${failure.message}`;
-}
-
-/** The collapsed failure list's summary (web `textce4c96225f63` = "1 attempt"). */
-export function attemptFailuresSummary(count: number): string {
-  return count === 1 ? '1 attempt' : `${count} attempts`;
 }

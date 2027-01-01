@@ -6,6 +6,7 @@ import { VoiceCallCard } from '@kortix/ui/session/voice/voice-call-card';
 import { AppPreviewPoolLoader, usePreviewPoolProject } from '@/features/apps/app-preview-pool-loader';
 import { ArtifactFramePreloader } from '@/features/artifacts/artifact-frame-preloader';
 import { isPreviewPoolSurface } from './preview-pool-route';
+import { OfflineBanner } from './offline-banner';
 import { ProjectShellSidebar } from './project-shell-sidebar';
 import { useTranslations } from '@/i18n/use-translations';
 import { useQuery } from '@tanstack/react-query';
@@ -37,6 +38,7 @@ import { useProjectShellShortcuts } from '@/hooks/projects/use-project-shell-sho
 import { useSignedOutRedirect } from '@/lib/auth/use-signed-out-redirect';
 import { writeLastProjectId } from '@kortix/ui/internal/lib/onboarding/last-project-cookie';
 import { cn, uiRoutes } from '@kortix/ui';
+import { AgentFacesProvider, WorkspaceChangeRequest } from '@kortix/ui/workspace';
 import { BillingAccountProvider } from '@kortix/ui/internal/stores/billing-account-context';
 import { useProjectSessionTabsStore } from '@/stores/project-session-tabs-store';
 import { getProject, getProjectDetail } from '@kortix/sdk';
@@ -45,6 +47,7 @@ import {
   qk,
   useFeatureFlag,
   useGatewayCatalogSync,
+  useNetworkOnline,
 } from '@kortix/sdk/react';
 import { SidebarGlyph as PanelLeft } from '@kortix/ui/icons';
 import {
@@ -238,42 +241,44 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
       accountId={projectAccountId ?? null}
       resolved={!!projectAccountId}
     >
-      <LegacySettingsRedirect projectId={projectId} projectAccountId={projectAccountId} />
-      <ActiveSessionTabTracker projectId={projectId} />
-      <AppProviders
-        showSidebar
-        showGlobalUserSettingsModal={false}
-        defaultSidebarOpen={resolvedSidebarOpen}
-        sidebarContent={<ProjectShellSidebar projectId={projectId} />}
-      >
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <CommandPaletteHost />
+      <AgentFacesProvider projectId={projectId}>
+        <LegacySettingsRedirect projectId={projectId} projectAccountId={projectAccountId} />
+        <ActiveSessionTabTracker projectId={projectId} />
+        <AppProviders
+          showSidebar
+          showGlobalUserSettingsModal={false}
+          defaultSidebarOpen={resolvedSidebarOpen}
+          sidebarContent={<ProjectShellSidebar projectId={projectId} />}
+        >
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            <CommandPaletteHost />
 
-          <ProjectSheelLayout projectId={projectId}>{children}</ProjectSheelLayout>
-        </div>
+            <ProjectSheelLayout projectId={projectId}>{children}</ProjectSheelLayout>
+          </div>
 
-        <SettingsPanel projectId={projectId} />
+          <SettingsPanel projectId={projectId} />
 
-        {/* Drive uploads report here, on every page of the project, so a batch
-            started in one folder still shows its progress after the user moves
-            on. Empty, it renders nothing. */}
-        <DriveUploadTray />
+          {/* Drive uploads report here, on every page of the project, so a batch
+              started in one folder still shows its progress after the user moves
+              on. Empty, it renders nothing. */}
+          <DriveUploadTray />
 
-        {/* A voice call placed from an agent's page (flag `voice_call`): it goes on wherever the person goes in the
-            project. Without a call, nothing. */}
-        <VoiceCallCard />
+          {/* A voice call placed from an agent's page (flag `voice_call`): it goes on wherever the person goes in the
+              project. Without a call, nothing. */}
+          <VoiceCallCard />
 
-        {/* App previews and artifact pages load here in the background and
-            stay loaded while the project is open, so the Apps and Artifacts
-            pages show them at once. Not started by a settings page. */}
-        <PreviewPool projectId={projectId} />
+          {/* App previews and artifact pages load here in the background and
+              stay loaded while the project is open, so the Apps and Artifacts
+              pages show them at once. Not started by a settings page. */}
+          <PreviewPool projectId={projectId} />
 
-        <Suspense fallback={null}>
-          <PresentationViewerWrapper />
-        </Suspense>
+          <Suspense fallback={null}>
+            <PresentationViewerWrapper />
+          </Suspense>
 
-        <PersonalOnboardingWelcome projectId={projectId} />
-      </AppProviders>
+          <PersonalOnboardingWelcome projectId={projectId} />
+        </AppProviders>
+      </AgentFacesProvider>
     </BillingAccountProvider>
   );
 }
@@ -331,10 +336,12 @@ const ProjectSheelLayout = ({
   const tabsEnabled = useDesktopTabsEnabled();
   const tabs = !!desktopShell && tabsEnabled && !stripFailed;
   const tabsVisible = useDesktopTabsVisible(projectId);
+  const online = useNetworkOnline();
   return (
     <div
       // The page's own header moves below the strip only while the strip shows.
       data-kx-desktop-tabs-on={tabs && tabsVisible ? '' : undefined}
+      data-kx-offline={online ? undefined : ''}
       // Typing in the page, or pressing one of its controls, is working in it:
       // the preview tab becomes a kept tab. A link is not: it navigates.
       onInputCapture={tabs ? () => keepActivePreview(projectId) : undefined}
@@ -357,6 +364,8 @@ const ProjectSheelLayout = ({
       // The toggle below is followed by Back and Forward: a collapsed view's
       // title-bar row clears all three (globals.css, `[data-kx-titlebar-nav]`).
       data-kx-titlebar-nav={desktopShell && !rail ? '' : undefined}
+      // With the icon rail the band holds none of those: a collapsed row clears the window controls only.
+      data-kx-titlebar-rail={desktopShell && rail ? '' : undefined}
     >
       {/* Collapsed: an invisible strip on the viewport's left edge summons
           the sidebar as a hover flyout; it self-hides while docked open. With
@@ -374,6 +383,7 @@ const ProjectSheelLayout = ({
           </Suspense>
         </DesktopTabsBoundary>
       )}
+      {online ? null : <OfflineBanner />}
       {/* Mobile: the sidebar is a sheet with no docked affordance, and view
           headers come and go (sessions render theirs only once booted) — so
           the opener lives here, always mounted, on every project view. The
@@ -382,6 +392,7 @@ const ProjectSheelLayout = ({
       {/* Page headers can share z-50 with this fixed control. Paint the
           control after them so their macOS drag regions cannot take its click. */}
       {children}
+      <WorkspaceChangeRequest projectId={projectId} />
       {desktopShell && !isExpanded && !rail && (
         <Hint
           label={

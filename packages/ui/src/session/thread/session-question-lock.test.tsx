@@ -89,6 +89,7 @@ mock.module('../prompts/session-permission-prompt', () => ({
 let composerProps: Record<string, unknown> | undefined;
 mock.module('../composer/composer', () => ({
   COMPOSER_SHELL_CLASS: '',
+  COMPOSER_RAISED_CARD_CLASS: '',
   Composer: (props: Record<string, unknown>) => {
     composerProps = props;
     return (

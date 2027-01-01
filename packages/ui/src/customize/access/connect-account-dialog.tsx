@@ -15,6 +15,7 @@ import { ArrowUpRightIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
+import { AudienceChoice } from '../../internal/components/audience-choice';
 import { useTranslations } from '../../i18n';
 import { useUiViewer } from '../../providers/ui-provider';
 import { ConnectorLogo } from '../../internal/connector-logo/connector-logo';
@@ -24,7 +25,6 @@ import { Button } from '../../primitives/button';
 import { Label } from '../../primitives/label';
 import Loading from '../../primitives/loading';
 import { Modal, ModalBody, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '../../primitives/modal';
-import { RadioGroup, RadioGroupItem } from '../../primitives/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { isManagedConnectorProvider } from '../connectors/provider-label';
 import type { AccessLevel } from './access-level';
@@ -106,6 +106,7 @@ function ConnectAccountBody({
 }) {
   const t = useTranslations('agentConnections');
   const tSets = useTranslations('connectorPolicySets');
+  const tSharing = useTranslations('accessSharing');
   const name = connector.name ?? connector.slug;
   const project = useQuery({ queryKey: qk.project.detail(projectId), queryFn: () => getProjectDetail(projectId), ...contract('config') });
   const workspace = project.data?.project?.name ?? '';
@@ -157,17 +158,20 @@ function ConnectAccountBody({
           <p className="text-muted-foreground text-xs text-pretty">{t('accessHelp')}</p>
         </div>
         {agentServiceAccountId && canShareWithEveryone ? (
-          <RadioGroup value={reach} onValueChange={(v) => setReach(v as Reach)} className="gap-2" aria-label={t('whoMayUse')}>
-            <Label>{t('whoMayUse')}</Label>
-            <label className="flex items-center gap-2 text-sm">
-              <RadioGroupItem value="agent" />
-              {t('reachAgent', { agent: agentLabel })}
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <RadioGroupItem value="everyone" />
-              {workspace ? t('reachEveryone', { workspace }) : t('reachEveryoneShort')}
-            </label>
-          </RadioGroup>
+          <AudienceChoice<Reach>
+            label={tSharing('whoCanUse')}
+            value={reach}
+            onChange={setReach}
+            disabled={add.pending}
+            options={[
+              { value: 'agent', label: t('reachAgent', { agent: agentLabel }) },
+              {
+                value: 'everyone',
+                label: workspace ? t('reachEveryone', { workspace }) : t('reachEveryoneShort'),
+                description: tSharing('everyoneMeta'),
+              },
+            ]}
+          />
         ) : null}
       </ModalBody>
       <ModalFooter>

@@ -124,9 +124,13 @@ if (SENTRY_DSN) {
       ],
 
       // Opaque third-party vendor scripts outside our build pipeline — their
-      // parse-time SyntaxErrors in old browsers are unfixable from here.
+      // errors (such as parse-time SyntaxErrors in old browsers) are unfixable
+      // from here. Matched against the throwing frame only.
       denyUrls: [
         /^https:\/\/www\.googletagmanager\.com\//,
+        // Leadfeeder's document click handler calls `target.closest()` without
+        // checking for an Element, so a crawler's click on `document` throws.
+        /^https:\/\/sc\.lfeeder\.com\//,
       ],
     }),
   );

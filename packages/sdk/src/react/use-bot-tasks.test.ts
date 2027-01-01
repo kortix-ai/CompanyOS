@@ -416,7 +416,7 @@ describe('suggestions', () => {
     const m = useUpdateBotTask('P1') as unknown as M;
     const context = await m.onMutate({ taskId: S1, input: { state: 'started' } });
     expect(lists().open.tasks).toHaveLength(2);
-    m.onError(new Error('409 bot_task_limit'), { taskId: S1, input: { state: 'started' } }, context);
+    m.onError(new Error('409 bot_task_exists'), { taskId: S1, input: { state: 'started' } }, context);
     expect(lists()).toEqual(before);
   });
 

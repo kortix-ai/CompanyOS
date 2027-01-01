@@ -1,11 +1,15 @@
+import { drainCostReadQueries } from '../shared/cost-read-guard';
 /**
  * The bridge from a Hono request to an IAM `Actor`: what the auth middleware
  * put on the context, folded into the plain values `iam/` authorizes. The
- * Actor type and the out-of-band builders (`actorForUser`, `actorForToken`, …)
- * live in `iam/actor.ts`, which re-exports these three.
+ * The Actor type and token classification live in the leaf
+ * `iam/token-credential.ts`, which breaks the import cycle with `iam/actor.ts`;
+ * the out-of-band builders (`actorForUser`, `actorForToken`, …) live in
+ * `iam/actor.ts`.
  */
 import type { Context } from 'hono';
-import { tokenCredential, type Actor, type TokenBinding } from '../iam/actor';
+import type { TokenBinding } from '../types';
+import { tokenCredential, type Actor } from '../iam/token-credential';
 import { callerKortixSessionId } from './caller-session';
 import { requestClientIp } from './client-ip';
 import { enforceSessionPolicy } from './session-gate';
@@ -60,6 +64,7 @@ export async function buildActor(c: Context, accountIdOverride?: string): Promis
     return {
       userId,
       accountId,
+      ...(seeded?.tokenId === tokenId ? { validatedBinding: seeded } : {}),
       credential: await tokenCredential(
         tokenId,
         accountId,
@@ -135,7 +140,7 @@ export async function actorOf(c: Context, accountId: string): Promise<Actor> {
   // subtrees (design.md §3.2 C4, finding 12): a revoked browser session gets
   // `401 session_token_revoked` here. Memoized per request and account, and
   // run beside the actor build so it adds no depth.
-  const [actor] = await Promise.all([actorFor(c, accountId), enforceSessionPolicy(c, accountId)]);
+  const [actor] = await drainCostReadQueries([actorFor(c, accountId), enforceSessionPolicy(c, accountId)]);
   return actor ?? { userId: '', accountId, credential: { kind: 'jwt' }, ctx: {} };
 }
 

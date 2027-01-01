@@ -33,11 +33,11 @@ const SETTINGS_SEGMENTS = new Set(['admin', 'customize', 'members', 'settings'])
 
 /**
  * The place a route belongs to, when the route alone decides it:
- * - an agent's own page (`/admin/agents/<name>`) or its direct messages
+ * - an agent's own page (`/settings/agents/<name>`) or its direct messages
  *   (`/dm/<name>`) is that agent;
  * - a session (`/sessions/<id>`) is the session's agent, which the caller
  *   reads: `'session'`;
- * - workspace settings (the rest of `/admin`) is the project;
+ * - workspace settings (the rest of `/settings`) is the project;
  * - a shared page, the home and an unknown page decide nothing: `null`.
  */
 export function routePlace(pathname: string | null | undefined, projectId: string): RailPlace | 'session' | null {
@@ -48,7 +48,7 @@ export function routePlace(pathname: string | null | undefined, projectId: strin
   const rest = pathname.slice(at + marker.length).split(/[?#]/)[0]!.split('/').filter(Boolean);
   const [first, second, third] = rest;
   if (!first) return null;
-  if (first === 'admin' && second === 'agents' && third) return { kind: 'agent', name: safeDecode(third) };
+  if ((first === 'settings' || first === 'admin') && second === 'agents' && third) return { kind: 'agent', name: safeDecode(third) };
   if (first === 'dm' && second) return { kind: 'agent', name: safeDecode(second) };
   if (first === 'sessions' && second) return 'session';
   if (SETTINGS_SEGMENTS.has(first)) return PROJECT_PLACE;

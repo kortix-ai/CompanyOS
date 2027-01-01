@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { driveFolderHref, drivePathFromParam, drivePathToParam, driveUrlWithPath } from './drive-path-param';
+import { driveFileHref, driveFolderHref, drivePathFromParam, drivePathToParam, driveUrlWithPath } from './drive-path-param';
 
 const ME = '/Users/ana';
 
@@ -56,4 +56,13 @@ describe('Drive ?path= value', () => {
     expect(drivePathToParam(`x${slashes}a`, ME)).toBe(`x${slashes}a`);
     expect(performance.now() - started).toBeLessThan(500);
   });
+});
+
+
+test('a file link keeps the Drive folder and escapes the filename separately', () => {
+  expect(driveFileHref('p', '/Project/Memory/Sales & support.md')).toBe(
+    '/workspaces/p/drive?path=Project/Memory&file=Sales+%26+support.md',
+  );
+  expect(driveFileHref('p', '/Wiki.md')).toBe('/workspaces/p/drive?file=Wiki.md');
+  expect(driveFileHref('p', '/Project/Memory/')).toBeNull();
 });

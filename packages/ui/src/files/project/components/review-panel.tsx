@@ -43,12 +43,18 @@ export interface DateGroup<T> {
 }
 
 /**
- * Bucket newest-first items under Today / Yesterday / This week / "Month Year".
+ * Bucket newest-first items under Today / Yesterday / This week / "Month Year",
+ * in the reader's language: `t` reads `sidebar.filter.section`.
  *
  * One generic implementation. Both panels shipped a byte-identical private
  * copy of this, differing only in how they read a timestamp off the item.
  */
-export function groupByDate<T>(items: T[], timestampOf: (item: T) => number): DateGroup<T>[] {
+export function groupByDate<T>(
+  items: T[],
+  timestampOf: (item: T) => number,
+  locale: string,
+  t: (key: 'today' | 'yesterday' | 'week') => string,
+): DateGroup<T>[] {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const yesterday = new Date(today.getTime() - 86_400_000);
@@ -59,10 +65,10 @@ export function groupByDate<T>(items: T[], timestampOf: (item: T) => number): Da
     const d = new Date(timestampOf(item));
     const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
     let label: string;
-    if (day.getTime() >= today.getTime()) label = 'Today';
-    else if (day.getTime() >= yesterday.getTime()) label = 'Yesterday';
-    else if (day.getTime() >= thisWeekStart.getTime()) label = 'This week';
-    else label = d.toLocaleDateString(undefined, { year: 'numeric', month: 'long' });
+    if (day.getTime() >= today.getTime()) label = t('today');
+    else if (day.getTime() >= yesterday.getTime()) label = t('yesterday');
+    else if (day.getTime() >= thisWeekStart.getTime()) label = t('week');
+    else label = d.toLocaleDateString(locale, { year: 'numeric', month: 'long' });
     if (!groups.has(label)) groups.set(label, []);
     groups.get(label)!.push(item);
   }

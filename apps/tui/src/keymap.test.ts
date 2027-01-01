@@ -1,13 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { KeyEvent } from '@opentui/core';
+import { Glob } from 'bun';
 
+import { matchesAccountBinding } from './features/account/index.ts';
 import { ACCOUNT_KEYS } from './features/account/keys.ts';
 import { APPROVALS_KEYS } from './features/approvals/keys.ts';
 import { APPS_KEYS } from './features/apps/keys.ts';
 import { ARTIFACTS_KEYS } from './features/artifacts/keys.ts';
 import { AUDIT_KEYS } from './features/audit/keys.ts';
-import { AGENTS_KEYS } from './features/agents/keys.ts';
+import { AGENTS_KEYS, matchesAgentsBinding } from './features/agents/keys.ts';
 import { CUSTOMIZE_KEYS } from './features/customize/keys.ts';
 import { PROVIDERS_KEYS } from './features/providers/keys.ts';
 import { CONNECT_KEYS, CONNECTORS_KEYS } from './features/connectors/keys.ts';
@@ -16,17 +18,18 @@ import { FILES_KEYS } from './features/files/keys.ts';
 import { GOALS_KEYS } from './features/goals/keys.ts';
 import { INBOX_KEYS } from './features/inbox/keys.ts';
 import { LINKS_KEYS } from './features/links/keys.ts';
+import { matchesLoginBinding } from './features/login/index.ts';
 import { LOGIN_KEYS } from './features/login/keys.ts';
 import { LOOPS_KEYS } from './features/loops/keys.ts';
 import { MEMORY_KEYS } from './features/memory/keys.ts';
 import { PORTS_KEYS } from './features/ports/keys.ts';
 import { REPO_KEYS } from './features/repo/keys.ts';
 import { REVIEW_KEYS } from './features/review/keys.ts';
-import { COMPOSER_KEYMAP } from './features/session/composer/keys.ts';
+import { COMPOSER_KEYMAP, matchesComposerBinding } from './features/session/composer/keys.ts';
 import { TRANSCRIPT_KEYS } from './features/session/transcript/keys.ts';
 import { SIDEBAR_KEYS } from './features/sidebar/keys.ts';
 import { SPACES_KEYS } from './features/spaces/keys.ts';
-import { TERMINAL_KEYMAP } from './features/terminal/keys.ts';
+import { TERMINAL_KEYMAP, matchesTerminalBinding } from './features/terminal/keys.ts';
 import {
   KEYMAP,
   SCOPE_ORDER,
@@ -182,6 +185,50 @@ describe('allBindings', () => {
   // The whole app must be reachable from the one table the help overlay reads.
   test('memoization returns the same array', () => {
     expect(allBindings()).toBe(allBindings());
+  });
+});
+
+describe('import order', () => {
+  // A worker has a module registry of its own, so each key table gets to be the
+  // first module a program evaluates: what a test of one feature does.
+  test('the registry is whole and in order whichever key table loads first', async () => {
+    const tables = [...new Glob('features/**/keys.ts').scanSync(import.meta.dir)].sort();
+    expect(tables).toContain('features/terminal/keys.ts');
+    const expected = allBindings().map((binding) => [binding.id, formatBinding(binding)]);
+    const load = (entry: string) =>
+      new Promise<unknown>((resolve, reject) => {
+        const source = `
+          await import(${JSON.stringify(`${import.meta.dir}/${entry}`)});
+          const { allBindings, hintFor } = await import(${JSON.stringify(`${import.meta.dir}/keymap.ts`)});
+          postMessage(allBindings().map((binding) => [binding.id, hintFor(binding.id)]));
+          process.exit();`;
+        const url = URL.createObjectURL(new Blob([source], { type: 'application/typescript' }));
+        const worker = new Worker(url);
+        worker.onmessage = ({ data }) => resolve(data);
+        worker.onerror = ({ message }) => reject(new Error(`${entry}: ${message}`));
+      });
+    for (const registry of await Promise.all([...tables, 'keymap.ts'].map(load))) {
+      expect(registry).toEqual(expected);
+    }
+  });
+});
+
+describe('a feature table answers like the registry', () => {
+  test('macOS Option characters are Alt chords; an Option character is typed text in the composer', () => {
+    const option = (char: string) => key(char, { sequence: char });
+    expect(matchesTerminalBinding(option('∆'), 'terminal.leave')).toBe(true);
+    expect(matchesBinding(option('∆'), 'terminal.leave')).toBe(true);
+    expect(matchesBinding(option('†'), 'panel.terminal')).toBe(true);
+    expect(matchesComposerBinding(option('µ'), 'composer.model')).toBe(false);
+    expect(matchesComposerBinding(key('m', { meta: true }), 'composer.model')).toBe(true);
+  });
+
+  test('a doubled Esc closes a feature screen too', () => {
+    const esc = key('escape', { meta: true });
+    expect(matchesAgentsBinding(esc, 'close')).toBe(true);
+    expect(matchesLoginBinding(esc, 'login.cancel')).toBe(true);
+    expect(matchesAccountBinding(esc, 'account.back')).toBe(true);
+    expect(matchesAgentsBinding(esc, 'no.such.binding')).toBe(false);
   });
 });
 

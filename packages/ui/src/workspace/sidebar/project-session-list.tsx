@@ -1,7 +1,8 @@
 'use client';
 
+import { isSlackSession } from '@kortix/shared/session/session-starter';
 import { newSessionHref, sessionIdFromPath, uiRoutes } from '../../lib/routes';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import {
@@ -189,7 +190,7 @@ interface ProjectSessionListProps {
 }
 
 const SESSION_RELATIVE_TIME_CLASS =
-  'text-muted-foreground block w-10 min-w-10 max-w-10 shrink-0 truncate text-right text-xs tabular-nums';
+  'text-muted-foreground block min-w-10 shrink-0 text-right text-xs whitespace-nowrap tabular-nums';
 
 /** The same trigger on a device that cannot hover (touch).
  *
@@ -445,12 +446,22 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const toggleExpanded = useSessionExpandedStore((state) => state.toggleExpanded);
   const setExpanded = useSessionExpandedStore((state) => state.setExpanded);
 
-  // The session you are in is never hidden: its parent opens, and so does the
-  // section it lives in, once per session you navigate to.
+  // The session you are in is never folded away: its parent opens, and so does
+  // the section that lists it, once per session you navigate to.
   const viewerId = useUiViewerId();
   const { data: activeRow } = useProjectSession(projectId, activeSessionId ?? undefined);
   const activeParentId = activeRow ? sessionParentId(activeRow) : null;
-  const activeSection = activeRow ? starterSectionOf(activeRow, viewerId ?? null) : null;
+  const sourceFilters = useSessionFilterStore(selectSourceFilters(projectId));
+  // The sidebar leaves Slack-started sessions out until Filters → Source → Slack adds them (KRTX-5921).
+  const showSlack = sourceFilters.includes('slack');
+  // Picking a source opens Automated, the group that holds most of them: a pick never looks like it found nothing.
+  const pickedSources = useRef(sourceFilters.length);
+  useEffect(() => {
+    if (sourceFilters.length > pickedSources.current) setExpanded(projectId, 'section:automated', true);
+    pickedSources.current = sourceFilters.length;
+  }, [projectId, sourceFilters.length, setExpanded]);
+  const activeSection =
+    activeRow && (showSlack || !isSlackSession(activeRow)) ? starterSectionOf(activeRow, viewerId ?? null) : null;
   useEffect(() => {
     if (activeParentId) setExpanded(projectId, activeParentId, true);
     if (activeSection) setExpanded(projectId, `section:${activeSection}`, true);
@@ -527,7 +538,6 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const groupMode = useSessionFilterStore(selectGroupMode(projectId));
   const orderMode = useSessionFilterStore(selectOrderMode(projectId));
   const statusFilters = useSessionFilterStore(selectStatusFilters(projectId));
-  const sourceFilters = useSessionFilterStore(selectSourceFilters(projectId));
   const hiddenSections = useSessionFilterStore(selectHiddenSections(projectId));
   const collapsedSections = useSessionFilterStore(selectCollapsedSections(projectId));
   const collapsedSectionIds = useMemo(() => new Set(collapsedSections), [collapsedSections]);
@@ -590,7 +600,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const passesFacets = useCallback(
     (session: ProjectSession) =>
       matchesStatusFilters(session, statusFilters) &&
-      matchesSourceFilters(session, sourceFilters, tI18nComplete),
+      matchesSourceFilters(session, sourceFilters, tI18nComplete, true),
     [statusFilters, sourceFilters, tI18nComplete],
   );
   const visiblePinned = useMemo(
@@ -612,14 +622,25 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
     () => automatedQuery.sessions.filter(unpinned),
     [automatedQuery.sessions, unpinned],
   );
-  const otherCount =
-    sharedQuery.sessions.length + automatedQuery.sessions.length + pinnedQuery.sessions.length;
+  // Every loaded row once (a pinned one is in two lists): what Filters counts and lists sources from.
+  const loaded = useMemo(
+    () => [
+      ...new Map(
+        [...sessions, ...sharedQuery.sessions, ...automatedQuery.sessions, ...pinnedQuery.sessions].map(
+          (session) => [session.session_id, session] as const,
+        ),
+      ).values(),
+    ],
+    [sessions, sharedQuery.sessions, automatedQuery.sessions, pinnedQuery.sessions],
+  );
   const visibleOtherCount = visibleShared.length + visibleAutomated.length + visiblePinned.length;
 
   const resolvedViewState = resolveSessionListViewState({
     hasData: data !== undefined,
     isError,
-    totalCount: sessions.length + otherCount,
+    // Slack sessions the list leaves out do not count: over them alone it is empty, not filtered,
+    // and with a next page it offers Load more.
+    totalCount: showSlack ? loaded.length : loaded.filter((session) => !isSlackSession(session)).length,
     visibleCount: visibleSessions.length + visibleOtherCount,
     serverFiltered: labels !== undefined,
     scanning:
@@ -681,7 +702,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
       listActions, groupActions, startSessionDrag, restartMutation, stopMutation, forkSession, tI18nComplete,
     };
   });
-  const renderSessionNode = (session: ProjectSession, nested: boolean, inSharedGroup = false) => {
+  const renderSessionNode = (session: ProjectSession, nested: boolean, inSharedGroup = false, inAutomatedGroup = false) => {
     const href = uiRoutes().session(session.project_id, session.session_id);
     const isActive = activeSessionId === session.session_id;
     const isSwitchTarget = switchingToSessionId === session.session_id;
@@ -712,6 +733,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
           }}
           displayTitle={nested ? subagentTitle(getSessionDisplayTitle(session)) : getSessionDisplayTitle(session)}
           inSharedGroup={inSharedGroup}
+          inAutomatedGroup={inAutomatedGroup}
           spawned={nested}
           subagentCount={children.length}
           spawnedCount={spawnedCount}
@@ -874,6 +896,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
             section={section}
             projectId={projectId}
             sessions={sessions}
+            facetSessions={loaded}
             reviewCountBySession={needsYouBySession}
             showHeader={grouped.showHeaders}
             open={!collapsedSectionIds.has(section.id)}
@@ -904,7 +927,8 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
           sessions={visibleAutomated}
           open={expandedIdSet.has('section:automated')}
           onToggle={() => toggleExpanded(projectId, 'section:automated')}
-          renderNode={(session) => renderSessionNode(session, false)}
+          // The heading says what started them; the hover card and Filters → Source name which one.
+          renderNode={(session) => renderSessionNode(session, false, false, true)}
           caretOnHover
         />
         {/* The first chat never leaves. It is the oldest conversation, so it
@@ -1016,6 +1040,8 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
         <SessionListHeader
           projectId={projectId}
           sessions={sessions}
+          facetSessions={loaded}
+          hasSessions={loaded.length > 0}
           reviewCountBySession={needsYouBySession}
           onMenuOpenChange={holdPeek}
           onNewGroup={groupsEnabled ? () => setGroupCreate({ fileSessionId: null }) : undefined}
@@ -1084,10 +1110,12 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
  *  same horizontal padding. The label is the trigger of the list's disclosure
  *  (a caret on hover, the sidebar row's rounded hover fill); the full sessions
  *  page is the first item of the `⋯` menu (`SessionFilterMenu`), which appears
- *  whenever there is at least one session. */
+ *  whenever a session is loaded, also one the list leaves out, or a filter is on. */
 function SessionListHeader({
   projectId,
   sessions,
+  facetSessions,
+  hasSessions,
   reviewCountBySession,
   onMenuOpenChange,
   onNewGroup,
@@ -1100,6 +1128,10 @@ function SessionListHeader({
   /** A filter narrows the list: the button shows a dot, and the view options stay when the list is empty, so the person can clear it. */
   filtered?: boolean;
   sessions: ProjectSession[];
+  /** Every loaded row, Shared and Automated too: what the menu's Status and Source count. */
+  facetSessions: ProjectSession[];
+  /** Any section has a loaded session, listed or not: the menu is the way to the hidden ones. */
+  hasSessions: boolean;
   reviewCountBySession: Record<string, number>;
   onMenuOpenChange: (open: boolean) => void;
   /** Open the New group dialog; absent while `session_groups` is off. */
@@ -1131,6 +1163,7 @@ function SessionListHeader({
         <SessionFilterMenu
           projectId={projectId}
           sessions={sessions}
+          facetSessions={facetSessions}
           reviewCountBySession={reviewCountBySession}
           // In the panel's title row the button sits at the right edge: the menu opens below it.
           side={filterSlot ? 'bottom' : undefined}
@@ -1215,9 +1248,9 @@ function SessionListHeader({
           </Button>
         </Hint>
       )}
-      {(sessions.length > 0 || filtered) && !filterSlot && filterMenu}
+      {(hasSessions || filtered) && !filterSlot && filterMenu}
       {/* The rail's panel title row holds the button: always shown there, at the row's right edge. */}
-      {(sessions.length > 0 || filtered) && filterSlot ? createPortal(filterMenu, filterSlot) : null}
+      {(hasSessions || filtered) && filterSlot ? createPortal(filterMenu, filterSlot) : null}
     </div>
   );
 }
@@ -1226,6 +1259,8 @@ interface SessionListSectionProps {
   section: SessionSection;
   projectId: string;
   sessions: ProjectSession[];
+  /** Every loaded row, Shared and Automated too: what the menu's Status and Source count. */
+  facetSessions: ProjectSession[];
   reviewCountBySession: Record<string, number>;
   showHeader: boolean;
   open: boolean;
@@ -1246,6 +1281,7 @@ function SessionListSection({
   section,
   projectId,
   sessions,
+  facetSessions,
   reviewCountBySession,
   showHeader,
   open,
@@ -1301,6 +1337,7 @@ function SessionListSection({
           <SessionSectionMenu
             projectId={projectId}
             sessions={sessions}
+            facetSessions={facetSessions}
             reviewCountBySession={reviewCountBySession}
           />
         </div>
@@ -1326,10 +1363,13 @@ function SessionListSection({
 function SessionSectionMenu({
   projectId,
   sessions,
+  facetSessions,
   reviewCountBySession,
 }: {
   projectId: string;
   sessions: ProjectSession[];
+  /** Every loaded row, Shared and Automated too: what the menu's Status and Source count. */
+  facetSessions: ProjectSession[];
   reviewCountBySession: Record<string, number>;
 }) {
   const t = useTranslations('sidebar');
@@ -1365,6 +1405,7 @@ function SessionSectionMenu({
         <SessionFilterMenu
           projectId={projectId}
           sessions={sessions}
+          facetSessions={facetSessions}
           reviewCountBySession={reviewCountBySession}
           align="start"
         />
@@ -1453,7 +1494,7 @@ function StarterSection({
   const t = useTranslations('sidebar');
   // A section with no row yet but a next page stays, with its Load more: the
   // rows the viewer can see may sit past the first pages (KRTX-1727).
-  if (query.sessions.length === 0 && !query.hasNextPage) return null;
+  if (sessions.length === 0 && !query.hasNextPage) return null;
   return (
     <Disclosure
       open={open}
@@ -1654,6 +1695,8 @@ interface ProjectSessionRowProps {
   canShowHoverCard: boolean;
   /** The row sits under the Shared group header, which already says it: no share icon. */
   inSharedGroup?: boolean;
+  /** Under the Automated heading: the row does not repeat what started it. */
+  inAutomatedGroup?: boolean;
 }
 
 const NO_CHANGE_REQUESTS: ProjectSessionRowProps['changeRequests'] = [];
@@ -1711,11 +1754,13 @@ function ProjectSessionRow({
   sessionGoal,
   canShowHoverCard,
   inSharedGroup = false,
+  inAutomatedGroup = false,
 }: ProjectSessionRowProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const t = useTranslations('sidebar');
   const tPinArchive = useTranslations('sidebar.pinArchive');
   const tGroups = useTranslations('sidebar.sessionGroups');
+  const tSpaces = useTranslations('sessionSpaces');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuMounted = useMountAfterOpen(menuOpen);
   const descriptionId = useId();
@@ -1736,7 +1781,7 @@ function ProjectSessionRow({
   // The starter of the RUN, from the server's `initiator`. The viewer's own
   // runs show no mark: it is everyone else's and the automations' that need one.
   const starter = useSessionStarter(session);
-  const showStarter = !starter.isViewer;
+  const showStarter = !starter.isViewer && !inAutomatedGroup;
 
   // Resolved here, not left to the children, for two reasons: the strip must not
   // render at all when it is empty (an empty flex item still draws the row's
@@ -2020,7 +2065,7 @@ function ProjectSessionRow({
               >
                 <Share />
                 {session.can_manage_sharing !== false
-                  ? 'Share'
+                  ? tSpaces('share')
                   : tI18nComplete.raw('textadc01d813da0')}
               </DropdownMenuItem>
               {/* The viewer's own list, so anyone who can open the session.
@@ -2166,8 +2211,9 @@ function ProjectSubsessionRow({
   createdAt: number | null;
   updatedAt: number | null;
 }) {
+  const locale = useLocale();
   const relative = updatedAt
-    ? shortRelative(formatDistanceToNowStrict(new Date(updatedAt), { addSuffix: false }))
+    ? shortRelative(formatDistanceToNowStrict(new Date(updatedAt), { addSuffix: false }), locale)
     : '';
 
   return (

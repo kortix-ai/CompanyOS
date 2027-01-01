@@ -7,10 +7,11 @@
  * Drive is agent-first: there is no project-wide Company layer, and a public
  * channel's folder is granted to nobody (project admins reach it by role).
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { accountMembers, accounts, memoryThreadLoads, projectSessions, projectSpaces, projects, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { ensurePersonalFolder, ensureProjectDrive } from '../drives/service';
+import { DriveStorageError } from '../drives/volumes';
 import { pageIdOf } from '../memory/files';
 import { resolveLayer, type Viewer } from '../memory/layers';
 import { searchMemory } from '../memory/search';
@@ -146,6 +147,26 @@ describe('the turn list and "Used memory"', () => {
     expect(turn.system).not.toContain('MEMORY.md');
     // Another prompter (a manager) never gets the owner's DM.
     expect((await memoryTurnContext(PROJECT, PRIVATE_THREAD, SAM))!.system).not.toContain('Your memory with');
+  });
+
+  test('a personal page that cannot be read stays listed and drops nothing else; a page longer than a delete receipt is not read', async () => {
+    volume.put(`${priyaFolder}/Memory/writer/unreadable.md`, '# Unreadable\n');
+    volume.put(`${priyaFolder}/Memory/writer/long.md`, `# Long\n\n${'x'.repeat(2_000)}\n`);
+    const reads: string[] = [];
+    const read = spyOn(volume, 'read').mockImplementation(async (_drive, path) => {
+      reads.push(path);
+      throw new DriveStorageError(503, 'storage is down');
+    });
+    try {
+      const { system } = (await memoryTurnContext(PROJECT, PRIVATE_THREAD, PRIYA))!;
+      expect(system).toContain('- pricing (decisions/pricing.md)');
+      expect(system).toContain('- unreadable (writer/unreadable.md)');
+      expect(system).toContain('- long (writer/long.md)');
+      expect(reads).not.toContain(`${priyaFolder}/Memory/writer/long.md`);
+    } finally {
+      read.mockRestore();
+      for (const name of ['unreadable', 'long']) volume.files.delete(`${priyaFolder}/Memory/writer/${name}.md`);
+    }
   });
 
   test('a thread with no recorded mounts is told the folders are not mounted', async () => {

@@ -28,6 +28,8 @@ mock.module('@/components/kortix/text-shimmer', () => ({
   ToolMotionContext,
 }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
+mock.module('@/components/markdown/markdown-text', () => ({ MarkdownText: host('text') }));
+mock.module('@/lib/utils/fonts', () => ({ FONT_FAMILY: { regular: 'Roobert-Regular' } }));
 mock.module('@/lib/icons', () => ({
   ArrowClockwiseIcon: none,
   CalendarDotsIcon: none,
@@ -92,6 +94,7 @@ mock.module('../shared/surface', () => ({
   ToolCaret: none,
   ToolCopyButton: none,
   ToolDetailContext: React.createContext(null),
+  ToolDetailFallbackContext: React.createContext(null),
   ToolIconSlot: none,
   ToolRowVariantContext: React.createContext({ chain: false, hideIcon: false }),
   ToolScroll: Passthrough,

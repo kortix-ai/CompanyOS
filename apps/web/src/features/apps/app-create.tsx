@@ -47,7 +47,7 @@ export function AppCreate({
 }) {
   const t = useTranslations('appCreate');
   const beforeSend = useProjectSendGate(projectId);
-  const { send, sending, draftHandoffScope } = useProjectHomeSend(projectId, { beforeSend });
+  const { send, sending, cancelSend, draftHandoffScope } = useProjectHomeSend(projectId, { beforeSend });
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
   const metaSelected = isMyKortixAgentName(selectedAgent);
   const [kind, setKind] = useState<AppCreateKind>(kinds.includes(initialKind) ? initialKind : kinds[0]);
@@ -91,6 +91,7 @@ export function AppCreate({
           projectId={projectId}
           draftHandoffScope={draftHandoffScope}
           isSending={sending}
+          onCancelSend={cancelSend}
           disabled={sending}
           clearOnSend={false}
           autoFocus={autoFocus}

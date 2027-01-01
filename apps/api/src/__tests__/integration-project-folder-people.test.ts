@@ -23,6 +23,7 @@
  * restore: 403 `restore_crosses_project_folder`.
  */
 import { describe, expect, test } from 'bun:test';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
   ACCOUNT,
@@ -33,6 +34,11 @@ import {
   HALF,
   installProjectFolderAccessSuite,
   list,
+  keys,
+  MADE,
+  MAINTAINER,
+  PROJECT,
+  SHARED,
   listed,
   MEMBER,
   move,
@@ -49,7 +55,9 @@ import {
   WRITER,
 } from './helpers/project-folder-access';
 
-const { headOf, platinum } = await import('./helpers/config-import');
+const { app } = await import('../index');
+const { memoryStoreTurn } = await import('../memory/store-turn');
+const { headOf, platinum, putFakeFile } = await import('./helpers/config-import');
 const { accounts } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { invalidateSessionOversight } = await import('../iam/session-oversight');
@@ -122,6 +130,45 @@ describe('the folder itself stays; its content follows its access', () => {
     expect((await upload(HALF, '/Project/Memory/drafts/today.md', 'today\n')).status).toBe(403);
     expect((await remove(READER, '/Project/Memory/notes.md')).status).toBe(403);
   });
+});
+
+test('a plain Markdown Files edit reaches the real memory CLI and next-turn index', async () => {
+  await setProject({ configVolume: true, made: true, memoryV2: true });
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
+  const path = '/Project/Memory/manual-files-note.md';
+  const project = { accountId: ACCOUNT, projectId: PROJECT, metadata: { experimental: { memory_v2: true, config_volume: true }, project_folder: MADE } };
+  const index = () => memoryStoreTurn(project, SHARED, MAINTAINER, 'helper', undefined, 5_000).then((parts) => parts.join('\n'));
+  const cli = async () => {
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, '../../../cli/src/index.ts'), 'memory', 'ls', '--store', 'workspace', '--json'], {
+      cwd: '/tmp', stdout: 'pipe', stderr: 'pipe', env: { ...process.env, KORTIX_TOKEN: keys[WRITER], KORTIX_PROJECT_ID: PROJECT,
+        KORTIX_API_URL: `${server.url.origin}/v1`, KORTIX_FEATURE_FLAGS: 'memory_v2', KORTIX_NO_UPDATE_CHECK: '1',
+        KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', KORTIX_CONFIG_FILE: `/tmp/${PROJECT}.json`, KORTIX_AUTH_FILE: `/tmp/${PROJECT}-auth.json` },
+    });
+    const [exit, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect(exit, stderr).toBe(0);
+    return JSON.parse(stdout);
+  };
+  const wasShared = platinum.sharedDrives;
+  platinum.sharedDrives = true;
+  try {
+    expect(await index()).not.toContain('manual-files-note');
+    expect((await cli()).entries.some((entry: { name: string }) => entry.name === 'manual-files-note')).toBe(false);
+    expect((await upload(WRITER, path, '# Manual Files note\n\nFirst synthetic text.')).status).toBe(200);
+    expect(await cli()).toMatchObject({ entries: expect.arrayContaining([expect.objectContaining({ name: 'manual-files-note', title: 'Manual Files note', type: 'note', path })]) });
+    expect(await index()).toContain('manual-files-note — First synthetic text.');
+    // Same-size edits: even an unchanged/coarse mtime cannot hide a new file version.
+    expect((await upload(WRITER, path, '# Manual Files note\n\nAfter synthetic text.')).status).toBe(200);
+    expect(await cli()).toMatchObject({ entries: expect.arrayContaining([expect.objectContaining({ name: 'manual-files-note', description: 'After synthetic text.' })]) });
+    expect(await index()).toContain('manual-files-note — After synthetic text.');
+    // The mounted writer does not go through the Files route to signal an invalidation.
+    putFakeFile(volumeName, path, Buffer.from('# Manual Files note\n\nMount synthetic text.'));
+    expect(await index()).toContain('manual-files-note — Mount synthetic text.');
+  } finally {
+    await remove(WRITER, path);
+    platinum.sharedDrives = wasShared;
+    await setProject({ configVolume: true, made: true });
+    await server.stop(true);
+  }
 });
 
 describe('nobody shares /Project', () => {

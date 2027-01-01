@@ -21,6 +21,7 @@ import type { StopReason } from '../stop-reason';
 import {
   type ReapCandidate,
   claimExpiredSandboxStop,
+  claimManualSandboxStop,
   releaseSandboxStopClaim,
 } from './box-queries';
 import { isAlreadyNotRunning, isLifecycleTransitionInProgress, isPlatinumTransportTimeout } from './policy';
@@ -313,6 +314,13 @@ export async function stopExpiredBox(
     // and stops locally.
     if (isProviderName(row.provider)) await getProvider(row.provider).stop(row.externalId, stopOptions);
   } catch (err) {
+    // A refused org write-budget request did not stop the box. Keep its active
+    // state and retry from fresh provider state on the next scheduled pass,
+    // rather than adding an immediate retry to the same throttled burst.
+    if (err instanceof PlatinumHttpError && err.status === 429) {
+      await releaseSandboxStopClaim(row.sandboxId, claimToken);
+      return 'skipped';
+    }
     if (isLifecycleTransitionInProgress(err)) {
       await releaseSandboxStopClaim(row.sandboxId, claimToken);
       return 'skipped';
@@ -344,4 +352,28 @@ export async function stopExpiredBox(
     now,
   });
   return 'stopped';
+}
+
+/**
+ * Stop a running box that still holds a folder its session lost
+ * (drives/service.ts `boundRevocation`), whatever turn it runs: the program
+ * that keeps the folder runs in that turn. Its memory is discarded, so no
+ * process with the folder open comes back. Its files stay, and it wakes like
+ * any stopped box. Throws when the provider does not confirm the stop.
+ */
+export async function stopBoxHoldingLostFolder(row: StoppableBox): Promise<void> {
+  const now = new Date();
+  const claimToken = randomUUID();
+  // Another stop owns the box already.
+  if (!(await claimManualSandboxStop(row.sandboxId, claimToken, now))) return;
+  await abortLiveTurnBeforeStop({ sandboxId: row.sandboxId, externalId: row.externalId });
+  try {
+    await getProvider(row.provider).stop(row.externalId, { discardMemory: true });
+  } catch (err) {
+    if (!isAlreadyNotRunning(err)) {
+      await releaseSandboxStopClaim(row.sandboxId, claimToken);
+      throw err;
+    }
+  }
+  await applyStoppedState({ sandboxId: row.sandboxId, sessionId: row.sessionId, externalId: row.externalId, stopReason: 'folder_access_lost', now });
 }

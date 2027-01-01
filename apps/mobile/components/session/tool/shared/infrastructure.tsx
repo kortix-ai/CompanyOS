@@ -82,9 +82,11 @@ import {
 import { Pressable, View } from 'react-native';
 import type { ToolCallBlock, ToolOutcome } from '@kortix/sdk';
 import { RunningLoader, TextShimmer, ToolMotionContext } from '@/components/kortix/text-shimmer';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { DisclosureContent } from '@/components/session/chain-of-thought';
 import { Text } from '@/components/ui/text';
-import { MagnifyingGlassIcon, WarningCircleIcon, WarningIcon } from '@/lib/icons';
+import { WarningCircleIcon, WarningIcon } from '@/lib/icons';
+import { FONT_FAMILY } from '@/lib/utils/fonts';
 import { useDisclosureState } from '@/lib/session/disclosure-store';
 import {
   cleanErrorMessage,
@@ -100,7 +102,7 @@ import { ToolError } from '../tool-error';
 import { ToolMarkdown, ToolOutputCard } from './code-card';
 import { ToolResultCard } from './result-card';
 import { TURN_SPACE, TURN_TYPE, monoFont, useTurnPalette } from './styles';
-import { ToolDetailContext, ToolIconSlot, useToolRowVariant, type ToolIcon } from './surface';
+import { ToolDetailContext, ToolDetailFallbackContext, ToolIconSlot, useToolRowVariant, type ToolIcon } from './surface';
 
 // ─── Re-exports (web import parity) ──────────────────────────────────────────
 
@@ -121,6 +123,7 @@ export {
   ToolCaret,
   ToolCopyButton,
   ToolDetailContext,
+  ToolDetailFallbackContext,
   ToolIconSlot,
   ToolScroll,
   useToolCardFrame,
@@ -387,6 +390,7 @@ export function BasicTool({
   const outcome = useContext(ToolOutcomeContext);
   const activate = useContext(BoundActivateContext);
   const detail = useContext(ToolDetailContext);
+  const fallback = useContext(ToolDetailFallbackContext);
   const { chain } = useToolRowVariant();
   const { open, toggle } = useDisclosureState(disclosureId, { auto: defaultOpen, forceOpen, locked });
   const hasBody = Boolean(children);
@@ -411,7 +415,7 @@ export function BasicTool({
     return (
       <ToolDetailContext.Provider value="nested">
         <ToolOpenContext.Provider value>
-          {hasBody ? children : <ToolEmptyState message="No details" />}
+          {hasBody ? children : (fallback ?? <ToolEmptyState message="Nothing more to show" />)}
         </ToolOpenContext.Provider>
       </ToolDetailContext.Provider>
     );
@@ -495,8 +499,7 @@ export function ToolEmptyState({ message }: { message: string }) {
         padding: TURN_SPACE.cardPad,
       }}
     >
-      <MagnifyingGlassIcon size={TURN_SPACE.statusIcon} color={palette.muted40} />
-      <Text variant="muted" style={[TURN_TYPE.xs, { color: palette.muted40 }]}>
+      <Text variant="muted" style={[TURN_TYPE.sm, { color: palette.mutedForeground }]}>
         {message}
       </Text>
     </View>
@@ -517,7 +520,8 @@ function JsonFailureOutputCard({ failure }: { failure: ParsedJsonFailure; toolNa
   const palette = useTurnPalette();
   const summary = cleanErrorMessage(failure.errorSummary);
   const detail = failure.nestedMessage ? cleanErrorMessage(failure.nestedMessage) : undefined;
-  const body = TURN_TYPE.xsRelaxed;
+  // The font `font-roobert` gave the old `Text`: iOS's native text view reads no `className`.
+  const body = [TURN_TYPE.xsRelaxed, { fontFamily: FONT_FAMILY.regular }];
 
   return (
     <View
@@ -544,18 +548,18 @@ function JsonFailureOutputCard({ failure }: { failure: ParsedJsonFailure; toolNa
         <WarningCircleIcon size={TURN_SPACE.caret} color={palette.destructive} />
       </View>
       <View style={{ flex: 1, minWidth: 0, rowGap: webSpace(1) }}>
-        <Text variant="muted" selectable style={[body, { color: palette.foreground90 }]}>
+        <MarkdownText selectable style={[body, { color: palette.foreground90 }]}>
           {summary}
-        </Text>
+        </MarkdownText>
         {detail && detail !== summary ? (
-          <Text variant="muted" selectable style={[body, { color: palette.mutedForeground }]}>
+          <MarkdownText selectable style={[body, { color: palette.mutedForeground }]}>
             {detail}
-          </Text>
+          </MarkdownText>
         ) : null}
         {failure.hint ? (
-          <Text variant="muted" selectable style={[body, { color: palette.muted80 }]}>
+          <MarkdownText selectable style={[body, { color: palette.muted80 }]}>
             {failure.hint.trim()}
-          </Text>
+          </MarkdownText>
         ) : null}
       </View>
       {typeof failure.status === 'number' ? (
@@ -589,13 +593,12 @@ export function RawOutputBlock({ output, maxChars = RAW_OUTPUT_MAX_CHARS }: { ou
       {isMarkdown ? (
         <ToolMarkdown content={text} />
       ) : (
-        <Text
-          variant="muted"
+        <MarkdownText
           selectable
           style={[TURN_TYPE.xsRelaxed, { fontFamily: monoFont, color: palette.mutedForeground }]}
         >
           {text}
-        </Text>
+        </MarkdownText>
       )}
       {truncatedChars > 0 ? (
         <Text variant="muted" style={[TURN_TYPE.xs, { marginTop: TURN_SPACE.gap2, color: palette.muted40 }]}>

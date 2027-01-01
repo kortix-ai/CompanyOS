@@ -209,17 +209,23 @@ export function walletSeverity(state: AccountStateLike | null | undefined): Wall
  * same reason as `billingModalCopy`: the strings a user reads about billing are
  * a function of billing state, and a component that writes its own is a
  * component that can contradict the server.
+ *
+ * `mayTopUp` is `canOfferTopup`: only those plans sell one-off credits. Every
+ * other plan gets more credits by raising the plan, and the dialog the row
+ * opens says so (KRTX-5777).
  */
 export function walletAlertCopy(
   severity: Exclude<WalletSeverity, null>,
   tI18nComplete: UiTranslator,
+  mayTopUp: boolean,
 ): {
   label: string;
   action: string;
 } {
-  return severity === 'blocked'
-    ? { label: tI18nComplete.raw('textf1c24ec92034'), action: 'Add credits' }
-    : { label: tI18nComplete.raw('text9757b0277bb1'), action: 'Add credits' };
+  return {
+    label: tI18nComplete.raw(severity === 'blocked' ? 'textf1c24ec92034' : 'text9757b0277bb1'),
+    action: mayTopUp ? 'Add credits' : tI18nComplete.raw('text39b7ec1e8402'),
+  };
 }
 
 export interface BillingModalCopy {

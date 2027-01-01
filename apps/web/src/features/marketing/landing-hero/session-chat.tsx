@@ -5,9 +5,9 @@ import { BrandGlyph } from '@/features/marketing/kit/brand-glyph';
 import { cn } from '@kortix/ui';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
+import { useReducedMotion } from '@kortix/ui/internal/hooks/use-reduced-motion';
 import { SolidCheckIcon } from '@kortix/ui/internal/icons/solid-check-icon';
 import Loading from '@kortix/ui/loading';
-import { Switch } from '@kortix/ui/switch';
 import {
   CalendarDotsIcon,
   CaretDownIcon,
@@ -23,7 +23,6 @@ import {
   UsersIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { AppBoard, Composer, HeaderTools } from './session-window';
@@ -104,7 +103,7 @@ function Chat({ step, play }: { step: number; play: boolean }) {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
 
   const landed = useBeats(play, TIMES[step]);
-  const reduced = Boolean(useReducedMotion());
+  const reduced = useReducedMotion();
   const scroller = useRef<HTMLDivElement>(null);
   const settled = useRef(false);
 
@@ -120,7 +119,8 @@ function Chat({ step, play }: { step: number; play: boolean }) {
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    el.scrollTo({
+    // Some clients have no Element.scrollTo. A throw here replaces the whole page.
+    el.scrollTo?.({
       top: el.scrollHeight,
       behavior: settled.current && !reduced ? 'smooth' : 'auto',
     });
@@ -417,7 +417,14 @@ function TriggerCard({ className }: { className?: string }) {
           <span className="text-muted-foreground text-xs">{tMarketing('text914233b97ca1')}</span>
         </span>
         <span className="text-muted-foreground ml-auto font-mono text-xs">0 8 * * 1-5</span>
-        <Switch checked aria-label={tMarketing('textfb8d3b01db07')} tabIndex={-1} />
+        {/* A picture of the app's `Switch`, on: nothing here can be turned off. */}
+        <span
+          role="img"
+          aria-label={tMarketing('textfb8d3b01db07')}
+          className="bg-kortix-blue relative h-[20px] w-[34px] shrink-0 rounded-full"
+        >
+          <span className="absolute top-[2px] right-[2px] size-[16px] rounded-full bg-white shadow-sm" />
+        </span>
       </div>
       <p className="text-muted-foreground px-4 py-2 text-xs">{tMarketing('text3591d25578ce')}</p>
     </div>

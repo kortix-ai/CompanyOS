@@ -2,6 +2,7 @@ import { expect, mock } from 'bun:test';
 import { projectSessions, serviceAccounts, sessionLifecycleCommands } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { db } from '../shared/db';
+import { upsertResourceGrant } from '../iam/resource-grants';
 import type { AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
 
 // Neither an edited waiting message nor an approval resume starts a runtime.
@@ -18,8 +19,10 @@ async function queued(cell: AuthorizationMatrixCell) {
     ? (await db.select({ id: serviceAccounts.serviceAccountId }).from(serviceAccounts).where(eq(serviceAccounts.accountId, cell.accountId)))[0]?.id
     : cell.userId;
   if (!actor) throw new Error('Missing queued prompt author');
-  await db.update(projectSessions).set({ createdBy: actor, agentName: cell.caller === 'my-kortix' ? 'mykortix' : cell.sessionCaller ? 'fixture-agent' : 'mykortix' })
-    .where(eq(projectSessions.sessionId, sessionId));
+  const agentName = cell.sessionCaller && cell.caller !== 'my-kortix' ? 'fixture-agent' : 'mykortix';
+  if (cell.role !== 'none') await upsertResourceGrant({ accountId: cell.accountId, projectId: cell.projectId,
+    resourceType: 'agent', resourceId: agentName, principalType: 'member', principalId: cell.userId, grantedBy: cell.userId });
+  await db.update(projectSessions).set({ createdBy: actor, agentName }).where(eq(projectSessions.sessionId, sessionId));
   await db.insert(sessionLifecycleCommands).values({ commandId: promptId, commandType: 'continue_session', source: 'test',
     sessionId, projectId: cell.projectId, accountId: cell.accountId, actorUserId: actor,
     payload: { clientMessageId: promptId, wireMessageId: `msg_${promptId.replaceAll('-', '')}`, text: 'Original synthetic message' }, result: { held: true } });

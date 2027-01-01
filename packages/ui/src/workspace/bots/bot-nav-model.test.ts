@@ -5,15 +5,12 @@ import {
   botIdForAgentChat,
   botRowSignal,
   chatSidebarLayout,
-  tasksNavCount,
   botRowPreview,
   botsInTab,
   botsTabOf,
-  elapsedMinutes,
   groupRunsByBot,
   groupRunsOfBots,
   needsYouPath,
-  runProgress,
   runsOfBot,
   sidebarBotRows,
   sidebarListsBots,
@@ -87,12 +84,9 @@ describe('Needs you', () => {
 
 describe('Bots column host', () => {
   test('the plain sidebar and the icon rail list the Bots; the agent rail and a phone do not', () => {
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: false, mobile: false })).toBe(true);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: false, mobile: false })).toBe(true);
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: true, mobile: false })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: true, mobile: false })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: false, mobile: true })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: false, mobile: true })).toBe(false);
+    expect(sidebarListsBots({ agentRail: false, mobile: false })).toBe(true);
+    expect(sidebarListsBots({ agentRail: true, mobile: false })).toBe(false);
+    expect(sidebarListsBots({ agentRail: false, mobile: true })).toBe(false);
   });
 });
 
@@ -134,23 +128,6 @@ describe('Sessions', () => {
     expect(groupRunsOfBots(runs, [bot('a')]).map((g) => g.botId)).toEqual(['a']);
   });
 
-  test('progress counts completed steps; a finished task counts all; no plan is null', () => {
-    const steps = [
-      { title: 'One', status: 'completed' as const },
-      { title: 'Two', status: 'in_progress' as const },
-      { title: 'Three', status: 'pending' as const },
-    ];
-    expect(runProgress(run('x', { status: 'running', steps }))).toEqual({ done: 1, total: 3 });
-    expect(runProgress(run('x', { status: 'done', steps }))).toEqual({ done: 3, total: 3 });
-    expect(runProgress(run('x'))).toBeNull();
-  });
-
-  test('elapsed minutes floor and never go negative', () => {
-    const now = Date.parse('2026-12-09T10:03:59Z');
-    expect(elapsedMinutes('2026-12-09T10:00:00Z', now)).toBe(3);
-    expect(elapsedMinutes('2026-12-09T11:00:00Z', now)).toBe(0);
-    expect(elapsedMinutes('not a date', now)).toBe(0);
-  });
 });
 
 describe('sidebar layout by kortix_v2_ux', () => {
@@ -159,18 +136,6 @@ describe('sidebar layout by kortix_v2_ux', () => {
     expect(chatSidebarLayout({ chat: true, kortixBot: true })).toBe(false);
     expect(chatSidebarLayout({ chat: false, kortixBot: false })).toBe(false);
     expect(chatSidebarLayout({ chat: false, kortixBot: true })).toBe(false);
-  });
-});
-
-describe('tasksNavCount', () => {
-  test('needs you plus ready for review; working and scheduled do not count', () => {
-    expect(tasksNavCount({ needs_you: 2, ready: 3 })).toBe(5);
-    expect(tasksNavCount({ needs_you: 0, ready: 0, working: 4, scheduled: 1 } as never)).toBe(0);
-  });
-
-  test('no answer yet is 0', () => {
-    expect(tasksNavCount(undefined)).toBe(0);
-    expect(tasksNavCount(null)).toBe(0);
   });
 });
 

@@ -87,7 +87,10 @@ export interface AccountSecretResource {
   /** The provider API key's last check; `null` for a key never checked. A
    *  Claude login carries `invalid` with Anthropic's words while Anthropic
    *  forbids it (a 403 on a model call; the gateway skips it), else `null`. A
-   *  ChatGPT login: always `null`. Absent from APIs older than this field. */
+   *  ChatGPT login carries `invalid` with OpenAI's words after OpenAI refused a
+   *  model on it (its plan ended, for example; the gateway uses other accounts
+   *  first), until OpenAI serves it again. Absent from APIs older than this
+   *  field. */
   verification?: AccountKeyVerification | null;
   /** When a person paused the account (`updateAccountSecretResource`); `null`
    *  while it serves. The gateway skips a paused account until it is resumed.

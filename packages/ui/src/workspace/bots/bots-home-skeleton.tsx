@@ -12,6 +12,8 @@ import { Skeleton, SkeletonText } from '../../primitives/skeleton';
 
 /** The page column: the Artifacts page uses the same cap and gutter. */
 export const BOTS_HOME_PAGE = 'mx-auto w-full max-w-5xl px-4 md:px-10';
+/** The header row: the title at the left, search and New agent at the right. The title's line is taller than its controls, so the row holds still while they load. */
+export const BOTS_HOME_HEADER = 'flex items-center gap-3 pt-14 pb-1';
 /** The grid of Agent cards: one, two or three across by the column's width (`@container/agents`). */
 export const BOTS_HOME_GRID = 'grid grid-cols-1 gap-x-8 gap-y-10 @lg/agents:grid-cols-2 @3xl/agents:grid-cols-3';
 
@@ -37,18 +39,16 @@ export function BotsGridSkeleton() {
 
 /**
  * The whole page before its module arrives, in `BotsHome`'s frame: the title,
- * the 48px toolbar row (its search and New agent wait for the list), then the
- * card grid.
+ * (its search and New agent wait for the list), then the card grid.
  */
 export function BotsHomeSkeleton() {
   const t = useTranslations('botPage');
   return (
     <div aria-busy className="relative flex min-h-0 flex-1 flex-col">
       <div aria-hidden className="min-h-0 flex-1 overflow-hidden">
-        <div className={cn(BOTS_HOME_PAGE, 'pt-14 pb-1')}>
-          <div className="text-foreground text-2xl font-medium tracking-tight">{t('title')}</div>
+        <div className={cn(BOTS_HOME_PAGE, BOTS_HOME_HEADER)}>
+          <div className="text-foreground min-w-0 flex-1 truncate text-2xl font-medium tracking-tight">{t('title')}</div>
         </div>
-        <div className={cn(BOTS_HOME_PAGE, 'min-h-12 py-2')} />
         <div className={cn(BOTS_HOME_PAGE, '@container/agents pt-6 pb-20')}>
           <BotsGridSkeleton />
         </div>

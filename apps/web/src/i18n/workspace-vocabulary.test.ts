@@ -33,6 +33,7 @@ const CODE_PATTERNS: readonly RegExp[] = [
 
 /** English values that keep "project" in a sense other than the Kortix container. */
 const ALLOWED: Readonly<Record<string, string>> = {
+  'signupChat.company.personalHint': "the person's own projects, not a Kortix container",
   'showcase.subtitle': 'a piece of work: "from simple requests to mega-complex projects"',
   'tools.getProjectStructure': 'the software project an agent inspects',
   'tools.buildProject': 'the software project an agent builds',
@@ -57,6 +58,12 @@ const ALLOWED: Readonly<Record<string, string>> = {
     'code: a permission prefix placeholder, "e.g. project."',
   'hardcodedUi.i18nComplete.text633dcfcb4a68': 'code: the `project:` key of a YAML sample',
   'hardcodedUi.i18nComplete.textbff69807309f': 'code: the analytics bootstrap script',
+  'drives.projectFiles': 'the folder named `Project` in Drive, which sessions mount at /drives/project',
+  'gitSync.warning': 'the folder named `Project` in Files',
+  'gitSync.onDescription': 'the folder named `Project` in Files',
+  'gitSync.problem.folderTaken': 'the folder named `Project` in Files',
+  'gitSync.problem.tooManyFiles': 'the folder named `Project` in Files',
+  'settings.featureFlags.flags.config_one_tree.description': 'the folder named `Project` in Files',
   'hardcodedUi.i18nComplete.text544792b85010':
     'hidden search keywords: "project" finds the workspace switcher for people who learned the old word',
 };
@@ -114,6 +121,26 @@ describe('English copy says "workspace", not "project"', () => {
   });
 });
 
+// The product says "agent" everywhere: an Agent's pages, their sidebar entry
+// and their desktop tab never say "bot". The catalog keeps the old `bot` key
+// names, and a Slack, Telegram or Teams bot elsewhere in the copy is a real bot.
+const AGENT_SURFACES = [
+  'botPage.',
+  'bots.',
+  'botTasks.',
+  'sidebar.iconRail.bot',
+  'sidebar.botTemplates',
+  'desktopTabs.pages.bots',
+];
+
+test('the Agent surfaces say "agent", not "bot"', () => {
+  const values = [...english].filter(([key]) => AGENT_SURFACES.some((prefix) => key.startsWith(prefix)));
+  expect(values.length).toBeGreaterThan(50);
+  const offenders = values.filter(([, value]) => /\bbots?\b/i.test(withoutCode(value)));
+  expect(offenders.map(([key, value]) => `${key} = ${value}`)).toEqual([]);
+  expect(en.sidebar.iconRail.bot).toBe('Agents');
+});
+
 /**
  * Each locale's word for the old container. A value whose English says
  * "workspace" (and not "project") must not say it: a translation that kept
@@ -149,6 +176,34 @@ describe('every locale follows the English workspace noun', () => {
         })
         .map(([key, value]) => `${key} = ${value}`);
       expect(offenders).toEqual([]);
+    });
+  }
+});
+
+// Scheduling has one public name, Trigger (2026-12). "Loop" was a second name
+// for the same feature. English and each locale's own word for it stay out of
+// every string that names scheduled or event-driven work.
+const LOOP_WORDS: Readonly<Record<string, RegExp>> = {
+  en: /\bloops?\b/i,
+  de: /\bloops?\b|schleife/i,
+  es: /\bloops?\b|bucle/i,
+  fr: /\bloops?\b|boucle/i,
+  it: /\bloops?\b/i,
+  ja: /(?<!グ)ループ/,
+  pt: /\bloops?\b|laço/i,
+  sr: /\bloops?\b|petlj|петљ|триггер/i,
+  zh: /循环/,
+};
+const SCHEDULING_KEYS =
+  /^(reminders|automationsPause|triggers|triggerComposer|settings\.featureFlags|notifications|desktopTabs\.sections|goals\.issue|spaces\.view\.triggers|sidebar\.(triggers|reminders)|thread\.triggers)(\.|$)/;
+
+describe('scheduling copy says "trigger", not "loop"', () => {
+  for (const [locale, word] of Object.entries(LOOP_WORDS)) {
+    test(`${locale}: no scheduling string uses the old name`, () => {
+      const catalog = JSON.parse(readFileSync(join(import.meta.dir, `../../translations/${locale}.json`), 'utf8'));
+      const values = [...flatten(catalog, '', new Map())].filter(([key]) => SCHEDULING_KEYS.test(key));
+      expect(values.length).toBeGreaterThan(100);
+      expect(values.filter(([, value]) => word.test(value)).map(([key, value]) => `${key} = ${value}`)).toEqual([]);
     });
   }
 });

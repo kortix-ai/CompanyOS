@@ -470,6 +470,8 @@ interface SessionChatProps {
   headerLeadingAction?: React.ReactNode;
   /** Hide the session site header entirely */
   hideHeader?: boolean;
+  /** Draw no minimap: in a narrow column its marks stand on the words. */
+  hideMinimap?: boolean;
   /** Paint no background: the host's surface shows through (an agent in the side panel's card). */
   transparent?: boolean;
   /** Read-only mode — hides the chat input bar (used for sub-session modal viewer) */
@@ -983,6 +985,7 @@ export function SessionChat({
   boundAgentName,
   headerLeadingAction,
   hideHeader,
+  hideMinimap = false,
   transparent = false,
   readOnly,
   composerPlaceholder,
@@ -6288,7 +6291,7 @@ export function SessionChat({
 
               {/* Chat Minimap. Not in a thread panel: its rail would sit on the rows' avatars. */}
               {/* It observes the turns in the DOM once, so it mounts when all of them are. */}
-              {transcriptRows || !allTurnsRendered ? null : (
+              {transcriptRows || hideMinimap || !allTurnsRendered ? null : (
                 <ChatMinimap
                   turns={turns}
                   scrollRef={scrollRef as React.RefObject<HTMLDivElement>}

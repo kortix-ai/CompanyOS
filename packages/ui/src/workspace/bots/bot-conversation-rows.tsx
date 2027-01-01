@@ -9,6 +9,7 @@ import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { ChatOutcomeReplyContext, ChatOutcomeTile } from '../../internal/components/chat-outcome-card';
+import { attachmentMime } from '../../internal/lib/attachment-mime';
 import { PostedFileOwnerContext } from '../../internal/stores/file-preview-store';
 import { useSessionIds } from '../../providers/session-ids';
 import { useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
@@ -39,7 +40,8 @@ import { BotFileCard } from './bot-result-card';
 import { useWrittenText } from './use-written-text';
 import { FailureNoticeRow, NoticeRow } from './bot-thread-summary';
 import { useChatActions } from './chat-actions-context';
-import { isLongMessage, type NamedFile, namedFiles, personMarkdown, withNamedFiles } from './person-text';
+import { InlineChipsContext } from '../../markdown/code/inline-chips-context';
+import { isLongMessage, type NamedFile, namedFiles, namedMedia, personMarkdown, withFileNames, withNamedFiles } from './person-text';
 import { MentionChip } from '../../session/thread/mention-chip';
 import { postedSession } from '../../internal/stores/file-over-page-store';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
@@ -456,7 +458,7 @@ function PostItem({
   );
 }
 
-/** A post and the session that wrote it: a `/workspace` file it names or hands over is read from that session's computer. */
+/** A message and the session whose computer holds its files: a `/workspace` file it names or hands over is read from there. */
 function PostedBy({ sessionId, children }: { sessionId?: string; children: ReactNode }) {
   const { projectId } = useSessionIds();
   const owner = useMemo(() => (projectId && sessionId ? { projectId, sessionId } : undefined), [projectId, sessionId]);
@@ -733,13 +735,15 @@ function PersonGroup({
               unread,
               <Fragment key={item.key}>
                 {item.answers ? <AnswersLine answers={item.answers} onShow={onShowMessage} align={align} /> : null}
-                <PersonItem
-                  align={align}
-                  item={item}
-                  shape={shapes[people.indexOf(item)] ?? ''}
-                  entering={enter.has(item.key)}
-                  onReply={onReply}
-                />
+                <PostedBy sessionId={item.filesFrom}>
+                  <PersonItem
+                    align={align}
+                    item={item}
+                    shape={shapes[people.indexOf(item)] ?? ''}
+                    entering={enter.has(item.key)}
+                    onReply={onReply}
+                  />
+                </PostedBy>
                 {item.unsent !== undefined ? <NotSent error={item.unsent} note={item.unsentNote} retry={resend ? () => resend(item) : undefined} /> : null}
               </Fragment>,
             )
@@ -785,7 +789,12 @@ function PersonItem({
 }) {
   const { quote, text } = parseReply(item.text);
   const named = useMemo(() => namedFiles(item.text), [item.text]);
-  const files = usePersonFiles(item.blocks);
+  const sent = usePersonFiles(item.blocks);
+  const files = useMemo(() => {
+    const held = new Set(sent.flatMap((file) => [file.path, file.src]));
+    const media = namedMedia(text, named).filter((file) => !held.has(file.path));
+    return [...sent, ...media.map(({ path }) => ({ key: `named:${path}`, filename: path.split('/').pop()!, mime: attachmentMime(undefined, path), src: path, path }))];
+  }, [sent, text, named]);
   const own = align === 'end';
   // The bubble's inner edge: `ml-0` on the right (own), `mr-0` on the left (someone else's).
   const edge = own ? 'ml-0' : 'mr-0';
@@ -843,21 +852,25 @@ function PersonText({ text, named }: { text: string; named: readonly NamedFile[]
   const [open, setOpen] = useState(false);
   const { openPreview } = useFilePreview();
   const parts = useMemo(() => withNamedFiles(text, named), [text, named]);
-  // Markdown draws no chip, so there a file is its name as code.
+  // The glyph's own color is lost on the dark tinted bubble, so there it takes the text's.
+  const chipOf = (file: NamedFile, key?: number) => (
+    <MentionChip key={key} kind="file" label={file.name} onClick={() => openPreview(file.path)} className="dark:[&_svg]:text-current!" />
+  );
+  // Markdown carries a file as inline code, and draws its chip there (`InlineChipsContext`).
   const markdown = useMemo(
-    () => (chat ? personMarkdown(parts.map((part) => (typeof part === 'string' ? part : `\`${part.name.split('/').pop()}\``)).join(''), text) : null),
+    () => (chat ? personMarkdown(parts.map((part) => (typeof part === 'string' ? part : `\`@${part.name}\``)).join(''), text) : null),
     [chat, parts, text],
   );
   const long = !!chat && isLongMessage(text);
   const words = markdown ? (
     // The bubble keeps typed line breaks (`pre-wrap`); markdown makes its own.
     <div className={cn(REPLY_CLASS, 'whitespace-normal')}>
-      <ThrottledMarkdown content={markdown} isStreaming={false} />
+      <InlineChipsContext.Provider value={new Map(parts.flatMap((part) => (typeof part === 'string' ? [] : [[`@${part.name}`, chipOf(part)] as const])))}>
+        <ThrottledMarkdown content={markdown} isStreaming={false} />
+      </InlineChipsContext.Provider>
     </div>
   ) : (
-    parts.map((part, at) =>
-      typeof part === 'string' ? part : <MentionChip key={at} kind="file" label={part.name} onClick={() => openPreview(part.path)} />,
-    )
+    parts.map((part, at) => (typeof part === 'string' ? part : chipOf(part, at)))
   );
   if (!long) return words;
   return (
@@ -920,7 +933,7 @@ function PersonBubble({
           /rounded-(tl|l)-md/.test(shape) && 'rounded-tl-xs',
         )}
       >
-        <p className="text-muted-foreground truncate text-xs leading-5">{quote.replace(/\s+/g, ' ')}</p>
+        <p className="text-muted-foreground truncate text-xs leading-5">{withFileNames(quote).replace(/\s+/g, ' ')}</p>
       </blockquote>
       {text ? (
         <BubbleContent className={cn(MESSAGE_TEXT_CLASS, 'px-2 pt-0.5')}>

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { appendMentionRefs } from '../../internal/lib/project-preamble';
-import { isLongMessage, namedFiles, personMarkdown, withFileNames, withNamedFiles } from './person-text';
+import { isLongMessage, namedFiles, namedMedia, personMarkdown, withFileNames, withNamedFiles } from './person-text';
 
 test('plain words stay plain, also with a lone star, dash or hash', () => {
   for (const text of ['Hello there', '2 * 3 * 4', 'a - b', '#launch is the channel', '-5 degrees', 'one\ntwo']) expect(personMarkdown(text)).toBeNull();
@@ -43,6 +43,19 @@ describe('a file named with @', () => {
     expect(withFileNames(typed, namedFiles(appendMentionRefs(typed, [{ kind: 'file', label: PATH }])))).toBe('Make spring poster.png warmer');
     expect(withFileNames('@/workspace/film/teaser-v2.mp4 Make it slower')).toBe('teaser-v2.mp4 Make it slower');
     expect(withFileNames('mail me@/home or @ noon, and/or @Ada')).toBe('mail me@/home or @ noon, and/or @Ada');
+  });
+
+  test('is cut out by its path alone too, typed or pasted, without the sentence around it', () => {
+    const file = (path: string) => ({ name: path, path });
+    expect(withNamedFiles('@/workspace/film/teaser.mp4 First post it', [])).toEqual([file('/workspace/film/teaser.mp4'), ' First post it']);
+    expect(withNamedFiles('Use @/workspace/a.png, then @/drives/me/b.png.', [])).toEqual(['Use ', file('/workspace/a.png'), ', then ', file('/drives/me/b.png'), '.']);
+    for (const text of ['import x from "@/workspace/a"', 'me@/workspace/a.png', 'see @/components/button']) expect(withNamedFiles(text, [])).toEqual([text]);
+  });
+
+  test('stands above the message too when it is a picture or a video, once each, in the order named', () => {
+    const text = 'Put @/workspace/teaser.mp4 after @/drives/me/b.png, not @/workspace/teaser.mp4 or @/workspace/notes.md';
+    expect(namedMedia(text, []).map((file) => file.path)).toEqual(['/workspace/teaser.mp4', '/drives/me/b.png']);
+    expect(namedMedia('see /workspace/a.png', [])).toEqual([]);
   });
 
   test('a message that names none stays one run', () => {

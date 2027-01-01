@@ -164,7 +164,7 @@ export function useSheetSurface(): string | null {
  * puts one icon button at the far right of that row.
  */
 const SHEET_DEFAULTS = {
-  /** Top corner radius, on Android and iOS alike (`native-sheet.tsx` passes it to the system sheet). */
+  /** Top corner radius on Android. iOS uses the system sheet's corners (`native-sheet.tsx`). */
   radius: SHEET_RADIUS,
   /** Side padding of the title row: the project edge. */
   titlePaddingX: 16,

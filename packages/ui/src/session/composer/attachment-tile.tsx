@@ -104,6 +104,8 @@ export interface AttachmentTileProps {
   imageSrc?: string | null;
   /** The picture's file on the agent's computer: its right-click menu copies the path. */
   imagePath?: string;
+  /** Covers the name once it has something to show: a video's frame. */
+  media?: ReactNode;
   /** A status mark in the corner opposite the badge (the composer's upload ring). No tile draws a spinner. */
   corner?: ReactNode;
   /** Covers the tile inside its clipped box (the composer's failure scrim). Inert tiles only: never with `onOpen`. */
@@ -125,6 +127,7 @@ export function AttachmentTile({
   mime,
   imageSrc,
   imagePath,
+  media,
   corner,
   overlay,
   onOpen,
@@ -226,6 +229,7 @@ export function AttachmentTile({
         className={surface}
       >
         {body}
+        {media}
       </button>
     );
   }
@@ -234,6 +238,7 @@ export function AttachmentTile({
   return (
     <span title={overlay ? undefined : tileTitle} className={surface}>
       {body}
+      {media}
       {overlay}
     </span>
   );

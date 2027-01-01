@@ -34,7 +34,7 @@ import { requestMemo } from '../lib/request-context';
  */
 import { timeStage } from '../lib/server-timing';
 import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
-import { accountGroupMembers, accountMembers, iamRoleActions, iamRoles, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
+import { accountGroupMembers, accountMembers, connectorCalls, iamRoleActions, iamRoles, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
 import { ssoProviderIdOf } from '../shared/auth-identity';
 import { db } from '../shared/db';
 import { jsonRows } from '../shared/json-rows';
@@ -147,6 +147,8 @@ export type Reason =
   /** A HUMAN_ONLY action (minting credentials, moving money; C8). No agent
    *  session, inherited or governed, ever passes it. */
   | 'agent_human_only_action'
+  /** The run of an approved call asked for an action its approver does not hold. */
+  | 'approver_insufficient'
   /** A workspace key's scope (`read` or a custom list) does not hold the
    *  action. The creator's role may; a key with that scope never does. */
   | 'key_scope_insufficient'
@@ -207,13 +209,19 @@ const deny = (reason: Reason): Verdict => ({ allowed: false, reason });
  *   8  the verdict, and which constraint denied it
  *   9  object grants
  *  10  the agent-session grant intersection
+ *  11  the run of an approved call: the approver holds the action too
  */
 export function authorize(actor: Actor, action: string, obj: Obj = { type: 'account' }): Promise<Verdict> {
   // `Server-Timing: iam` — every capability decision on the request path.
   // Both action names are accepted forever: a workspace name is evaluated as
   // the legacy name it aliases (`@kortix/shared/workspace-actions`), because the
   // catalog and every role row store the legacy name.
-  return timeStage('iam', () => authorizeObj(actor, toLegacyAction(action), obj));
+  return timeStage('iam', async () => {
+    const verdict = await authorizeObj(actor, toLegacyAction(action), obj);
+    const executionId = actor.ctx.approvedExecutionId;
+    if (!verdict.allowed || !executionId) return verdict;
+    return (await approverHolds(executionId, actor.accountId, toLegacyAction(action), obj)) ? verdict : deny('approver_insufficient');
+  });
 }
 
 async function authorizeObj(actor: Actor, action: string, obj: Obj): Promise<Verdict> {
@@ -882,6 +890,31 @@ const TTL_MS = (() => {
   const raw = Number(process.env.IAM_CACHE_TTL_MS);
   return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 15_000;
 })();
+
+/**
+ * The run of an approved call never exceeds its approver: every permission it
+ * asks for, beyond the operation's own, is one the approver holds now. The
+ * approver's second factor was checked when they decided
+ * (projects/lib/approval-operation.ts), so only their role is asked here.
+ */
+async function approverHolds(executionId: string, accountId: string, action: string, obj: Obj): Promise<boolean> {
+  const approver = await approverOf(executionId, accountId);
+  return approver !== null && (await authorizeObj(actorForUser(approver, accountId, { mfaAal: 'aal2' }), action, obj)).allowed;
+}
+
+const approverOf = ttlMemo({
+  ttlMs: TTL_MS,
+  keyFn: (executionId: string, accountId: string) => `${executionId}|${accountId}`,
+  loader: async (executionId: string, accountId: string): Promise<string | null> => {
+    const [row] = await db
+      .select({ approvedBy: connectorCalls.approvedBy })
+      .from(connectorCalls)
+      .where(and(eq(connectorCalls.executionId, executionId), eq(connectorCalls.accountId, accountId)))
+      .limit(1);
+    return row?.approvedBy ?? null;
+  },
+  shouldCache: (approver) => approver !== null,
+});
 
 /** An action a CUSTOM role grants the principal, and where it applies. */
 export interface CustomAction {

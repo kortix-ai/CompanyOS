@@ -8,7 +8,9 @@
  * the result, so the surface starts no turn of its own.
  */
 import { PROJECT_ACTIONS } from '../../iam/actions';
+import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
 import { humanMayResolveApproval } from '../../projects/lib/approval-authority';
+import { approvalActionOf, approverLacksMessage } from '../../projects/surface';
 import {
   type ApprovalDecision,
   type PendingApprovalRow,
@@ -81,6 +83,12 @@ export async function decideChatApproval(input: {
   });
   if (!verdict.allowed) {
     return { refusal: 'Only a workspace manager or the person who started this session can decide.' };
+  }
+
+  // Approving lends the approver's authority: they need the operation's own permission (approval-operation.ts).
+  const action = input.decision === 'approve' ? approvalActionOf(row.actionPath) : null;
+  if (action && 'reason' in (await resolveChatActor(input.user, { projectId: input.projectId, accountId: projectAccountId }, action))) {
+    return { refusal: approverLacksMessage(toWorkspaceAction(action)) };
   }
 
   const outcome = await decideConnectorApproval({

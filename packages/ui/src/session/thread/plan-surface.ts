@@ -25,9 +25,10 @@ import { planBelongsToChat } from '../turn/plan-anchor';
 /**
  * A host with no Easy panel beside the session (the Agent's panel of tabs)
  * says how the plan is drawn, and the transcript shows it at the end of the
- * response, under the live line. Null: the rule above.
+ * response, under the live line. Null: the rule above. `ended`: a later prompt
+ * came after that response, so no step of it is worked on.
  */
-export const TranscriptPlanContext = createContext<ComponentType<{ sessionId: string }> | null>(null);
+export const TranscriptPlanContext = createContext<ComponentType<{ sessionId: string; ended?: boolean }> | null>(null);
 
 /**
  * True when the TRANSCRIPT owns the plan, false when the Easy panel does.

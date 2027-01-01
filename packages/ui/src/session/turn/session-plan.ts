@@ -6,10 +6,10 @@ import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 
 import { parseTodos, type TodoItem } from '../tool/shared/todo-helpers';
-import { PLAN_TOOL } from './plan-anchor';
+import { chatPlanAnchorId, PLAN_TOOL } from './plan-anchor';
 
-/** The plan of a session, read from its own log: the steps of the last `update_plan` call that was not refused. Empty: it wrote none. Pure. */
-export function planOfTurns(turns: readonly Pick<SessionLogTurn, 'blocks'>[]): TodoItem[] {
+/** The last `update_plan` call that was not refused: its steps, and the turn that made it. Null: the log holds none. Pure. */
+function writtenPlan(turns: readonly Pick<SessionLogTurn, 'blocks'>[]): { plan: TodoItem[]; turn: number } | null {
   for (let t = turns.length - 1; t >= 0; t -= 1) {
     const blocks = turns[t]!.blocks;
     for (let b = blocks.length - 1; b >= 0; b -= 1) {
@@ -18,10 +18,37 @@ export function planOfTurns(turns: readonly Pick<SessionLogTurn, 'blocks'>[]): T
       const steps = (block.input as { steps?: unknown } | null)?.steps;
       // Arguments still streaming in are not a plan yet: the one before stays.
       const plan = Array.isArray(steps) ? parseTodos(steps.map((step) => ({ content: (step as { title?: unknown } | null)?.title, status: (step as { status?: unknown } | null)?.status }))) : [];
-      if (plan.length > 0) return plan;
+      if (plan.length > 0) return { plan, turn: t };
     }
   }
-  return [];
+  return null;
+}
+
+/** The plan of a session, read from its own log. Empty: it wrote none. Pure. */
+export function planOfTurns(turns: readonly Pick<SessionLogTurn, 'blocks'>[]): TodoItem[] {
+  return writtenPlan(turns)?.plan ?? [];
+}
+
+const OVER = new Set(['completed', 'cancelled']);
+/** The turn ended on words: the agent gave its answer, so what comes next is another ask. */
+const answered = (turn: Pick<SessionLogTurn, 'blocks'>) => {
+  const last = turn.blocks.findLast((block) => block.type !== 'reasoning');
+  return last?.type === 'text' && last.text.trim() !== '';
+};
+
+/**
+ * The turn the plan is drawn under, or null while another surface draws it
+ * (`chatPlanAnchorId`). A plan stays with the turn that wrote it, so a new
+ * prompt starts with no steps until the agent writes some. Only a plan still
+ * open when a message cut in (the turn gave no answer) moves on with the work.
+ * Pure.
+ */
+export function planAnchorOf(turns: readonly Pick<SessionLogTurn, 'id' | 'plan' | 'blocks'>[], chatOwnsPlan: boolean): string | null {
+  const written = chatOwnsPlan ? writtenPlan(turns) : null;
+  if (!written) return chatPlanAnchorId(turns, chatOwnsPlan);
+  let at = written.turn;
+  if (written.plan.some((step) => !OVER.has(step.status))) while (at < turns.length - 1 && !answered(turns[at]!)) at += 1;
+  return turns[at]!.id;
 }
 
 const NONE: TodoItem[] = [];

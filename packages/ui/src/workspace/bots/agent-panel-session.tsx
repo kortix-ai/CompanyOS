@@ -51,9 +51,10 @@ export function panelStatus(session: SessionDisplayStatus | undefined, run: BotR
 const STEP_OF: Record<string, BotRunStep['status']> = { completed: 'completed', in_progress: 'in_progress' };
 
 /** The plan of the session, in its conversation: every task, a finished one checked and struck through. */
-function SessionPlan({ sessionId }: { sessionId: string }) {
+function SessionPlan({ sessionId, ended }: { sessionId: string; ended?: boolean }) {
+  const status = useContext(PanelStatusContext);
   const plan = useSessionPlan(sessionId);
-  return <PlanCard status={useContext(PanelStatusContext)} steps={plan.filter((step) => step.status !== 'cancelled').map((step) => ({ title: step.content, status: STEP_OF[step.status] ?? 'pending' }))} />;
+  return <PlanCard status={ended ? 'done' : status} steps={plan.filter((step) => step.status !== 'cancelled').map((step) => ({ title: step.content, status: STEP_OF[step.status] ?? 'pending' }))} />;
 }
 
 function LiveSession({ projectId, sessionId }: { projectId: string; sessionId: string }) {

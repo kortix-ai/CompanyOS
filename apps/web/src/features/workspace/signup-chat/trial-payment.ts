@@ -14,7 +14,13 @@ interface StripeElement {
   destroy: () => void;
   on: (event: string, handler: (event: never) => void) => void;
 }
-type ConfirmResult = { type: 'success' } | { type: 'error'; error: { message?: string; code?: string } };
+/** `code` and `declineCode` come only with a refusal by the bank or Stripe's card checks. */
+export interface ConfirmError {
+  message?: string;
+  code?: string | null;
+  paymentFailed?: { declineCode?: string | null };
+}
+type ConfirmResult = { type: 'success' } | { type: 'error'; error: ConfirmError };
 export interface TrialCheckout {
   createPaymentElement: (options?: object) => StripeElement;
   createExpressCheckoutElement: (options?: object) => StripeElement;
@@ -24,6 +30,27 @@ export interface TrialCheckout {
 type StripeFactory = (key: string) => {
   initCheckout: (options: { fetchClientSecret: () => Promise<string>; elementsOptions: object }) => Promise<TrialCheckout>;
 };
+
+/**
+ * Why the card form did not start the trial.
+ * `load`: the form never showed. `incomplete`: a field is empty or wrong, so
+ * nothing was sent. `declined`: the card was refused (`decline_code`).
+ * `unconfirmed`: Stripe ended the attempt and names no refusal, which is a
+ * failed captcha or a failed 3-D Secure check. `error`: the call itself failed.
+ */
+export type TrialCardFailure =
+  | { reason: 'load' | 'incomplete' | 'unconfirmed' | 'error' }
+  | { reason: 'declined'; decline_code: string };
+
+/**
+ * Stripe gives an unfilled form and a failed captcha the same empty `code`,
+ * and its message is translated, so `complete` (the form's own state; true
+ * for a wallet) tells them apart.
+ */
+export function trialCardFailure(error: ConfirmError, complete: boolean): TrialCardFailure {
+  if (error.code === 'paymentFailed') return { reason: 'declined', decline_code: error.paymentFailed?.declineCode ?? 'unknown' };
+  return { reason: complete ? 'unconfirmed' : 'incomplete' };
+}
 
 let loading: Promise<StripeFactory> | null = null;
 

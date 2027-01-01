@@ -32271,6 +32271,8 @@
       "orCard": "ou pague com cartão",
       "loading": "Carregando o formulário do cartão",
       "declined": "O cartão não foi aceito. Confira e tente de novo.",
+      "unconfirmed": "Não foi possível verificar seu cartão. Nada foi cobrado. Tente de novo ou use a página segura da Stripe.",
+      "openHosted": "Continuar na página da Stripe",
       "starting": "Iniciando seu teste",
       "note": "Nenhuma cobrança hoje. Cancele antes de {date} e não pague nada."
     },

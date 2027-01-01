@@ -32271,6 +32271,8 @@
       "orCard": "oder mit Karte zahlen",
       "loading": "Kartenformular wird geladen",
       "declined": "Die Karte wurde nicht akzeptiert. Prüfe sie und versuch es noch einmal.",
+      "unconfirmed": "Wir konnten deine Karte nicht verifizieren. Es wurde nichts abgebucht. Versuch es noch einmal oder nutze die sichere Seite von Stripe.",
+      "openHosted": "Weiter auf der Stripe-Seite",
       "starting": "Deine Testphase wird gestartet",
       "note": "Heute keine Abbuchung. Kündige vor dem {date} und du zahlst nichts."
     },

@@ -32271,6 +32271,8 @@
       "orCard": "or pay by card",
       "loading": "Loading the card form",
       "declined": "The card was not accepted. Check it and try again.",
+      "unconfirmed": "We could not verify your card. Nothing was charged. Try again, or use Stripe’s secure page.",
+      "openHosted": "Continue on Stripe’s page",
       "starting": "Starting your trial",
       "note": "No charge today. Cancel before {date} and you pay nothing."
     },

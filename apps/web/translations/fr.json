@@ -32271,6 +32271,8 @@
       "orCard": "ou payer par carte",
       "loading": "Chargement du formulaire de carte",
       "declined": "La carte n’a pas été acceptée. Vérifiez-la et réessayez.",
+      "unconfirmed": "Nous n’avons pas pu vérifier votre carte. Rien n’a été débité. Réessayez ou utilisez la page sécurisée de Stripe.",
+      "openHosted": "Continuer sur la page de Stripe",
       "starting": "Démarrage de votre essai",
       "note": "Aucun prélèvement aujourd’hui. Annulez avant le {date} et vous ne payez rien."
     },

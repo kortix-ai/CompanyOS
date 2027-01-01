@@ -32271,6 +32271,8 @@
       "orCard": "或用银行卡支付",
       "loading": "正在加载银行卡表单",
       "declined": "银行卡未被接受。请检查后重试。",
+      "unconfirmed": "无法验证你的银行卡。未产生任何扣款。请重试，或使用 Stripe 的安全页面。",
+      "openHosted": "前往 Stripe 页面继续",
       "starting": "正在开始你的试用",
       "note": "今天不扣款。在{date}之前取消，无需付费。"
     },

@@ -32271,6 +32271,8 @@
       "orCard": "oppure paga con carta",
       "loading": "Carico il modulo della carta",
       "declined": "La carta non è stata accettata. Controllala e riprova.",
+      "unconfirmed": "Non siamo riusciti a verificare la tua carta. Nessun addebito. Riprova o usa la pagina sicura di Stripe.",
+      "openHosted": "Continua sulla pagina di Stripe",
       "starting": "Avvio la tua prova",
       "note": "Nessun addebito oggi. Annulla prima del {date} e non paghi nulla."
     },

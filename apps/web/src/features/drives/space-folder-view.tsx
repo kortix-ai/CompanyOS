@@ -10,10 +10,10 @@ import {
   DriveActionRow,
   driveDisplayLabel,
   DriveExplorer,
+  DriveRowsSkeleton,
   type FileExplorerSource,
   FileExplorerSourceProvider,
   FilesStoreProvider,
-  ListingSkeleton,
   useDriveAvailability,
   useDriveFolder,
   useProjectDrive,
@@ -23,7 +23,7 @@ import { type SpaceFolder } from '@kortix/ui/workspace';
 import { BrainIcon, FolderSimpleIcon, HardDrivesIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo } from 'react';
 
 import { useAuth } from '@/features/providers/auth-provider';
 import { useTranslations } from '@/i18n/use-translations';
@@ -194,12 +194,13 @@ export function DriveFolderPanel({
   const t = useTranslations('spaces');
   const availability = useDriveAvailability(projectId);
   const drive = useProjectDrive(projectId, availability.enabled);
+  const start = panel.leading ?? <PanelTitle label={label} root={path === '/'} />;
   if (!availability.isLoading && !availability.enabled) {
-    return <PanelFrame leading={panel.leading}><DriveOff place={label} /></PanelFrame>;
+    return <PanelFrame leading={start}><DriveOff place={label} /></PanelFrame>;
   }
   if (drive.isError) {
     return (
-      <PanelFrame leading={panel.leading}>
+      <PanelFrame leading={start}>
         <ErrorState
           size="sm"
           title={t('folder.loadError')}
@@ -212,7 +213,7 @@ export function DriveFolderPanel({
       </PanelFrame>
     );
   }
-  if (!drive.data) return <PanelLoading leading={panel.leading} />;
+  if (!drive.data) return <PanelLoading leading={start} />;
   return (
     <SpaceDriveFolder
       key={path}
@@ -244,13 +245,23 @@ function PanelFrame({ leading, children }: { leading?: ReactNode; children: Reac
   );
 }
 
-/** The explorer before its folder answers, in the view the person last chose. */
+/** The explorer before its folder answers. */
 function PanelLoading({ leading }: { leading?: ReactNode }) {
-  const [viewMode] = useState(() => createFilesStore().getState().viewMode);
   return (
     <PanelFrame leading={leading}>
-      <ListingSkeleton viewMode={viewMode} />
+      <DriveRowsSkeleton />
     </PanelFrame>
+  );
+}
+
+/** The folder's name where the explorer's path bar stands, so the bar reads the same in every state. */
+function PanelTitle({ label, root }: { label: string; root: boolean }) {
+  const Glyph = root ? HardDrivesIcon : FolderSimpleIcon;
+  return (
+    <span className="text-foreground flex h-8 min-w-0 items-center gap-1.5 px-2.5 text-sm font-medium [&_svg]:size-3.5 [&_svg]:shrink-0">
+      <Glyph aria-hidden />
+      <span className="truncate">{label}</span>
+    </span>
   );
 }
 
@@ -302,6 +313,7 @@ function SpaceDriveFolder({
   }, [missing, notMade, makeFolder, makeIfMissing]);
 
   const inPanel = !!panel;
+  const start = panel?.leading ?? <PanelTitle label={label} root={path === '/'} />;
   const store = useMemo(() => {
     const kept = inPanel ? panelStores.get(`${drive.driveId}:${path}`) : undefined;
     if (kept) return kept;
@@ -311,7 +323,7 @@ function SpaceDriveFolder({
     return s;
   }, [drive.driveId, path, inPanel]);
 
-  const framed = (state: ReactNode) => (panel ? <PanelFrame leading={panel.leading}>{state}</PanelFrame> : state);
+  const framed = (state: ReactNode) => (panel ? <PanelFrame leading={start}>{state}</PanelFrame> : state);
   if (missing && !makeIfMissing) return framed(missingState ?? <SpaceFolderEmpty tab={tab} place={place} />);
   // Refused, or made but still not listed (storage lag): the empty state.
   if (missing && (make.isError || (make.isSuccess && !folder.isFetching))) {
@@ -331,7 +343,7 @@ function SpaceDriveFolder({
     );
   }
   // Loading, or making the folder: nothing (navigation shows no skeleton). A panel keeps its toolbar over a skeleton.
-  if (!folder.isSuccess) return panel ? <PanelLoading leading={panel.leading} /> : null;
+  if (!folder.isSuccess) return panel ? <PanelLoading leading={start} /> : null;
   const Glyph = tab === 'memory' ? BrainIcon : path === '/' ? HardDrivesIcon : FolderSimpleIcon;
   return (
     // A panel reads as the Drive page: search needs the project, and the viewer's own folder says "(You)".
@@ -418,6 +430,7 @@ function SpaceExplorer({
   return (
     <FileExplorerSourceProvider value={source}>
       <DriveExplorer
+        rows={!!panel}
         leading={
           panel ? panel.leading : note ? (
             <p className="text-muted-foreground min-w-0 truncate text-xs" title={note}>
@@ -433,7 +446,7 @@ function SpaceExplorer({
         searchInToolbar={!!panel}
         trailing={
           panel ? (
-            <Button type="button" variant="ghost" size="icon" onClick={toggleSearch} aria-label={ui.raw('text4230011827fe')}>
+            <Button type="button" variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground" onClick={toggleSearch} aria-label={ui.raw('text4230011827fe')}>
               <MagnifyingGlassIcon />
             </Button>
           ) : undefined

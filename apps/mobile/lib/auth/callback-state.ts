@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { buildMobileHandoffState } from '@kortix/shared';
 
+import { buildAuthCallbackRedirect, randomState } from './callback-redirect';
 import { armOAuthAdmission } from './oauth-admission';
 
 const AUTH_CALLBACK_STATE_KEY = '@kortix_auth_callback_state';
@@ -58,16 +59,6 @@ async function createCodeVerifier(): Promise<string> {
   return base64url(await randomBytes(48));
 }
 
-function randomState(): string {
-  const bytes = new Uint8Array(24);
-  const crypto = globalThis.crypto as Crypto | undefined;
-  if (crypto?.getRandomValues) {
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-  }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-}
-
 export type AuthCallbackOptions = {
   /** Minted for a direct OAuth attempt: consuming it arms the admission check. */
   admission?: boolean;
@@ -81,9 +72,11 @@ export type ConsumedAuthCallback = {
   codeVerifier: string | null;
 };
 
-export async function createAuthCallbackState(options: AuthCallbackOptions = {}): Promise<string> {
-  const codeVerifier = await createCodeVerifier();
-  const state = buildMobileHandoffState(randomState(), await sha256Base64Url(codeVerifier));
+async function storeAuthCallback(
+  state: string,
+  codeVerifier: string | null,
+  options: AuthCallbackOptions
+): Promise<void> {
   await AsyncStorage.setItem(
     AUTH_CALLBACK_STATE_KEY,
     JSON.stringify({
@@ -93,21 +86,32 @@ export async function createAuthCallbackState(options: AuthCallbackOptions = {})
       admission: options.admission === true,
     })
   );
+}
+
+/**
+ * The state for a sign-in on Kortix web (`buildMobileRegistrationUrl`). It names
+ * a PKCE challenge, so only this app can redeem the handoff code. Never put it
+ * in an address given to Supabase: its `.` fails the Redirect URLs check. Use
+ * {@link createAuthCallbackRedirect} there.
+ */
+export async function createAuthCallbackState(options: AuthCallbackOptions = {}): Promise<string> {
+  const codeVerifier = await createCodeVerifier();
+  const state = buildMobileHandoffState(randomState(), await sha256Base64Url(codeVerifier));
+  await storeAuthCallback(state, codeVerifier, options);
   return state;
 }
 
+/**
+ * The `kortix://` address for Supabase itself: Google, emailed links, password
+ * reset. Supabase runs its own PKCE on this path, so the state is opaque only.
+ */
 export async function createAuthCallbackRedirect(
   params?: Record<string, string | boolean | undefined>,
-  options?: AuthCallbackOptions
+  options: AuthCallbackOptions = {}
 ): Promise<string> {
-  const search = new URLSearchParams();
-  const state = await createAuthCallbackState(options);
-  search.set('state', state);
-  for (const [key, value] of Object.entries(params || {})) {
-    if (value === undefined || value === false) continue;
-    search.set(key, value === true ? 'true' : value);
-  }
-  return `kortix://auth/callback?${search.toString()}`;
+  const state = randomState();
+  await storeAuthCallback(state, null, options);
+  return buildAuthCallbackRedirect(state, params);
 }
 
 async function consumeAuthCallbackRecord(state: string | null | undefined): Promise<ConsumedAuthCallback> {

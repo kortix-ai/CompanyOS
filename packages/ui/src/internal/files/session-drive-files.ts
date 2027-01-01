@@ -64,6 +64,15 @@ export function resolveSessionDriveFile(
   return { driveId: best.driveId, path: `${stripTrailingSlashes(best.subdir)}${rest}` || '/' };
 }
 
+/** The path a session with these mounts reads the Drive file `path` at (`/drives/me/a.gif`), or null: it mounts no folder that holds it. Pure. */
+export function sessionPathOfDriveFile(path: string, mounts: readonly DriveMount[]): string | null {
+  for (const mount of mounts) {
+    const root = stripTrailingSlashes(mount.subdir);
+    if (path.startsWith(`${root}/`)) return `${stripTrailingSlashes(mount.mountPath)}${path.slice(root.length)}`;
+  }
+  return null;
+}
+
 export interface DriveFilesScope {
   projectId: string;
   /** The session whose mounts name the folders; null: none is open. */

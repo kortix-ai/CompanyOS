@@ -29087,6 +29087,16 @@
     "imageSaveFailed": "Das Bild konnte nicht gespeichert werden",
     "attachAsContext": "Als Kontext anhängen"
   },
+  "videoPlayer": {
+    "play": "Abspielen",
+    "pause": "Pausieren",
+    "mute": "Stummschalten",
+    "unmute": "Ton einschalten",
+    "volume": "Lautstärke",
+    "seek": "Position",
+    "fullScreen": "Vollbild",
+    "exitFullScreen": "Vollbild beenden"
+  },
   "mediaViewer": {
     "title": "Vorschau",
     "close": "Vorschau schließen",
@@ -31426,6 +31436,7 @@
       "sessionWorking": "Arbeitet",
       "driveRoot": "Alle Dateien",
       "driveFileMissing": "Diese Datei ist nicht mehr im Drive.",
+      "driveFolderMissing": "Dieser Ordner ist nicht mehr im Drive.",
       "reviewKind": {
         "output": "Ergebnis",
         "change": "Änderung",

@@ -3,21 +3,21 @@
 import { useTranslations } from '../../i18n';
 
 import { Button } from '../../primitives/button';
+import Hint from '../../primitives/hint';
 import { KortixLoader } from '../../primitives/kortix-loader';
+import Loading from '../../primitives/loading';
 import { Slider } from '../../primitives/slider';
 import { usePreviewFit } from '../viewer/preview-fit';
 import { cn } from '../../lib/utils';
 import {
-  InfoIcon as Info,
   CornersOutIcon as Maximize,
   CornersInIcon as Minimize,
   PauseIcon as Pause,
   PlayIcon as Play,
-  ArrowCounterClockwiseIcon as RotateCcw,
   SpeakerHighIcon as Volume2,
   SpeakerSlashIcon as VolumeX,
 } from '@phosphor-icons/react';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { DownloadIcon } from '../../icons/download';
 
 interface VideoRendererProps {
@@ -42,20 +42,69 @@ function formatTime(seconds: number): string {
 
 /**
  * The controls float on a black gradient over arbitrary video frames, so the
- * theme tokens the slider normally uses do not apply. Repaint every part in
- * white with a dark thumb outline, which stays legible on any footage.
+ * theme tokens do not apply: white on black stays legible on any footage. The
+ * bar is a hairline; its round thumb shows under the pointer or the keyboard.
  */
 const VIDEO_SLIDER = cn(
-  'cursor-pointer',
-  '[&_[data-slot=slider-track]]:bg-white/30',
+  '[&_[data-slot=slider-control]]:h-5',
+  '[&_[data-slot=slider-track]]:h-1! [&_[data-slot=slider-track]]:bg-white/30',
   '[&_[data-slot=slider-range]]:bg-white',
-  '[&_[data-slot=slider-thumb]]:size-3 [&_[data-slot=slider-thumb]]:border [&_[data-slot=slider-thumb]]:border-black/60 [&_[data-slot=slider-thumb]]:bg-white',
-  '[&_[data-slot=slider-thumb]]:hover:ring-white/25 [&_[data-slot=slider-thumb]]:active:ring-white/35',
-  '[&_[data-slot=slider-thumb]]:focus:ring-offset-black/60',
+  '[&_[data-slot=slider-thumb]]:size-3 [&_[data-slot=slider-thumb]]:bg-white [&_[data-slot=slider-thumb]]:opacity-0',
+  '[&_[data-slot=slider-thumb]]:transition-opacity hover:[&_[data-slot=slider-thumb]]:opacity-100 focus-within:[&_[data-slot=slider-thumb]]:opacity-100 pointer-coarse:[&_[data-slot=slider-thumb]]:opacity-100',
+  '[&_[data-slot=slider-thumb]]:focus-within:ring-white/40 [&_[data-slot=slider-thumb]]:focus-within:ring-offset-0 [&_[data-slot=slider-thumb]]:active:scale-100',
 );
 
-export async function requestVideoFullscreen(element: { requestFullscreen?: () => Promise<void> }) {
-  await element.requestFullscreen?.();
+const CONTROL = 'text-white hover:bg-white/15 hover:text-white focus-visible:ring-white';
+/** How long the controls stay after the last pointer move while the video plays. */
+const CONTROLS_MS = 2500;
+/** One press of an arrow key. */
+const SEEK_STEP_S = 5;
+
+export async function requestVideoFullscreen(
+  element: { requestFullscreen?: () => Promise<void> },
+  /** iPhone: only the video itself goes full screen there. */
+  video?: { webkitEnterFullscreen?: () => void } | null,
+) {
+  if (element.requestFullscreen) await element.requestFullscreen();
+  else video?.webkitEnterFullscreen?.();
+}
+
+/** The progress bar. It follows the video on every frame, so a short clip glides and does not step. */
+function Scrubber({ video, playing, time, duration, label }: {
+  video: RefObject<HTMLVideoElement | null>;
+  playing: boolean;
+  time: number;
+  duration: number;
+  label: string;
+}) {
+  const [frame, setFrame] = useState<number | null>(null);
+  useEffect(() => {
+    if (!playing) return;
+    let id = requestAnimationFrame(function follow() {
+      if (video.current) setFrame(video.current.currentTime);
+      id = requestAnimationFrame(follow);
+    });
+    return () => {
+      cancelAnimationFrame(id);
+      setFrame(null);
+    };
+  }, [playing, video]);
+  return (
+    <Slider
+      value={[Math.min(frame ?? time, duration)]}
+      max={duration || 1}
+      step={0.01}
+      disabled={!duration}
+      onValueChange={([next = 0]) => {
+        if (!video.current) return;
+        video.current.currentTime = next;
+        setFrame(playing ? next : null);
+      }}
+      thumbLabel={label}
+      formatValue={formatTime}
+      className={VIDEO_SLIDER}
+    />
+  );
 }
 
 export function VideoRenderer({
@@ -68,6 +117,7 @@ export function VideoRenderer({
   onError,
 }: VideoRendererProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
+  const t = useTranslations('videoPlayer');
   // `null` outside a <PreviewFitProvider> — see image-renderer.tsx for why
   // `report` below is then an inert no-op everywhere but the Easy panel.
   const previewFit = usePreviewFit();
@@ -83,19 +133,16 @@ export function VideoRenderer({
   const [hasError, setHasError] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
-  const [showInfo, setShowInfo] = useState(false);
-  const [videoInfo, setVideoInfo] = useState<{
-    width: number;
-    height: number;
-    duration: number;
-  } | null>(null);
-
+  /** The video waits for data in the middle of playing. */
+  const [isWaiting, setIsWaiting] = useState(false);
+  /** Before the first play and after the end, the centre offers Play; a pause keeps the frame clear. */
+  const [atRest, setAtRest] = useState(!autoPlay);
   const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Handle fullscreen changes
   useEffect(() => {
     const handleFullscreenChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
+      setIsFullscreen(!!containerRef.current && document.fullscreenElement === containerRef.current);
     };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
@@ -110,7 +157,7 @@ export function VideoRenderer({
     if (isPlaying && !compact) {
       controlsTimeoutRef.current = setTimeout(() => {
         setShowControls(false);
-      }, 3000);
+      }, CONTROLS_MS);
     }
   }, [isPlaying, compact]);
 
@@ -128,11 +175,6 @@ export function VideoRenderer({
     const video = videoRef.current;
     if (video) {
       setDuration(video.duration);
-      setVideoInfo({
-        width: video.videoWidth,
-        height: video.videoHeight,
-        duration: video.duration,
-      });
       previewFit?.report({ width: video.videoWidth, height: video.videoHeight });
       setIsLoading(false);
     }
@@ -209,55 +251,40 @@ export function VideoRenderer({
     setIsLoading(false);
   };
 
-  // Controls
+  // Controls. The element is the truth: its events move the state.
   const togglePlay = () => {
-    if (videoRef.current) {
-      if (isPlaying) {
-        videoRef.current.pause();
-      } else {
-        // An unhandled play() rejection pages Better Stack as
-        // `NotAllowedError: The play method is not allowed…` (the UA's
-        // autoplay policy). On rejection the element stays paused — keep the
-        // toggle state truthful instead of letting the promise escape.
-        void videoRef.current.play().catch(() => setIsPlaying(false));
-      }
-      setIsPlaying(!isPlaying);
+    const video = videoRef.current;
+    if (!video) return;
+    if (!video.paused) {
+      video.pause();
+      return;
     }
+    // An unhandled play() rejection pages Better Stack as
+    // `NotAllowedError: The play method is not allowed…` (the UA's
+    // autoplay policy). On rejection the element stays paused — keep the
+    // toggle state truthful instead of letting the promise escape.
+    void video.play().catch(() => setIsPlaying(false));
   };
 
   const toggleMute = () => {
-    if (videoRef.current) {
-      videoRef.current.muted = !isMuted;
-      setIsMuted(!isMuted);
-    }
+    const video = videoRef.current;
+    if (!video) return;
+    const silent = video.muted || video.volume === 0;
+    if (silent && video.volume === 0) video.volume = 1;
+    video.muted = !silent;
   };
 
-  const handleVolumeChange = (value: number[]) => {
-    const newVolume = value[0];
-    if (videoRef.current) {
-      videoRef.current.volume = newVolume;
-      setVolume(newVolume);
-      setIsMuted(newVolume === 0);
-    }
+  const handleVolumeChange = ([next = 0]: number[]) => {
+    if (!videoRef.current) return;
+    videoRef.current.volume = next;
+    videoRef.current.muted = next === 0;
   };
 
-  const handleSeek = (value: number[]) => {
-    const time = value[0];
-    if (videoRef.current) {
-      videoRef.current.currentTime = time;
-      setCurrentTime(time);
-    }
-  };
-
-  const handleRestart = () => {
-    if (videoRef.current) {
-      videoRef.current.currentTime = 0;
-      setCurrentTime(0);
-      // Same play() rejection guard as togglePlay: the restart attempt stays
-      // paused when the UA denies playback, so keep the state truthful.
-      void videoRef.current.play().catch(() => setIsPlaying(false));
-      setIsPlaying(true);
-    }
+  const seekBy = (seconds: number) => {
+    const video = videoRef.current;
+    if (!video || !duration) return;
+    video.currentTime = Math.min(duration, Math.max(0, video.currentTime + seconds));
+    setCurrentTime(video.currentTime);
   };
 
   const toggleFullscreen = async () => {
@@ -266,9 +293,29 @@ export function VideoRenderer({
     if (isFullscreen) {
       await document.exitFullscreen();
     } else {
-      await requestVideoFullscreen(containerRef.current);
+      await requestVideoFullscreen(containerRef.current, videoRef.current as { webkitEnterFullscreen?: () => void } | null);
     }
   };
+
+  /** The keys of a video player. They work while the player holds the focus, and go no further. */
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || !(event.target instanceof HTMLElement)) return;
+    const onVolume = !!event.target.closest('[data-volume]');
+    const key = event.key.toLowerCase();
+    // Space on a button presses that button.
+    if (key === 'k' || (key === ' ' && !event.target.closest('button'))) togglePlay();
+    else if (key === 'm') toggleMute();
+    else if (key === 'f') void toggleFullscreen();
+    else if (key === 'arrowleft' && !onVolume) seekBy(-SEEK_STEP_S);
+    else if (key === 'arrowright' && !onVolume) seekBy(SEEK_STEP_S);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+    resetControlsTimeout();
+  };
+
+  // A tap that brings the hidden controls back does not also pause the video.
+  const tapRevealed = useRef(false);
 
   // Compact view for inline display
   if (compact) {
@@ -338,14 +385,19 @@ export function VideoRenderer({
   return (
     <div
       ref={containerRef}
-      className={cn('group relative h-full w-full bg-black', className)}
-      onMouseMove={resetControlsTimeout}
-      onMouseEnter={() => setShowControls(true)}
+      className={cn('group relative h-full w-full overflow-hidden bg-black outline-none', !showControls && 'cursor-none', className)}
+      // A click on the video gives the player the keys; Tab goes to its buttons.
+      tabIndex={-1}
+      role="group"
+      onKeyDownCapture={handleKeyDown}
+      onPointerDown={(event) => { tapRevealed.current = event.pointerType === 'touch' && !showControls; }}
+      onPointerMove={resetControlsTimeout}
+      onPointerLeave={() => { if (isPlaying) setShowControls(false); }}
     >
       {/* Loading state */}
       {isLoading && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-black">
-          <KortixLoader size="large" variant="white" />
+          <Loading className="text-white" />
         </div>
       )}
 
@@ -365,166 +417,108 @@ export function VideoRenderer({
         </div>
       ) : (
         <>
-          {/* Video element */}
           <video
             ref={videoRef}
             src={url}
             className="h-full w-full object-contain"
             autoPlay={autoPlay}
             loop={loop}
-            muted={isMuted}
             playsInline
-            onClick={togglePlay}
+            onClick={() => {
+              if (tapRevealed.current) resetControlsTimeout();
+              else togglePlay();
+            }}
+            onDoubleClick={() => void toggleFullscreen()}
             onLoadedMetadata={handleLoadedMetadata}
             onTimeUpdate={handleTimeUpdate}
+            onVolumeChange={(event) => {
+              setVolume(event.currentTarget.volume);
+              setIsMuted(event.currentTarget.muted);
+            }}
             onError={handleError}
             onCanPlay={handleCanPlay}
-            onPlay={() => setIsPlaying(true)}
-            onPause={() => setIsPlaying(false)}
-            onEnded={() => setIsPlaying(false)}
+            onWaiting={() => setIsWaiting(true)}
+            onPlaying={() => setIsWaiting(false)}
+            onPlay={() => {
+              setIsPlaying(true);
+              setAtRest(false);
+            }}
+            onPause={() => {
+              setIsPlaying(false);
+              setIsWaiting(false);
+            }}
+            onEnded={() => {
+              setIsPlaying(false);
+              setAtRest(true);
+            }}
           />
 
-          {/* Center play button (when paused) */}
-          {!isPlaying && !isLoading && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/20 backdrop-blur-sm">
-                <Play className="ml-1 h-10 w-10 text-white" />
-              </div>
-            </div>
-          )}
-
-          {/* Top controls */}
-          <div
-            className={cn(
-              'absolute top-0 right-0 left-0 bg-gradient-to-b from-black/60 to-transparent p-4 transition-opacity duration-200',
-              showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
-            )}
-          >
-            <div className="flex items-center justify-end gap-2">
-              <Button
-                variant="ghost"
-                className="w-8 p-0 text-white hover:bg-white/20"
-                onClick={() => setShowInfo(!showInfo)}
-              >
-                <Info className="h-4 w-4" />
-              </Button>
-              {onDownload && (
-                <Button
-                  variant="ghost"
-                  className="w-auto gap-1.5 px-2.5 text-white hover:bg-white/20"
-                  onClick={onDownload}
-                >
-                  <DownloadIcon className="h-4 w-4" />
-                  {tHardcodedUi.raw('i18nComplete.textd6eafe823591')}
-                </Button>
+          {!isLoading && (isWaiting || atRest) && (
+            <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              {isWaiting ? (
+                <Loading className="text-white" />
+              ) : (
+                <span className="flex size-12 items-center justify-center rounded-full bg-black/60 text-white">
+                  <Play weight="fill" className="size-5" />
+                </span>
               )}
             </div>
-          </div>
-
-          {/* Video info overlay */}
-          {showInfo && videoInfo && (
-            <div className="absolute top-14 right-4 z-10 min-w-[180px] rounded-3xl bg-black/80 p-4 text-sm text-white">
-              <div className="space-y-2">
-                <div className="flex justify-between gap-6">
-                  <span className="text-white/60">
-                    {tHardcodedUi.raw('i18nComplete.textd4055fafa379')}
-                  </span>
-                  <span className="font-medium">
-                    {videoInfo.width} × {videoInfo.height}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-6">
-                  <span className="text-white/60">
-                    {tHardcodedUi.raw('i18nComplete.text4fc52a3c4c55')}
-                  </span>
-                  <span className="font-medium">{formatTime(videoInfo.duration)}</span>
-                </div>
-              </div>
-            </div>
           )}
 
-          {/* Bottom controls */}
           <div
             className={cn(
-              'absolute right-0 bottom-0 left-0 bg-gradient-to-t from-black/80 to-transparent p-4 transition-opacity duration-200',
+              'duration-normal absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3 pt-8 pb-2 transition-opacity ease-out has-focus-visible:pointer-events-auto has-focus-visible:opacity-100',
               showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
             )}
           >
-            {/* Progress bar */}
-            <div className="mb-3">
-              <Slider
-                value={[currentTime]}
-                max={duration || 100}
-                step={0.1}
-                onValueChange={handleSeek}
-                thumbLabel={tHardcodedUi.raw('i18nComplete.text67ae3405bcd4')}
-                formatValue={(value) => formatTime(value)}
-                className={VIDEO_SLIDER}
-              />
-            </div>
-
-            {/* Control buttons */}
-            <div className="flex items-center gap-3">
-              <Button
-                variant="ghost"
-                className="w-9 p-0 text-white hover:bg-white/20"
-                onClick={togglePlay}
-              >
-                {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="ml-0.5 h-5 w-5" />}
-              </Button>
-
-              <Button
-                variant="ghost"
-                className="w-9 p-0 text-white hover:bg-white/20"
-                onClick={handleRestart}
-              >
-                <RotateCcw className="h-4 w-4" />
-              </Button>
-
-              {/* Time display */}
-              <span className="min-w-[90px] font-mono text-sm whitespace-nowrap text-white">
+            <Scrubber video={videoRef} playing={isPlaying} time={currentTime} duration={duration} label={t('seek')} />
+            <div className="flex items-center gap-1">
+              <VideoControl label={t(isPlaying ? 'pause' : 'play')} shortcut="K" onClick={togglePlay}>
+                {isPlaying ? <Pause weight="fill" /> : <Play weight="fill" />}
+              </VideoControl>
+              <span className="min-w-0 truncate px-1 text-xs text-white tabular-nums">
                 {formatTime(currentTime)} / {formatTime(duration)}
               </span>
-
-              <div className="flex-1" />
-
-              {/* Volume controls */}
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  className="w-9 p-0 text-white hover:bg-white/20"
-                  onClick={toggleMute}
-                >
-                  {isMuted || volume === 0 ? (
-                    <VolumeX className="h-5 w-5" />
-                  ) : (
-                    <Volume2 className="h-5 w-5" />
-                  )}
-                </Button>
+              <div data-volume className="group/volume ml-auto flex items-center gap-1">
+                {/* At rest the bar leaves the picture to the video. A phone sets the volume with its own buttons. */}
                 <Slider
                   value={[isMuted ? 0 : volume]}
                   max={1}
-                  step={0.1}
+                  step={0.05}
                   onValueChange={handleVolumeChange}
-                  thumbLabel={tHardcodedUi.raw('i18nComplete.textb10fb966d720')}
+                  thumbLabel={t('volume')}
                   formatValue={(value) => `${Math.round(value * 100)}%`}
-                  // A phone sets the volume with its own buttons; the space goes to Fullscreen.
-                  className={cn('w-20 max-sm:hidden', VIDEO_SLIDER)}
+                  className={cn(
+                    'duration-normal w-16 opacity-0 transition-opacity ease-out group-focus-within/volume:opacity-100 group-hover/volume:opacity-100 pointer-coarse:hidden',
+                    VIDEO_SLIDER,
+                  )}
                 />
+                <VideoControl label={t(isMuted || volume === 0 ? 'unmute' : 'mute')} shortcut="M" onClick={toggleMute}>
+                  {isMuted || volume === 0 ? <VolumeX /> : <Volume2 />}
+                </VideoControl>
               </div>
-
-              {/* Fullscreen */}
-              <Button
-                variant="ghost"
-                className="w-9 p-0 text-white hover:bg-white/20"
-                onClick={toggleFullscreen}
-              >
-                {isFullscreen ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
-              </Button>
+              {onDownload && (
+                <VideoControl label={tHardcodedUi.raw('i18nComplete.textd6eafe823591')} onClick={onDownload}>
+                  <DownloadIcon />
+                </VideoControl>
+              )}
+              <VideoControl label={t(isFullscreen ? 'exitFullScreen' : 'fullScreen')} shortcut="F" onClick={() => void toggleFullscreen()}>
+                {isFullscreen ? <Minimize /> : <Maximize />}
+              </VideoControl>
             </div>
           </div>
         </>
       )}
     </div>
+  );
+}
+
+function VideoControl({ label, shortcut, onClick, children }: { label: string; shortcut?: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Hint label={shortcut ? `${label} (${shortcut})` : label} side="top">
+      <Button type="button" variant="ghost" size="icon" aria-label={label} onClick={onClick} className={CONTROL}>
+        {children}
+      </Button>
+    </Hint>
   );
 }

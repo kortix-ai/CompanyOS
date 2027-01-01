@@ -4,6 +4,7 @@ import { markdownToPlainText } from '../spaces/space-timeline';
 import { messageArtifactUrls } from './bot-artifacts';
 import { dmItem, dmKey, liveKey } from './bot-conversation-dm';
 import { messageTime, parseReply, postWords, replyExcerpt, taskTitle, type ConversationItem, type OtherWork } from './bot-conversation-items';
+import { namedFiles, withFileNames } from './person-text';
 
 /**
  * A threaded Agent chat (`BotChat.workers` present), drawn from its stored
@@ -212,9 +213,9 @@ export function repliesByRoot(messages: readonly BotMessage[]): Map<string, BotM
 /** How much of a message its preview over a reply holds (characters): it shows three lines. */
 const ABOUT_MAX = 240;
 
-/** A message in one plain line, to name what a post answers. */
+/** A message in one plain line, to name what a post answers. A file in it goes by its name. */
 function aboutText(message: BotMessage): string {
-  return replyExcerpt(markdownToPlainText(postWords(parseReply(message.text).text)).replace(/\s+/g, ' '), ABOUT_MAX);
+  return replyExcerpt(markdownToPlainText(withFileNames(postWords(parseReply(message.text).text), namedFiles(message.text))).replace(/\s+/g, ' '), ABOUT_MAX);
 }
 
 /**

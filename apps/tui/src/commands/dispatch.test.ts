@@ -14,10 +14,9 @@ function run(command: CommandName, args = '', state: Partial<CommandShell> = {})
   const moves: unknown[][] = [];
   const record =
     (name: string, sample?: unknown) =>
-    (...given: unknown[]): never => {
+    (...given: unknown[]): void => {
       const [first, ...rest] = given;
       moves.push([name, ...(given.length ? [typeof first === 'function' ? first(sample) : first, ...rest] : [])]);
-      return undefined as never;
     };
   dispatchCommand(
     {

@@ -35,6 +35,7 @@ let computers: Record<string, unknown>[];
 let unmount: (() => Promise<void>) | null = null;
 /** The 1 s and 2 s intervals of the app, driven by hand: no test waits on them. */
 let polls: Map<unknown, { ms: number; run: () => void }>;
+let restoreTimers: () => void;
 const realSetInterval = globalThis.setInterval;
 const realClearInterval = globalThis.clearInterval;
 
@@ -86,22 +87,25 @@ beforeEach(() => {
   process.env.AGENT_TUNNEL_HOME = home;
   process.env.KORTIX_BIN = agent;
   setTty(false, false);
-  spyOn(globalThis, 'setInterval').mockImplementation(((run: () => void, ms?: number) => {
+  const set = spyOn(globalThis, 'setInterval').mockImplementation(((run: () => void, ms?: number) => {
     if (ms !== 1_000 && ms !== 2_000) return realSetInterval(run, ms);
     const id = {};
     polls.set(id, { ms, run });
     return id;
   }) as typeof setInterval);
-  spyOn(globalThis, 'clearInterval').mockImplementation(((id: never) => {
+  const clear = spyOn(globalThis, 'clearInterval').mockImplementation(((id?: Timer) => {
     if (!polls.delete(id)) realClearInterval(id);
   }) as typeof clearInterval);
+  restoreTimers = () => {
+    set.mockRestore();
+    clear.mockRestore();
+  };
 });
 
 afterEach(async () => {
   await unmount?.();
   unmount = null;
-  (globalThis.setInterval as unknown as { mockRestore(): void }).mockRestore();
-  (globalThis.clearInterval as unknown as { mockRestore(): void }).mockRestore();
+  restoreTimers();
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -369,6 +373,28 @@ describe('the computer gate', () => {
     await app.until('Connect this computer');
     file('config.json', { tunnelId: 'tun-1', token: 'secret', apiUrl: host.backendUrl });
     expect(await app.tick(2_000)).toContain('This computer is not online');
+  });
+
+  test('never covers a screen; it is back with the input', async () => {
+    setTty(true, true);
+    computers = [{ tunnelId: 'tun-1', name: 'Laptop', isLive: true }];
+    const app = await open();
+    await app.run('/members');
+    computers = [];
+    await act(() => app.client.invalidateQueries());
+    await app.settle();
+    // No gate, so its 2 s poll is not running and Esc is the screen's.
+    expect([...polls.values()].map((poll) => poll.ms)).toEqual([1_000]);
+    await app.press('\x1b');
+    await app.until('Connect this computer');
+  });
+
+  test('/computer connects, and gives the input back', async () => {
+    const app = await open();
+    await app.run('/computer');
+    await app.press('\r');
+    expect(await app.until('Computer connected')).not.toContain('─ Computer ─');
+    expect(await app.press('x')).toContain('› x');
   });
 
   test('on a remote machine Enter only checks again', async () => {

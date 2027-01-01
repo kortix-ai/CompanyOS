@@ -39,7 +39,8 @@ import { BotFileCard } from './bot-result-card';
 import { useWrittenText } from './use-written-text';
 import { FailureNoticeRow, NoticeRow } from './bot-thread-summary';
 import { useChatActions } from './chat-actions-context';
-import { isLongMessage, type NamedFile, namedFiles, personMarkdown, withNamedFiles } from './person-text';
+import { InlineChipsContext } from '../../markdown/code/inline-chips-context';
+import { isLongMessage, type NamedFile, namedFiles, personMarkdown, withFileNames, withNamedFiles } from './person-text';
 import { MentionChip } from '../../session/thread/mention-chip';
 import { postedSession } from '../../internal/stores/file-over-page-store';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
@@ -838,21 +839,22 @@ function PersonText({ text, named }: { text: string; named: readonly NamedFile[]
   const [open, setOpen] = useState(false);
   const { openPreview } = useFilePreview();
   const parts = useMemo(() => withNamedFiles(text, named), [text, named]);
-  // Markdown draws no chip, so there a file is its name as code.
+  const chipOf = (file: NamedFile, key?: number) => <MentionChip key={key} kind="file" label={file.name} onClick={() => openPreview(file.path)} />;
+  // Markdown carries a file as inline code, and draws its chip there (`InlineChipsContext`).
   const markdown = useMemo(
-    () => (chat ? personMarkdown(parts.map((part) => (typeof part === 'string' ? part : `\`${part.name.split('/').pop()}\``)).join(''), text) : null),
+    () => (chat ? personMarkdown(parts.map((part) => (typeof part === 'string' ? part : `\`@${part.name}\``)).join(''), text) : null),
     [chat, parts, text],
   );
   const long = !!chat && isLongMessage(text);
   const words = markdown ? (
     // The bubble keeps typed line breaks (`pre-wrap`); markdown makes its own.
     <div className={cn(REPLY_CLASS, 'whitespace-normal')}>
-      <ThrottledMarkdown content={markdown} isStreaming={false} />
+      <InlineChipsContext.Provider value={new Map(parts.flatMap((part) => (typeof part === 'string' ? [] : [[`@${part.name}`, chipOf(part)] as const])))}>
+        <ThrottledMarkdown content={markdown} isStreaming={false} />
+      </InlineChipsContext.Provider>
     </div>
   ) : (
-    parts.map((part, at) =>
-      typeof part === 'string' ? part : <MentionChip key={at} kind="file" label={part.name} onClick={() => openPreview(part.path)} />,
-    )
+    parts.map((part, at) => (typeof part === 'string' ? part : chipOf(part, at)))
   );
   if (!long) return words;
   return (
@@ -915,7 +917,7 @@ function PersonBubble({
           /rounded-(tl|l)-md/.test(shape) && 'rounded-tl-xs',
         )}
       >
-        <p className="text-muted-foreground truncate text-xs leading-5">{quote.replace(/\s+/g, ' ')}</p>
+        <p className="text-muted-foreground truncate text-xs leading-5">{withFileNames(quote).replace(/\s+/g, ' ')}</p>
       </blockquote>
       {text ? (
         <BubbleContent className={cn(MESSAGE_TEXT_CLASS, 'px-2 pt-0.5')}>

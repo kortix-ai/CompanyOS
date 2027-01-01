@@ -45,6 +45,13 @@ describe('a file named with @', () => {
     expect(withFileNames('mail me@/home or @ noon, and/or @Ada')).toBe('mail me@/home or @ noon, and/or @Ada');
   });
 
+  test('is cut out by its path alone too, typed or pasted, without the sentence around it', () => {
+    const file = (path: string) => ({ name: path, path });
+    expect(withNamedFiles('@/workspace/film/teaser.mp4 First post it', [])).toEqual([file('/workspace/film/teaser.mp4'), ' First post it']);
+    expect(withNamedFiles('Use @/workspace/a.png, then @/drives/me/b.png.', [])).toEqual(['Use ', file('/workspace/a.png'), ', then ', file('/drives/me/b.png'), '.']);
+    for (const text of ['import x from "@/workspace/a"', 'me@/workspace/a.png', 'see @/components/button']) expect(withNamedFiles(text, [])).toEqual([text]);
+  });
+
   test('a message that names none stays one run', () => {
     expect(withNamedFiles('mail me @ noon', namedFiles('mail me @ noon'))).toEqual(['mail me @ noon']);
   });

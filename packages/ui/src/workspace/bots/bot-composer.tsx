@@ -16,6 +16,7 @@ import { COMPOSER_EDITOR_SELECTOR } from '../../session/composer/esc-to-stop';
 import { promptFileParts } from '../../session/composer/uploaded-file-refs';
 import type { BotAsk } from './bot-asks';
 import { withReply } from './bot-conversation-items';
+import { withFileNames } from './person-text';
 import { useAgentMentions } from './use-agent-mentions';
 import { Close } from '../../icons/close';
 
@@ -312,7 +313,7 @@ function ReplyChip({ target, onCancel }: { target: BotReplyTarget; onCancel: () 
         <span className="text-foreground">
           {target.author ? t('chat.replyingTo', { name: target.author }) : t('chat.replyingToYourself')}
         </span>
-        <span className="text-muted-foreground">{` ${target.quote.replace(/\s+/g, ' ')}`}</span>
+        <span className="text-muted-foreground">{` ${withFileNames(target.quote).replace(/\s+/g, ' ')}`}</span>
       </p>
       <Button variant="ghost" size="icon" className="text-muted-foreground rounded-full" aria-label={t('chat.cancelReply')} onClick={cancel}>
         <Close />

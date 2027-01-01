@@ -76,15 +76,15 @@ export function shownResults(calls: readonly ToolCallBlock[], at: string): BotMe
   return out;
 }
 
-/** Files whose first lines say something at card size. An archive, video or audio file has none. */
+/** Files whose first lines say something at card size. An archive or audio file has none. */
 const READS = /\.(md|mdx|txt|csv|tsv|xlsx?|docx?|pptx?|json|ya?ml|[jt]sx?|py|sql|css|sh)$/i;
 
 /**
  * What a file's card draws in its frame: a `picture`, an `svg`, an `html`
  * page, the `page` it starts with (a PDF, Markdown, text, code, a sheet,
- * slides), or for a file with nothing to read its kind's `glyph`. Pure.
+ * slides), a frame of a `video`, or for a file with nothing to read its kind's `glyph`. Pure.
  */
-export type ResultPreview = 'page' | 'picture' | 'svg' | 'html' | 'glyph';
+export type ResultPreview = 'page' | 'picture' | 'svg' | 'html' | 'video' | 'glyph';
 
 export function resultPreview(path: string): ResultPreview {
   switch (getFileCategory(path)) {
@@ -95,6 +95,8 @@ export function resultPreview(path: string): ResultPreview {
     case 'image':
       // An SVG arrives as text: the viewer would draw its markup, so the card draws the picture itself.
       return extensionOf(path) === 'svg' ? 'svg' : 'picture';
+    case 'video':
+      return 'video';
     default:
       return READS.test(path) ? 'page' : 'glyph';
   }

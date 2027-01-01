@@ -29087,6 +29087,16 @@
     "imageSaveFailed": "画像を保存できませんでした",
     "attachAsContext": "コンテキストとして添付"
   },
+  "videoPlayer": {
+    "play": "再生",
+    "pause": "一時停止",
+    "mute": "ミュート",
+    "unmute": "ミュート解除",
+    "volume": "音量",
+    "seek": "再生位置",
+    "fullScreen": "全画面表示",
+    "exitFullScreen": "全画面表示を終了"
+  },
   "mediaViewer": {
     "title": "プレビュー",
     "close": "プレビューを閉じる",

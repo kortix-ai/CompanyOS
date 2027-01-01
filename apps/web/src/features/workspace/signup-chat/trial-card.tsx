@@ -5,6 +5,7 @@ import { Button } from '@kortix/ui/button';
 import Loading from '@kortix/ui/loading';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { errorToast } from '@kortix/ui/toast';
+import { SkipButton } from '@kortix/ui/workspace/home/onboarding-frame';
 import { useTheme } from 'next-themes';
 import { useEffect, useRef, useState } from 'react';
 
@@ -27,6 +28,7 @@ export function useTrialEnd(days: number): string {
  * When the form cannot show (Stripe.js blocked, an older API), the button
  * opens Stripe's own page instead. When Stripe could not verify the person (a
  * failed captcha or 3-D Secure), that page is offered under the message.
+ * "Skip for now" is the way past the card, whatever the form does.
  * `onUnavailable`: the API has no trial for this workspace.
  */
 export function TrialCard({
@@ -38,6 +40,7 @@ export function TrialCard({
   onUnavailable,
   onFailed,
   onHosted,
+  onSkip,
 }: {
   terms: SignupTrialTerms;
   projectId: string;
@@ -49,9 +52,12 @@ export function TrialCard({
   onFailed: (failure: TrialCardFailure) => void;
   /** They chose Stripe's page after a failed attempt. */
   onHosted: () => void;
+  /** Opens the workspace without the trial; rejects when it cannot. */
+  onSkip: () => Promise<void>;
 }) {
   const t = useTranslations('signupChat.trial');
   const tTrial = useTranslations('signupTrial');
+  const tSetup = useTranslations('workspaceOnboarding');
   const values = useSignupTrialCopyValues(terms);
   const end = useTrialEnd(terms.days);
   const locale = useLocale();
@@ -62,7 +68,7 @@ export function TrialCard({
   const [form, setForm] = useState<'loading' | 'ready' | 'hosted'>('loading');
   const [wallets, setWallets] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<'card' | 'hosted' | null>(null);
+  const [pending, setPending] = useState<'card' | 'hosted' | 'skip' | null>(null);
   // Stripe's own page is worth a try: the card was not refused.
   const [offerHosted, setOfferHosted] = useState(false);
   const complete = useRef(false);
@@ -151,6 +157,17 @@ export function TrialCard({
     errorToast(tTrial('offerFailed'));
   };
 
+  const skip = async () => {
+    setPending('skip');
+    setError(null);
+    await onSkip().catch((cause: unknown) => {
+      setPending(null);
+      setError(tSetup('finish.failed', { reason: cause instanceof Error ? cause.message : String(cause) }));
+    });
+  };
+  // The main button's own work, not the offer's under it or the skip.
+  const starting = pending === 'card' || (pending === 'hosted' && !offerHosted);
+
   return (
     <section className="animate-in fade-in-0 rounded-2xl border p-5" aria-labelledby="signup-chat-trial" data-testid="signup-chat-trial" data-form={form}>
       <h2 id="signup-chat-trial" className="text-lg font-medium tracking-tight">
@@ -207,10 +224,10 @@ export function TrialCard({
         size="lg"
         className="mt-4 w-full"
         disabled={pending !== null || form === 'loading'}
-        aria-busy={pending !== null && !(offerHosted && pending === 'hosted')}
+        aria-busy={starting}
         onClick={() => (form === 'hosted' ? void openHosted() : checkout ? void confirm(checkout) : undefined)}
       >
-        {pending && !offerHosted ? <Loading className="size-4 shrink-0" /> : null}
+        {starting ? <Loading className="size-4 shrink-0" /> : null}
         {pending === 'card' ? t('starting') : tTrial('startAction')}
       </Button>
       {offerHosted ? (
@@ -231,6 +248,9 @@ export function TrialCard({
         </Button>
       ) : null}
       <p className="text-muted-foreground mt-3 text-center text-xs text-balance">{t('note', { date: end })}</p>
+      <div className="mt-3 flex justify-center">
+        <SkipButton disabled={pending !== null} onClick={() => void skip()} />
+      </div>
     </section>
   );
 }

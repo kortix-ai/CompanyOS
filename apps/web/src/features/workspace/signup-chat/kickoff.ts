@@ -1,4 +1,6 @@
 import type { AttachedFile } from '@kortix/ui/composer';
+import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
+import { firstChatHref, useFirstChatStore } from '@kortix/ui/internal/stores/first-chat-store';
 
 import { onboardingTools } from './tools';
 import { draftFileName, parseDraft } from './draft-document';
@@ -33,4 +35,22 @@ export function signupChatKickoff(projectId: string, t: KickoffTranslator): { te
   if (!draft || !doc) return { text, files: [] };
   const file = new File([draft], draftFileName(doc.title), { type: 'text/markdown' });
   return { text, files: [{ kind: 'local', file, localUrl: URL.createObjectURL(file), isImage: false }] };
+}
+
+/**
+ * Opens a workspace on its first chat with `text` in the message box. On the
+ * workspace already open (`routeId`) the address needs no page load, and the
+ * usual home never shows between.
+ */
+export function openFirstChat(
+  projectId: string,
+  { routeId, replace, text, ...extras }: { routeId: string | undefined; replace: (href: string) => void; text: string; files?: AttachedFile[]; submit?: 'when-ready' },
+) {
+  useFirstChatStore.getState().start(projectId);
+  const firstChat = firstChatHref(projectId);
+  if (projectId === routeId) {
+    const { pathname, origin } = window.location;
+    window.history.replaceState(null, '', pathname + new URL(firstChat, origin).search);
+  } else replace(firstChat);
+  useComposerPrefillStore.getState().setPrefill(projectId, text, extras);
 }

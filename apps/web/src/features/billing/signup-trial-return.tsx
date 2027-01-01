@@ -5,8 +5,6 @@ import { qk } from '@kortix/sdk/react';
 import { uiRoutes } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { accountStateKeys, invalidateAccountState } from '@kortix/ui/internal/billing/index';
-import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
-import { firstChatHref, useFirstChatStore } from '@kortix/ui/internal/stores/first-chat-store';
 import { KortixLogo } from '@kortix/ui/kortix-logo';
 import Loading from '@kortix/ui/loading';
 import { errorToast, infoToast, successToast } from '@kortix/ui/toast';
@@ -20,7 +18,7 @@ import { useAuth } from '@/features/providers/auth-provider';
 import { forgetOnboardingDraft, sendHeldInvites } from '@kortix/ui/workspace/home/onboarding-draft';
 import { forgetSignupChannel } from '@kortix/ui/workspace/home/workspace-onboarding-steps';
 import { useTranslations } from '@/i18n/use-translations';
-import { signupChatKickoff } from '@/features/workspace/signup-chat/kickoff';
+import { openFirstChat, signupChatKickoff } from '@/features/workspace/signup-chat/kickoff';
 import { heardFromLeft, useSignupChatStore } from '@/features/workspace/signup-chat/signup-chat-store';
 import { fireConfetti } from '@/lib/confetti';
 import { track } from '@/lib/track';
@@ -146,17 +144,13 @@ export function SignupTrialReturnWatcher() {
       // once a model can run it (`'when-ready'`; with no model it waits under
       // the Connect rows). The first chat's address carries no trial marker,
       // so the marker goes too, and this screen with it: lifted any earlier,
-      // the usual home shows until the first chat's address is in. On the
-      // workspace already open that address needs no page load.
-      useFirstChatStore.getState().start(projectId);
-      const firstChat = firstChatHref(projectId);
-      if (projectId === route) {
-        const { pathname, origin } = window.location;
-        window.history.replaceState(null, '', pathname + new URL(firstChat, origin).search);
-      } else router.replace(firstChat);
-      useComposerPrefillStore.getState().setPrefill(projectId, chatJob?.text ?? tFirstChat('kickoff'), {
-        submit: 'when-ready',
+      // the usual home shows until the first chat's address is in.
+      openFirstChat(projectId, {
+        routeId: route,
+        replace: router.replace,
+        text: chatJob?.text ?? tFirstChat('kickoff'),
         files: chatJob?.files,
+        submit: 'when-ready',
       });
     },
     [queryClient, router, t, tFirstChat, tKickoff],

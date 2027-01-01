@@ -32,6 +32,7 @@ const sdk = await import('@kortix/sdk');
 mock.module('@kortix/sdk', () => ({
   ...sdk,
   setWorkspaceOnboardingProfile: async () => ({}),
+  startSignupTrial: async () => ({ status: 'checkout_created', checkout_url: '#stripe' }),
   // No card form: the button that opens Stripe's page stands in for it.
   startEmbeddedSignupTrial: async () => Promise.reject(new Error('No Stripe here')),
   setWorkspaceOnboardingComplete: async (projectId: string) => {
@@ -98,6 +99,12 @@ test('the trial card can be skipped: the workspace opens on its first chat with 
   await draw();
   expect(button('Start free trial')).toBeDefined();
 
+  // Back from Stripe's page, the browser can show this page as it was left.
+  await act(async () => button('Start free trial')?.click());
+  expect(button('Skip for now')?.disabled).toBe(true);
+  await act(async () => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })));
+  expect(button('Skip for now')?.disabled).toBe(false);
+
   // A refused stamp keeps the person on the card, with the reason.
   stampFails = true;
   await act(async () => button('Skip for now')?.click());
@@ -120,6 +127,7 @@ test('the trial card can be skipped: the workspace opens on its first chat with 
   // Part one goes in the text: a workspace with no credits takes no upload, and a file is gone after a reload.
   expect(queued?.text).toEndWith('\n\n# Rivals\n1. Who\n2. Why\n\n## Who\nTwo.');
   expect(queued?.files).toBeUndefined();
+  expect(queued?.text).not.toContain('attached');
   // Nothing sends by itself: there are no credits to run it.
   expect(queued?.submit).toBeUndefined();
   expect(tracked.filter(([, properties]) => properties.step === 'pay').map(([, { action }]) => action)).toEqual(['card_failed', 'shown', 'skipped']);

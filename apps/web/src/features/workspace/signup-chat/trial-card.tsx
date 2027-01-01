@@ -149,6 +149,15 @@ export function TrialCard({
     checkout?.changeAppearance(trialAppearance());
   }, [checkout, resolvedTheme]);
 
+  // The browser's Back from Stripe's page can restore this page as it was left: busy, with nothing running.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setPending(null);
+    };
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, []);
+
   const openHosted = async () => {
     setPending('hosted');
     const opened = await openSignupTrialCheckout(projectId, accountId).catch(() => false);

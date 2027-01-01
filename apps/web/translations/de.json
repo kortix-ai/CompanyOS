@@ -32279,7 +32279,7 @@
     "kickoff": {
       "job": "Erledige diese Aufgabe: {job}",
       "company": "Sie ist für {company}.",
-      "finish": "Der angehängte Entwurf enthält Teil eins. Behalte ihn und schreib die anderen Teile: {parts}.",
+      "finish": "Der Entwurf enthält Teil eins. Behalte ihn und schreib die anderen Teile: {parts}.",
       "tools": "Wenn das Dokument fertig ist, hilf mir, diese Tools zu verbinden: {tools}.",
       "askTools": "Wenn das Dokument fertig ist, frag mich, welche Tools ich verbinden will.",
       "invite": "Hilf mir dann, mein Team einzuladen."

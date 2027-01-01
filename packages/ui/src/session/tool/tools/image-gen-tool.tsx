@@ -2,7 +2,7 @@
 import { SessionDotMatrix } from '../../../primitives/dot-matrix/session-dot-matrix';
 import { TextShimmer } from '../../../primitives/text-shimmer';
 import { useSharedImage } from '../../../files/runtime/hooks/use-shared-image';
-import { type FileCaption, useFilePreview } from '../../../internal/stores/file-preview-store';
+import { useFilePreview } from '../../../internal/stores/file-preview-store';
 import { ImageFrame, ImageUnavailable } from '../../../files/renderers/image-frame';
 import { useElementWidth } from '../../../files/renderers/shared/document-viewer-sidebar';
 import { Button } from '../../../primitives/button';
@@ -10,6 +10,9 @@ import { useLatestRef } from '../../composer/hooks/use-latest-ref';
 import { galleryBoxes, tileRatio } from '../../media/gallery-rows';
 import { ChatGptConnectionSlot } from '../../models/chatgpt-connection-button';
 import { useModelConnectionGate } from '../../models/use-model-connection-gate';
+import { workspaceFileSource } from '../../../files/runtime/file-source';
+import { NO_OWNER, useSessionFileSource } from '../../../files/runtime/session-file-source';
+import { MediaViewer, type MediaSource, type MediaViewerItem } from '../../media/media-viewer';
 import { sessionPersonalUser } from '../../overrides/provider-pool-draft';
 import { useSessionIds } from '../../../providers/session-ids';
 import { useUiViewerId } from '../../../providers/ui-provider';
@@ -22,7 +25,6 @@ import {
   useToolNavigation,
 } from '../shared/infrastructure';
 import { ToolRegistry } from '../shared/registry';
-import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { namedVolumePath } from '../../../internal/files/session-workspace-volume';
 import { cn } from '../../../lib/utils';
 import { PROVIDER_LABELS } from '../../../internal/lib/provider-branding';
@@ -155,34 +157,37 @@ function FailureNote({ error, action, fill = false }: { error: ImageGenView['err
   );
 }
 
+/** The image's file, when the file API can read its path. */
+const filePathOf = (image: ImageGenImage) => (image.imagePath && isLocalSandboxFilePath(image.imagePath) ? image.imagePath : null);
+
 /**
  * One image, from its generating frame to the file. `busy` is what the frame
  * shows while it generates (the busy line, or the glyph alone in a tile); a
  * frame whose file is still on the way says "Loading image". `fill`: a tile
  * of several, which fills the box its row gives it in the image's own shape.
  * The frame shows no prompt and no toolbar: the whole frame opens the image
- * full screen, uncropped, with its prompt and `model` under it.
+ * full screen, uncropped.
  */
 function ImageGenFrame({
   image,
+  onOpen,
   seed,
   busy,
-  model,
   fill,
   onRatio,
 }: {
   image: ImageGenImage;
+  /** Opens the full view of every image of the run, at this one. */
+  onOpen: () => void;
   seed: string;
   busy: ReactNode;
-  model: string | null;
   fill: boolean;
   /** Reports the shape of the image once it is known (`"<w> / <h>"`), so its row holds it whole. */
   onRatio?: (ratio: string) => void;
 }) {
   const t = useTranslations('imageGen');
-  const { openInPanel, embedded, owner } = useFilePreview();
-  const { enabled: navigationEnabled } = useToolNavigation();
-  const filePath = image.imagePath && isLocalSandboxFilePath(image.imagePath) ? image.imagePath : null;
+  const { owner } = useFilePreview();
+  const filePath = filePathOf(image);
   // The page's shared image store: the viewer and a `show` of the same bytes draw this URL too (R38).
   // A sandbox still starting (a waking 503, a runtime URL not pinned yet) is a
   // wait, not a failure: the store reports it as loading and the read keeps
@@ -206,18 +211,7 @@ function ImageGenFrame({
   }
   const generating = image.phase === 'generating';
   const src = generating ? null : (image.directUrl ?? blobUrl);
-  const caption: FileCaption | undefined = image.prompt
-    ? { text: image.prompt, model, ...(image.sha256 && { sha256: image.sha256 }) }
-    : undefined;
-  const openFullScreen =
-    filePath && (navigationEnabled || embedded)
-      ? () => {
-          openInPanel(filePath, undefined, caption);
-          // Expand after the open, as the file actions' Full screen does: the
-          // detail's own open resets the split, and `isExpanded` outranks it.
-          if (!embedded) useKortixComputerStore.getState().setIsExpanded(true);
-        }
-      : undefined;
+  const openFullScreen = generating ? undefined : onOpen;
   return (
     <ImageFrame
       className="group"
@@ -304,6 +298,53 @@ function imageRequestSettings(input: unknown, view: ImageGenView): string | unde
   return JSON.stringify([view.action, references, typeof size === 'string' && size !== 'auto' ? view.aspectRatio : 'auto', quality, transparent]);
 }
 
+/** The address the full view draws: the page's shared image, so it shows at once. */
+function GeneratedImage({ path, sha256, children }: { path: string; sha256?: string; children: (source: MediaSource) => ReactNode }) {
+  const { owner } = useFilePreview();
+  const { url, error } = useSharedImage(path, sha256, { owner });
+  return children({ src: url, failed: !!error });
+}
+
+/** The full view of a run's images, in order: each can be copied, saved and opened beside the chat with its prompt. */
+function GeneratedImageViewer({ tiles, openKey, onOpenKeyChange }: {
+  tiles: readonly { image: ImageGenImage; model: string | null }[];
+  openKey: string | null;
+  onOpenKeyChange: (key: string | null) => void;
+}) {
+  const t = useTranslations('mediaViewer');
+  const { openInPanel, embedded, owner } = useFilePreview();
+  const { enabled: navigationEnabled } = useToolNavigation();
+  const ownerSource = useSessionFileSource(owner ?? NO_OWNER, 'skip');
+  const source = owner ? ownerSource : workspaceFileSource;
+  const seen = new Set<string>();
+  const items = tiles.flatMap(({ image, model }): MediaViewerItem[] => {
+    const key = imageKey(image);
+    // A file written twice in one run is one image.
+    if (!key || seen.has(key)) return [];
+    seen.add(key);
+    const path = filePathOf(image);
+    const { directUrl, sha256, prompt } = image;
+    const name = path?.split('/').pop() || t('title');
+    return [{
+      key,
+      name,
+      kind: 'image',
+      source: directUrl || !path ? { src: directUrl } : (draw) => <GeneratedImage key={key} path={path} sha256={sha256}>{draw}</GeneratedImage>,
+      ...(path && {
+        path,
+        onDownload: () => source.download(path, name),
+        ...((navigationEnabled || embedded) && {
+          onOpenInPanel: () => openInPanel(path, undefined, prompt ? { text: prompt, model, ...(sha256 && { sha256 }) } : undefined),
+        }),
+      }),
+    }];
+  });
+  return <MediaViewer items={items} openKey={openKey} onOpenKeyChange={onOpenKeyChange} />;
+}
+
+/** Names a delivered image in the full view; null while there is nothing to draw. */
+const imageKey = (image: ImageGenImage) => (image.phase === 'ready' ? (filePathOf(image) ?? image.directUrl) : null);
+
 export function ImageGenTool({ call }: ToolProps) {
   const t = useTranslations('imageGen');
   // In a transcript turn, the turn says whether an open call still runs.
@@ -311,6 +352,8 @@ export function ImageGenTool({ call }: ToolProps) {
   const inTurn = useContext(InTranscriptTurnContext);
   // Consecutive image_gen calls of a turn draw as one grid, here, at the first (R38).
   const run = useContext(ImageGenRunsContext).get(call.id);
+  /** The image the full view shows; null: closed. */
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const { views, callIds, slots } = useMemo(() => {
     const calls = run ? run.map(sessionLogOpenCall) : [call];
     const delivered = new Map<string, number>();
@@ -391,8 +434,8 @@ export function ImageGenTool({ call }: ToolProps) {
     return (
       <ImageGenFrame
         image={image}
+        onOpen={() => setOpenKey(imageKey(image))}
         seed={seed}
-        model={callView.model}
         fill={!solo}
         onRatio={key === undefined ? undefined : (ratio) => setRatios((now) => (now.get(key) === ratio ? now : new Map(now).set(key, ratio)))}
         // Each call's first frame carries its busy line, the one status region
@@ -421,10 +464,19 @@ export function ImageGenTool({ call }: ToolProps) {
     return `${callIds[tile.call]}:${slots[tile.call]?.[index] ?? index}`;
   };
 
+  const viewer = (
+    <GeneratedImageViewer
+      tiles={grid.tiles.map(({ image, call: at }) => ({ image, model: views[at]!.model }))}
+      openKey={openKey}
+      onOpenKeyChange={setOpenKey}
+    />
+  );
+
   if (solo) {
     return (
       <figure className="flex w-full flex-col gap-2">
         {frame(grid.tiles[0]!)}
+        {viewer}
       </figure>
     );
   }
@@ -439,6 +491,7 @@ export function ImageGenTool({ call }: ToolProps) {
     <figure className="flex w-full flex-col gap-2">
       <ImageRows tiles={tiles} />
       {[...actions].map(([route, { control }]) => <div key={route} className="flex flex-col items-start">{control}</div>)}
+      {viewer}
     </figure>
   );
 }

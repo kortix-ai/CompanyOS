@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
 import { fileOwnerScope, type FileOwner } from '../../internal/stores/file-preview-store';
 import type { ChatSidePanelTarget } from '../../internal/stores/chat-side-panel-store';
 
@@ -70,6 +71,10 @@ export function withoutTab(state: PanelTabs, key: string): PanelTabs {
   return { tabs, active: state.active === key ? (tabs[at] ?? tabs[at - 1]!).key : state.active };
 }
 
+/** A session's own file kept without its session: no place has it, so its tab could only say that the Drive lost it. Pure. */
+const isLostFile = (item: PanelItem) =>
+  item.kind === 'file' && !item.owner && sessionDriveMountPath(item.path) === null && (!item.path.startsWith('/') || item.path.startsWith('/workspace/'));
+
 /** The stored tabs this version still knows, each once; the start tabs when none is left (pure). */
 export function knownTabs(stored: unknown): PanelTabs {
   const saved = stored as Partial<PanelTabs> | null | undefined;
@@ -77,6 +82,7 @@ export function knownTabs(stored: unknown): PanelTabs {
   const tabs = (Array.isArray(saved?.tabs) ? (saved.tabs as Array<PanelTab | null>) : []).filter((tab): tab is PanelTab => {
     if (!tab || typeof tab.key !== 'string' || seen.has(tab.key)) return false;
     if (tab.item ? !ITEM_KINDS.has(tab.item.kind) || typeof tab.item.title !== 'string' : tab.key !== NEW_TAB && !isSection(tab.key)) return false;
+    if (tab.item && isLostFile(tab.item)) return false;
     seen.add(tab.key);
     return true;
   });

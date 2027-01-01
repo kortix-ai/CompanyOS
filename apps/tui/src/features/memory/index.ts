@@ -20,8 +20,6 @@ export {
 } from './memory-view.tsx';
 export {
   MEMORY_KEYS,
-  type MemoryBinding,
-  type MemoryKeyScope,
   type TextKey,
   editText,
   matchesMemoryBinding,

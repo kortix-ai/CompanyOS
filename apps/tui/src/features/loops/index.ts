@@ -12,8 +12,6 @@ export {
 } from './loops-view.tsx';
 export {
   LOOPS_KEYS,
-  type LoopsBinding,
-  type LoopsKeyScope,
   type TextKey,
   editText,
   matchesLoopsBinding,

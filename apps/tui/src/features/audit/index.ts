@@ -8,8 +8,6 @@ export {
 export { AuditView, type AuditViewProps, auditRowText } from './audit-view.tsx';
 export {
   AUDIT_KEYS,
-  type AuditBinding,
-  type AuditKeyScope,
   matchesAuditBinding,
 } from './keys.ts';
 export {

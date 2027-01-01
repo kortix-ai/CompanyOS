@@ -10,7 +10,7 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
 export type PortsBindingId =
   | 'ports.toggle'
@@ -54,7 +54,5 @@ export const PORTS_KEYS: readonly Binding[] = [
 
 /** True when `event` matches any chord of the ports binding with this id. */
 export function matchesPortsBinding(event: KeyEvent, id: PortsBindingId): boolean {
-  const binding = PORTS_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(PORTS_KEYS, event, id);
 }

@@ -25,11 +25,15 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type Chord, formatBinding, macOptionKey } from '../../../keymap.ts';
-
-function chord(key: string, modifiers: Omit<Chord, 'key'> = {}): Chord {
-  return { key, ...modifiers };
-}
+import {
+  type Binding,
+  type Chord,
+  altPressed,
+  chord,
+  formatBinding,
+  normalizeKey,
+  shiftIsSignificant,
+} from '../../../chords.ts';
 
 export const COMPOSER_KEYMAP: readonly Binding[] = [
   {
@@ -123,27 +127,6 @@ export const COMPOSER_KEYMAP: readonly Binding[] = [
     description: 'List what this session made: artifacts, pages, files.',
   },
 ] as const;
-
-/** True when the event carries Alt/Option, under either terminal convention. */
-export function altPressed(event: KeyEvent): boolean {
-  return Boolean(event.option) || Boolean(event.meta);
-}
-
-/**
- * A capital letter arrives two ways (`src/keymap.ts` documents it): name `G`
- * with `shift:false` in raw mode, name `g` with `shift:true` under kitty.
- */
-function normalizeKey(name: string, shift: boolean): { key: string; shift: boolean } {
-  if (name.length === 1 && name >= 'A' && name <= 'Z') {
-    return { key: name.toLowerCase(), shift: true };
-  }
-  return { key: name.toLowerCase(), shift };
-}
-
-/** Shift identifies a named key or a letter/digit, never punctuation. */
-function shiftIsSignificant(key: string): boolean {
-  return key.length > 1 || /[a-z0-9]/i.test(key);
-}
 
 export function matchesComposerChord(event: KeyEvent, target: Chord): boolean {
   // An Option character (`µ`) is typed, not a chord: Option in the input is native.

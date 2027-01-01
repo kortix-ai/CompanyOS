@@ -14377,6 +14377,7 @@ const catalog = {
       "sessionWorking": "Working",
       "driveRoot": "All files",
       "driveFileMissing": "This file is no longer in the Drive.",
+      "driveFolderMissing": "This folder is no longer in the Drive.",
       "reviewKind": {
         "output": "Output",
         "change": "Change",

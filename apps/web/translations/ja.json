@@ -31436,6 +31436,7 @@
       "sessionWorking": "作業中",
       "driveRoot": "すべてのファイル",
       "driveFileMissing": "このファイルはもう Drive にありません。",
+      "driveFolderMissing": "このフォルダーは Drive にもうありません。",
       "reviewKind": {
         "output": "成果物",
         "change": "変更",

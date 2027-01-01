@@ -366,12 +366,16 @@ export default async function RootLayout({
 
       </head>
 
-      {/* suppressHydrationWarning silences Grammarly et al. injecting
+      {/* `min-h-dvh`, not `min-h-screen`: on a phone `100vh` is the window with
+          the address bar hidden, so a page as tall as the window could still
+          scroll away by the height of that bar.
+
+          suppressHydrationWarning silences Grammarly et al. injecting
           `data-gr-*` attributes onto <body> before React hydrates. The
           warning is purely cosmetic but pollutes the dev overlay. */}
       <body
         translate="no"
-        className="notranslate text-foreground bg-background min-h-screen w-full scroll-smooth font-sans font-medium tracking-normal antialiased"
+        className="notranslate text-foreground bg-background min-h-dvh w-full scroll-smooth font-sans font-medium tracking-normal antialiased"
         suppressHydrationWarning
       >
         <ThemeProvider

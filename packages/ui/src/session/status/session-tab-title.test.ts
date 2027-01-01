@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { ProjectSession } from '@kortix/sdk';
 import {
+  agentTabTitle,
   SESSION_TAB_TITLE_MAX_NAME,
   sessionTabTitle,
   sessionTabTitleFromSession,
@@ -9,6 +10,13 @@ import {
 
 const session = (over: Partial<ProjectSession> = {}) =>
   ({ session_id: 'bb9f9ed2-52bc-4db7-b41f-97656d6ff599', ...over }) as ProjectSession;
+
+describe('agentTabTitle', () => {
+  test('reads "<agent> — Kortix CompanyOS"; one that could not be read is no session', () => {
+    expect(agentTabTitle('  Brand\nDesigner ')).toBe('Brand Designer — Kortix CompanyOS');
+    expect(agentTabTitle(undefined)).toBe('Agent — Kortix CompanyOS');
+  });
+});
 
 describe('sessionTabTitle', () => {
   test('a named session reads "<name> — Kortix CompanyOS"', () => {

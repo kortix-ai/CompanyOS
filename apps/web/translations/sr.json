@@ -31436,6 +31436,7 @@
       "sessionWorking": "Radi",
       "driveRoot": "Svi fajlovi",
       "driveFileMissing": "Ovaj fajl više nije u Drive-u.",
+      "driveFolderMissing": "Ova fascikla više nije u Drive-u.",
       "reviewKind": {
         "output": "Rezultat",
         "change": "Izmena",

@@ -39,8 +39,8 @@ export function signupChatKickoff(projectId: string, t: KickoffTranslator): { te
 
 /**
  * Opens a workspace on its first chat with `text` in the message box. On the
- * workspace already open (`routeId`) the address needs no page load, and the
- * usual home never shows between.
+ * workspace already open (`routeId`) the address needs no page load. The
+ * caller's screen stays up until that address is in.
  */
 export function openFirstChat(
   projectId: string,

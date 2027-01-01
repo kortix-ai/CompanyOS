@@ -53,12 +53,11 @@ const tracked: Array<[string, Record<string, unknown>]> = [];
 mock.module('@/lib/track', () => ({ track: (event: string, properties: Record<string, unknown>) => void tracked.push([event, properties]) }));
 const payment = await import('./trial-payment');
 mock.module('./trial-payment', () => ({ ...payment, loadTrialStripe: async () => undefined }));
-const replaced: string[] = [];
 mock.module('next/navigation', () => ({
   usePathname: () => '/workspaces/w1',
   useParams: () => ({ id: 'w1' }),
-  useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ replace: (url: string) => void replaced.push(url) }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+  useRouter: () => ({ replace: () => undefined }),
 }));
 const { SignupChat } = await import('./signup-chat');
 mock.module('next/dynamic', () => ({ default: () => SignupChat }));
@@ -85,17 +84,18 @@ test('the trial card can be skipped: the workspace opens on its first chat with 
   chat.answer('job', { text: 'Research rivals', suggested: true });
   chat.setDraft({ state: 'done', text: '# Rivals\n1. Who\n2. Why\n\n## Who\nTwo.' });
   chat.goToCard();
-  const container = document.body.appendChild(document.createElement('div'));
-  root = createRoot(container);
-  await act(async () =>
-    root?.render(
-      <NextIntlClientProvider locale="en" timeZone="UTC" messages={messages}>
-        <QueryClientProvider client={client}>
-          <SignupChatHost />
-        </QueryClientProvider>
-      </NextIntlClientProvider>,
-    ),
-  );
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+  const draw = () =>
+    act(async () =>
+      root?.render(
+        <NextIntlClientProvider locale="en" timeZone="UTC" messages={messages}>
+          <QueryClientProvider client={client}>
+            <SignupChatHost />
+          </QueryClientProvider>
+        </NextIntlClientProvider>,
+      ),
+    );
+  await draw();
   expect(button('Start free trial')).toBeDefined();
 
   // A refused stamp keeps the person on the card, with the reason.
@@ -108,13 +108,18 @@ test('the trial card can be skipped: the workspace opens on its first chat with 
   stampFails = false;
   await act(async () => button('Skip for now')?.click());
   expect(stamped).toEqual(['w1']);
+  expect(window.location.pathname + window.location.search).toBe(firstChatHref('w1'));
+  // It stands until that address is in: the usual home never shows between.
+  expect(document.querySelector('[data-testid=signup-chat]')).not.toBeNull();
+  await draw();
   expect(document.querySelector('[data-testid=signup-chat]')).toBeNull();
   expect(client.getQueryData<unknown>(sdkReact.qk.project.summary('w1'))).toMatchObject({ metadata: { onboarding_completed_at: 'now' } });
   expect(useFirstChatStore.getState().projectIds).toEqual(['w1']);
-  expect([...replaced, window.location.pathname + window.location.search]).toContain(firstChatHref('w1'));
   const queued = useComposerPrefillStore.getState().prefillByProject.w1;
   expect(queued?.text).toStartWith('Do this job: Research rivals');
-  expect(queued?.files).toHaveLength(1);
+  // Part one goes in the text: a workspace with no credits takes no upload, and a file is gone after a reload.
+  expect(queued?.text).toEndWith('\n\n# Rivals\n1. Who\n2. Why\n\n## Who\nTwo.');
+  expect(queued?.files).toBeUndefined();
   // Nothing sends by itself: there are no credits to run it.
   expect(queued?.submit).toBeUndefined();
   expect(tracked.filter(([, properties]) => properties.step === 'pay').map(([, { action }]) => action)).toEqual(['card_failed', 'shown', 'skipped']);

@@ -2,6 +2,7 @@
 
 import { setWorkspaceOnboardingComplete } from '@kortix/sdk';
 import { qk } from '@kortix/sdk/react';
+import { isFirstChatRequested } from '@kortix/ui/internal/stores/first-chat-store';
 import { useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -40,16 +41,22 @@ export function SignupChatHost() {
   const tFirstChat = useTranslations('firstChat');
   const active = useSignupChatShown({ userId: user?.id, pathname, routeId: params?.id });
   const returning = [SIGNUP_TRIAL_PARAM, SIGNUP_TRIAL_CANCELED_PARAM, SIGNUP_TRIAL_RESUME_PARAM].some((name) => search.has(name));
+  // Skipped: over once the first chat's address is in. Any earlier, the usual home shows between.
+  const skipped = active && isFirstChatRequested(search);
+  useEffect(() => {
+    if (skipped) useSignupChatStore.getState().stop();
+  }, [skipped]);
   if (!active || returning) return null;
   // Past the card: the workspace opens without the trial, with the job the chat
   // started in the message box. Nothing sends: there are no credits to run it.
+  // They take no upload either, so part one goes in the text, not as a file.
   const skip = async (projectId: string) => {
     const { onboarding_completed_now: _, ...row } = await setWorkspaceOnboardingComplete(projectId, true);
     await queryClient.cancelQueries({ queryKey: qk.project.summary(projectId) });
     queryClient.setQueryData(qk.project.summary(projectId), row);
-    const job = signupChatKickoff(projectId, tKickoff);
-    useSignupChatStore.getState().stop();
-    openFirstChat(projectId, { routeId: params?.id, replace: router.replace, text: job?.text ?? tFirstChat('kickoff'), files: job?.files });
+    const { draft } = useSignupChatStore.getState();
+    const text = signupChatKickoff(projectId, tKickoff)?.text ?? tFirstChat('kickoff');
+    openFirstChat(projectId, { routeId: params?.id, replace: router.replace, text: draft?.state === 'done' ? `${text}\n\n${draft.text}` : text });
   };
   return (
     <SignupChat

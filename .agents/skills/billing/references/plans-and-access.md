@@ -280,8 +280,8 @@ runs and new workspaces stay on Free.
   captcha or 3-D Secure offers that page too, and opening it expires the
   embedded Checkout. The return
   is the one below, with the job and part one as the kickoff. "Skip for now"
-  under the card opens the workspace as the setup's does, with that kickoff in
-  the message box, unsent.
+  under the card opens the workspace as the setup's does, with that kickoff and
+  part one as text in the message box, unsent (0 credits take no upload).
 - Before the card no session runs and nothing leaves the workspace: an unpaid
   workspace has 0 credits, so no session starts, and teammates named on the
   invite step wait in the browser (`onboarding-draft.ts`) until the trial

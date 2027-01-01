@@ -7,7 +7,7 @@ import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, type ComponentRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react';
 
-import { useDriveAvailability } from '../../files/drives/use-drives';
+import { useDriveAvailability, useProjectDrive } from '../../files/drives/use-drives';
 import { useTranslations } from '../../i18n';
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
@@ -422,6 +422,7 @@ function BotLayout({
   // The details: the Bot's own folder (where the workspace has Drive and the Bot keeps one) and the chat's computer.
   const drive = useDriveAvailability(projectId);
   const folder = drive.enabled && !bot.builtin && !!bot.drive_path;
+  const viewerDrive = useProjectDrive(projectId, v2 && drive.enabled).data;
   // With `kortix_v2_ux` on, the details are the panel of tabs (`BotTabPanel`), which every Agent has.
   const hasDetails = v2 || folder || !!sessionPanel;
   const detailsOpen = hasDetails && detailsWanted;
@@ -504,7 +505,7 @@ function BotLayout({
     const onClick = (event: MouseEvent) => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = event.target instanceof Element ? event.target.closest('a') : null;
-      const target = link && agentLinkTarget(link, projectId);
+      const target = link && agentLinkTarget(link, projectId, viewerDrive);
       if (!target) return;
       event.preventDefault();
       const openTab = () => {
@@ -519,7 +520,7 @@ function BotLayout({
     // Capture: before the link's own handler, which navigates.
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
-  }, [v2, projectId, closeFile, key, setDetailsOpen]);
+  }, [v2, projectId, viewerDrive, closeFile, key, setDetailsOpen]);
   /** The header's way to one tab of the panel; on the tab already shown it closes the panel. */
   const togglePanelTab = useCallback(
     (tab: PanelTab) => {

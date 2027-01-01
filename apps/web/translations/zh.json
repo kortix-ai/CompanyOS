@@ -31436,6 +31436,7 @@
       "sessionWorking": "进行中",
       "driveRoot": "所有文件",
       "driveFileMissing": "此文件已不在 Drive 中。",
+      "driveFolderMissing": "此文件夹已不在 Drive 中。",
       "reviewKind": {
         "output": "成果",
         "change": "变更",

@@ -23,6 +23,8 @@ export type PanelItem =
   | { kind: 'app'; id: string; title: string }
   | { kind: 'goal'; id: string; title: string }
   | { kind: 'file'; path: string; title: string; /** The session whose computer holds it. Absent: a Drive file. */ owner?: FileOwner }
+  /** A folder of the Drive, by its Drive path. */
+  | { kind: 'folder'; path: string; title: string }
   /** A session, and the tools of its own computer: its shell, its preview browser. `id` is the session's. */
   | { kind: 'session'; id: string; title: string; /** What of the session its tab shows. Absent: the session itself. */ view?: SessionView }
   | { kind: 'terminal'; id: string; title: string }
@@ -40,10 +42,10 @@ const isSection = (key: string): key is PanelSection => (PANEL_SECTIONS as reado
 /** The section a tab shows; null: the new-tab page, or one open thing. */
 export const tabSection = (tab: PanelTab): PanelSection | null => (!tab.item && isSection(tab.key) ? tab.key : null);
 
-const ITEM_KINDS: ReadonlySet<string> = new Set<PanelItem['kind']>(['artifact', 'app', 'goal', 'file', 'session', 'terminal', 'browser']);
+const ITEM_KINDS: ReadonlySet<string> = new Set<PanelItem['kind']>(['artifact', 'app', 'goal', 'file', 'folder', 'session', 'terminal', 'browser']);
 /** The tab of one open thing: the same thing is always the same tab (pure). */
 export function itemTab(item: PanelItem): PanelTab {
-  const ref = item.kind === 'file' ? `${item.owner ? `${fileOwnerScope(item.owner)}:` : ''}${item.path}` : item.id;
+  const ref = item.kind === 'file' ? `${item.owner ? `${fileOwnerScope(item.owner)}:` : ''}${item.path}` : item.kind === 'folder' ? item.path : item.id;
   return { key: `${item.kind}:${ref}`, item };
 }
 
@@ -124,7 +126,7 @@ export type PanelWidthKind = 'reading' | 'list';
 export const PANEL_WIDTH: Record<PanelWidthKind, number> = { reading: 55, list: 38 };
 /** The kind of a tab. A list of rows is narrow; an open thing, and the browser and the terminal, are wide. Pure. */
 export const panelWidthKind = (key: string): PanelWidthKind =>
-  isSection(key) && key !== 'browser' && key !== 'terminal' ? 'list' : key === NEW_TAB ? 'list' : 'reading';
+  isSection(key) && key !== 'browser' && key !== 'terminal' ? 'list' : key === NEW_TAB || key.startsWith('folder:') ? 'list' : 'reading';
 
 /** Each Agent's open tabs, kept in this browser. */
 export const useBotPanelTabs = create<PanelStore>()(

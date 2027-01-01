@@ -38,6 +38,7 @@ import { BotRailActions, BotSidebarList } from './bot-sidebar-list';
 import { BotLoadingShell } from './bot-chat-skeleton';
 import { PixelMarkTile } from '../../internal/components/bot-mark';
 import { BOT_TEMPLATES, botTemplateMarkSlug } from './bot-templates';
+import { useWindowAtTop } from './use-window-at-top';
 
 const BotView = lazy(() => import('./bot-view').then((m) => ({ default: m.BotView })));
 
@@ -72,6 +73,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
     [bots.data],
   );
   // With the flag off, an Agent's address (`/agent/<slug>`, also an old Customize link) opens its settings page.
+  useWindowAtTop();
   const router = useUiRouter();
   const settingsHref = !flag.isLoading && !flag.enabled && botId ? uiRoutes().admin(projectId, `agents/${encodeURIComponent(botId)}`) : null;
   useEffect(() => {
@@ -81,7 +83,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
   // While the flag loads, the page's own shell: the header and the one spinner, never a blank page.
   if (flag.isLoading) {
     return (
-      <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 flex-col overflow-clip">
+      <div className="bg-background flex h-dvh max-h-dvh min-h-0 flex-1 flex-col overflow-clip">
         {botId ? (
           <BotLoadingShell />
         ) : (
@@ -100,7 +102,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
   }
   if (settingsHref) {
     return (
-      <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 flex-col overflow-clip">
+      <div className="bg-background flex h-dvh max-h-dvh min-h-0 flex-1 flex-col overflow-clip">
         <BotLoadingShell />
       </div>
     );
@@ -117,7 +119,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
 
   if (!botId) {
     return (
-      <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 flex-col overflow-clip">
+      <div className="bg-background flex h-dvh max-h-dvh min-h-0 flex-1 flex-col overflow-clip">
         <BotsHome
           projectId={projectId}
           live
@@ -144,7 +146,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
   // saved per browser (`autoSaveId`). Below `md` the chat stands alone, its header links back.
   if (isMobile || sidebarListsBots({ agentRail: agentRailFlag, mobile: isMobile })) {
     return (
-      <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 overflow-clip">
+      <div className="bg-background flex h-dvh max-h-dvh min-h-0 flex-1 overflow-clip">
         <div className="flex min-w-0 flex-1 flex-col">
           {chat}
         </div>
@@ -153,7 +155,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
     );
   }
   return (
-    <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 overflow-clip">
+    <div className="bg-background flex h-dvh max-h-dvh min-h-0 flex-1 overflow-clip">
       <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bots-column-split" className="min-h-0 flex-1">
         <ResizablePanel id="bots-column" order={1} minSize={15} maxSize={35} defaultSize={22} className="flex min-w-0 flex-col">
           <BotsColumnHeader projectId={projectId} onCreate={() => startCreating()} />

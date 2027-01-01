@@ -15,6 +15,7 @@ import { track } from '../../lib/telemetry';
 import { FileAnnotationsProvider } from '../../files/viewer/file-annotations';
 import { HTML_PREVIEW_IFRAME_CLASS } from '../../files/viewer/html-preview';
 // The runtime binding: the live workspace's files, the same reads the panel's preview makes.
+import { FileName } from '../../files/project/components/file-name';
 import { FileContentRenderer } from '../../files/runtime/components/file-content-renderer';
 import { workspaceFileSource } from '../../files/runtime/file-source';
 import { NO_OWNER, useSessionFileSource } from '../../files/runtime/session-file-source';
@@ -125,20 +126,6 @@ function FileGlyph({ result, className = 'size-4' }: { result: FileResult; class
   // A file is never a link: one whose extension has no glyph of its own is a plain page.
   if (family === 'code' || family === 'text') return <span className="text-muted-foreground">{shownResultGlyph({ ...result, type: 'file' }, className)}</span>;
   return <FileTypeIcon name={result.path} className={className} />;
-}
-
-/** The letters a long name always keeps: its version and extension tell two files apart. */
-const NAME_END = 9;
-
-/** The file's name. A long one gives way before its ending. */
-function FileName({ name }: { name: string }) {
-  const cut = Math.max(0, name.length - NAME_END);
-  return (
-    <span className="flex min-w-0 whitespace-pre">
-      <span className="min-w-0 truncate">{name.slice(0, cut)}</span>
-      <span className="shrink-0">{name.slice(cut)}</span>
-    </span>
-  );
 }
 
 /** Download: the bytes take a moment to arrive, so the button spins and takes no second click meanwhile. */

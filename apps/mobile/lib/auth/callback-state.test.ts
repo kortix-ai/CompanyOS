@@ -43,9 +43,8 @@ test('a state works once', async () => {
 });
 
 test('a web-handoff state carries a PKCE challenge and keeps its verifier for the exchange', async () => {
-  const { createAuthCallbackRedirect, consumeAuthCallbackPkce } = await import('./callback-state');
-  const redirect = await createAuthCallbackRedirect(undefined, { admission: true });
-  const state = new URL(redirect).searchParams.get('state')!;
+  const { consumeAuthCallbackPkce } = await import('./callback-state');
+  const state = await createAuthCallbackState({ admission: true });
   const parts = state.split('.');
   expect(parts).toHaveLength(2);
   expect(parts[1]).toMatch(/^[A-Za-z0-9_-]{43}$/);

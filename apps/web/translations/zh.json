@@ -29759,7 +29759,7 @@
     "checking": "检查中",
     "merged": "已合并",
     "reverted": "已撤销",
-    "closed": "已忽略",
+    "closed": "已关闭",
     "files": "{count, plural, other {# 个文件}}"
   },
   "markdownSessionLinks": {

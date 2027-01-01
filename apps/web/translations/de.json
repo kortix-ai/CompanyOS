@@ -29759,7 +29759,7 @@
     "checking": "Wird geprüft",
     "merged": "Zusammengeführt",
     "reverted": "Rückgängig gemacht",
-    "closed": "Verworfen",
+    "closed": "Geschlossen",
     "files": "{count, plural, one {# Datei} other {# Dateien}}"
   },
   "markdownSessionLinks": {

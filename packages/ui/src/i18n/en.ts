@@ -12847,7 +12847,7 @@ const catalog = {
     "checking": "Checking",
     "merged": "Merged",
     "reverted": "Reverted",
-    "closed": "Dismissed",
+    "closed": "Closed",
     "files": "{count, plural, one {# file} other {# files}}"
   },
   "markdownSessionLinks": {

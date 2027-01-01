@@ -29759,7 +29759,7 @@
     "checking": "確認中",
     "merged": "マージ済み",
     "reverted": "取り消し済み",
-    "closed": "却下済み",
+    "closed": "クローズ済み",
     "files": "{count, plural, other {# 件のファイル}}"
   },
   "markdownSessionLinks": {

@@ -29759,7 +29759,7 @@
     "checking": "Verifica in corso",
     "merged": "Unita",
     "reverted": "Annullata",
-    "closed": "Scartata",
+    "closed": "Chiusa",
     "files": "{count, plural, one {# file} other {# file}}"
   },
   "markdownSessionLinks": {

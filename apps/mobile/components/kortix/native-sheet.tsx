@@ -2,7 +2,7 @@
  * NativeSheet — `KortixBottomSheetModal` on iOS: the system sheet
  * (UISheetPresentationController, the iOS 26 Liquid Glass sheet) through
  * `FormSheet` from `react-native-screens/experimental`. Native grabber, native
- * detents, native pan-to-dismiss, the native dimming; the corner radius is `SHEET_RADIUS`.
+ * detents, native pan-to-dismiss, the native dimming and corner radius.
  *
  * It keeps gorhom's `BottomSheetModal` ref (`present`, `dismiss`, `close`,
  * `snapToIndex`, …), so every call site is unchanged. `KortixBottomSheetModal`
@@ -72,7 +72,7 @@ import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area
 import { useColorScheme } from 'nativewind';
 
 import { getSheetBg } from '@/lib/theme-colors';
-import { SHEET_RADIUS, detentsKey } from '@/lib/ui/sheet-detents';
+import { detentsKey } from '@/lib/ui/sheet-detents';
 import {
   BOGUS_PARTIAL_SHEET_Y,
   contentDetent,
@@ -388,7 +388,8 @@ function NativeSheetPresented({
       initialDetentIndex={fit ? 0 : Math.min(initialIndex, (detents as number[]).length - 1)}
       // No grabber on any sheet (owner, 2026-12-08): the title row's × and a swipe down close it.
       prefersGrabberVisible={false}
-      preferredCornerRadius={SHEET_RADIUS}
+      // The system's own corners: concentric with the display's. A fixed radius makes the floating glass sheet look square.
+      preferredCornerRadius="systemDefault"
       preventNativeDismiss={enablePanDownToClose === false}
       prefersScrollingExpandsWhenScrolledToEdge={enableContentPanningGesture !== false}
       nativeContainerStyle={background ? { backgroundColor: background } : undefined}

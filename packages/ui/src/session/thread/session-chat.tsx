@@ -111,9 +111,8 @@ import {
 import { useQueuedPromptEdit } from '../composer/queued-prompt-edit';
 import { createQueueUndoAction } from '../composer/queued-message-restore';
 import { CompactionMarker, CompactionSummaryBody } from '../turn/compaction-card';
-import { chatPlanAnchorId } from '../turn/plan-anchor';
 import { SessionNewLine, SessionNewLineContext, useSessionNewLine } from './session-new-line';
-import { usePublishSessionPlan } from '../turn/session-plan';
+import { planAnchorOf, usePublishSessionPlan } from '../turn/session-plan';
 import { ThrottledMarkdown } from '../turn/throttled-markdown';
 import { TurnScrollContainerContext, TurnViewport } from '../turn/turn-viewport';
 import { PastedTextBody, PastedTextCopy, PastedTextMeta } from '../composer/pasted-text';
@@ -824,7 +823,7 @@ function renderTranscriptTurnEntry(
         servedModel={ctx.servedModelOfTurn(ctx.modelUsage, turn.id, prevTurnId)}
         turnOutcome={ctx.outcomeByTurn.get(turn.id) ?? NO_TURN_OUTCOME}
         isLast={turn.id === ctx.lastUserMessageId}
-        ownsPlan={turn.id === ctx.planAnchorId}
+        ownsPlan={turn.id === ctx.planAnchorId || !!agentRunProps.runTurns?.some((member) => member.id === ctx.planAnchorId)}
         sessionId={ctx.sessionId}
         projectId={ctx.projectId}
         projectSessionId={ctx.projectSessionId}
@@ -2932,7 +2931,7 @@ export function SessionChat({
    */
   const planInChat = usePlanInChat();
   usePublishSessionPlan(sessionId, turns);
-  const planAnchorId = useMemo(() => chatPlanAnchorId(turns, planInChat), [turns, planInChat]);
+  const planAnchorId = useMemo(() => planAnchorOf(turns, planInChat), [turns, planInChat]);
   const lastUserMessageId = useMemo(() => {
     if (!messages) return null;
     for (let i = messages.length - 1; i >= 0; i--) {

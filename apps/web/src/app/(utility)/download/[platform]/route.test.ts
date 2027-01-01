@@ -143,6 +143,30 @@ describe('GET /download/<platform> per deployment', () => {
     });
   }
 
+  test('a latest release without an installer serves the newest one that has it', async () => {
+    const pages: Record<string, unknown[]> = {
+      '1': [
+        { tag_name: 'v1.2.0', assets: [asset('kortix-darwin-arm64')] },
+        { tag_name: 'desktop-dev-latest', prerelease: true, assets: [asset('Kortix.Dev-9.0.0-universal.dmg')] },
+        { tag_name: 'v1.1.0', draft: true, assets: [asset('Kortix-1.1.0-universal.dmg')] },
+        { tag_name: 'v1.0.9', assets: [asset('Kortix-1.0.9-universal.dmg'), asset('Kortix-1.0.9-x86_64.AppImage'), asset('KortixCapture-v1.0.9-x64.msi')] },
+      ],
+      '2': [{ tag_name: 'v1.0.8', assets: [asset('Kortix-1.0.8-universal.dmg'), asset('Kortix-Setup-1.0.8.exe')] }],
+    };
+    githubFetch = (async (url: RequestInfo | URL) => {
+      const { pathname, searchParams } = new URL(String(url));
+      if (pathname.endsWith('/latest')) return Response.json(pages['1']?.[0]);
+      return Response.json(pages[searchParams.get('page') ?? '1'] ?? []);
+    }) as unknown as typeof fetch;
+    await withBackend('https://api.kortix.com/v1', async () => {
+      expect((await call('macos')).headers.get('location') ?? '').toEndWith('/Kortix-1.0.9-universal.dmg');
+      expect((await call('linux')).headers.get('location') ?? '').toEndWith('/Kortix-1.0.9-x86_64.AppImage');
+      // Windows missed one more release than the others: each platform keeps its own newest.
+      // Kortix Capture's .msi in v1.0.9 is another product, never the desktop app.
+      expect((await call('windows')).headers.get('location') ?? '').toEndWith('/Kortix-Setup-1.0.8.exe');
+    });
+  });
+
   test('production serves the latest vX.Y.Z release', async () => {
     const urls: string[] = [];
     githubFetch = (async (url: RequestInfo | URL) => {

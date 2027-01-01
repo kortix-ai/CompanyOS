@@ -17,8 +17,7 @@ import { usePlanInChat } from '../thread/plan-surface';
 import { TranscriptFloatContext, TranscriptFloatRow } from '../thread/transcript-float';
 import { SessionTurn } from '../thread/transcript';
 import { SESSION_TRANSCRIPT_CLASS } from '../thread/session-transcript-class';
-import { chatPlanAnchorId } from '../turn/plan-anchor';
-import { usePublishSessionPlan } from '../turn/session-plan';
+import { planAnchorOf, usePublishSessionPlan } from '../turn/session-plan';
 import '../tool/tools/register';
 
 /** The live thread is read at most once per this window while a turn streams. */
@@ -68,7 +67,7 @@ export function SessionPeek({
   const float = useContext(TranscriptFloatContext);
   const threadId = view.thread?.thread_id ?? sessionId;
   usePublishSessionPlan(threadId, turns);
-  const planAnchorId = chatPlanAnchorId(turns, usePlanInChat());
+  const planAnchorId = planAnchorOf(turns, usePlanInChat());
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   // Scrolled up by more than half a screen: a round button brings the reader back to the newest message.

@@ -9,7 +9,7 @@ import { BotsHomeSkeleton } from '@kortix/ui/workspace/bots/bots-home-skeleton';
  */
 export default function ProjectBotsLoading() {
   return (
-    <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 flex-col overflow-clip">
+    <div className="bg-background flex h-dvh max-h-dvh min-h-0 flex-1 flex-col overflow-clip">
       <BotsHomeSkeleton />
     </div>
   );

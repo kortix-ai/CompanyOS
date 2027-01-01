@@ -421,13 +421,13 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // The message the next send replies to: Reply on a bubble sets it, the composer clears it.
   const [replyTo, setReplyTo] = useState<BotReplyTarget | null>(null);
   const startReply = useCallback(
-    (item: ConversationItem) => {
+    (item: ConversationItem, name?: string) => {
       if (item.kind !== 'person' && item.kind !== 'bot') return;
-      const own = item.kind === 'bot' ? markdownToPlainText(item.text) : parseReply(item.text).text;
+      const own = name ?? (item.kind === 'bot' ? markdownToPlainText(item.text) : parseReply(item.text).text);
       const quote = replyExcerpt(own);
       if (!quote) return;
       setReplyTo({
-        key: item.key,
+        key: name ? `${item.key}:${name}` : item.key,
         // Another person's message names them, in any chat; the viewer's own reads as "yourself".
         author: item.kind === 'bot' ? bot.name : item.kind === 'person' && item.sender && item.sender.id !== viewerId ? item.sender.name : null,
         quote,

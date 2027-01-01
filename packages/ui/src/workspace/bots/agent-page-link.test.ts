@@ -24,6 +24,14 @@ test('what the panel can show opens as its tab', () => {
   for (const section of ['review', 'goals', 'apps', 'artifacts', 'tasks']) expect(page(section)).toBe(section);
 });
 
+test('a Drive link opens its file, its folder or all files in the panel; with no Drive it keeps its page', () => {
+  const drive = (query: string) => agentPageTarget(`/workspaces/${pid}/drive${query}`, pid, 'Open in Drive', { personalFolder: null });
+  expect(drive('?path=Company&file=plan.pdf')).toEqual({ key: 'file:/Company/plan.pdf', item: { kind: 'file', path: '/Company/plan.pdf', title: 'plan.pdf' } });
+  expect(drive('?path=Company/Plans')).toEqual({ key: 'folder:/Company/Plans', item: { kind: 'folder', path: '/Company/Plans', title: 'Plans' } });
+  expect(drive('')).toEqual({ key: 'drive' });
+  expect(at(`/workspaces/${pid}/drive?path=Company`)).toBeNull();
+});
+
 test('everything else keeps its own page', () => {
   for (const path of ['review?id=call%3A1', 'tasks?task=t1', 'apps/new', 'settings', 'admin/models', 'sessions', 'goals/%E0%A4%A', 'goals/company/launch'])
     expect(at(`/workspaces/${pid}/${path}`)).toBeNull();

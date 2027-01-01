@@ -12,10 +12,12 @@ import { foreignDialogOpen, openDialogs } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
 import { CommandGroup, CommandInput, CommandItem, CommandList } from '../../primitives/command';
 import Hint from '../../primitives/hint';
+import { useDrawerViewport } from '../../primitives/drawer';
 import { Kbd } from '../../primitives/kbd';
 import Loading from '../../primitives/loading';
 import { Tag } from '../../primitives/tag';
 import { ReasoningEffortPane } from '../composer/reasoning-effort-selector';
+import { ThinkingSlider } from '../composer/thinking-slider';
 import {
   initialPickerTab,
   modelItemValue,
@@ -120,6 +122,7 @@ export function ModelPickerPanel({
   const t = useTranslations('modelSelector');
   const tPooled = useTranslations('pooledSecrets');
   const tClaude = useTranslations('claudeSubscription');
+  const phone = useDrawerViewport();
 
   const favorites = useMemo(() => pickableModels.filter(isFavorite), [pickableModels, isFavorite]);
   const tabs = useMemo(
@@ -309,13 +312,21 @@ export function ModelPickerPanel({
         </div>
       </div>
 
-      {effort && effort.choices.length > 0 ? (
+      {effort && effort.choices.length > 0 && phone ? (
+        <ThinkingSlider
+          title={t('thinking')}
+          choices={effort.choices}
+          selectedVariant={effort.selectedVariant}
+          onVariantChange={effort.onChange}
+          className="border-t px-4.5 pt-3 pb-4"
+        />
+      ) : effort && effort.choices.length > 0 ? (
         <ReasoningEffortPane
           title={t('thinking')}
           choices={effort.choices}
           selectedVariant={effort.selectedVariant}
           onVariantChange={effort.onChange}
-          className="border-t md:w-44 md:shrink-0 md:border-t-0 md:border-l"
+          className="w-44 shrink-0 border-l"
         />
       ) : null}
     </div>
@@ -429,13 +440,14 @@ function PickerRow({
         />
       </button>
 
+      {/* A phone has no keys to press. */}
       {shortcut ? (
-        <Kbd className="min-w-7 shrink-0 tabular-nums">
+        <Kbd className="min-w-7 shrink-0 tabular-nums max-md:hidden">
           {MOD}
           {shortcut}
         </Kbd>
       ) : (
-        <span className="w-7 shrink-0" />
+        <span className="w-7 shrink-0 max-md:hidden" />
       )}
     </CommandItem>
   );

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { appendMentionRefs } from '../../internal/lib/project-preamble';
-import { isLongMessage, namedFiles, personMarkdown, withNamedFiles } from './person-text';
+import { isLongMessage, namedFiles, personMarkdown, withFileNames, withNamedFiles } from './person-text';
 
 test('plain words stay plain, also with a lone star, dash or hash', () => {
   for (const text of ['Hello there', '2 * 3 * 4', 'a - b', '#launch is the channel', '-5 degrees', 'one\ntwo']) expect(personMarkdown(text)).toBeNull();
@@ -36,6 +36,13 @@ describe('a file named with @', () => {
   test('opens the copy the message carried, when the picture came from another computer', () => {
     const stored = appendMentionRefs('@/workspace/a.png', [{ kind: 'file', label: '/workspace/a.png', path: '/drives/me/Uploads/a.png' }]);
     expect(namedFiles(stored)).toEqual([{ name: '/workspace/a.png', path: '/drives/me/Uploads/a.png' }]);
+  });
+
+  test('reads by its name alone in a plain line, with and without the list the message carries', () => {
+    const typed = `Make @${PATH} warmer`;
+    expect(withFileNames(typed, namedFiles(appendMentionRefs(typed, [{ kind: 'file', label: PATH }])))).toBe('Make spring poster.png warmer');
+    expect(withFileNames('@/workspace/film/teaser-v2.mp4 Make it slower')).toBe('teaser-v2.mp4 Make it slower');
+    expect(withFileNames('mail me@/home or @ noon, and/or @Ada')).toBe('mail me@/home or @ noon, and/or @Ada');
   });
 
   test('a message that names none stays one run', () => {

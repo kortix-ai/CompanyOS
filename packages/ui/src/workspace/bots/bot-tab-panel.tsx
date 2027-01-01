@@ -2,7 +2,7 @@
 
 import { getWorkspaceSession, type Bot } from '@kortix/sdk';
 import { qk, useArtifact, useProjectApps, useWorkspaceGoal } from '@kortix/sdk/react';
-import { ArrowUpRightIcon, FileTextIcon, PlusIcon, PushPinIcon, PushPinSlashIcon, TargetIcon, XSquareIcon } from '@phosphor-icons/react';
+import { ArrowUpRightIcon, FileTextIcon, FolderSimpleIcon, PlusIcon, PushPinIcon, PushPinSlashIcon, TargetIcon, XSquareIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
@@ -48,6 +48,7 @@ const SessionTerminal = lazy(() => import('./agent-panel-session-tools').then((m
 const SessionBrowser = lazy(() => import('./agent-panel-session-tools').then((m) => ({ default: m.SessionBrowser })));
 const PanelSession = lazy(() => import('./agent-panel-session').then((m) => ({ default: m.PanelSession })));
 const DrivePanel = lazy(() => import('./agent-panel-drive').then((m) => ({ default: m.DrivePanel })));
+const DriveFolderTab = lazy(() => import('./agent-panel-drive').then((m) => ({ default: m.DriveFolderTab })));
 const DriveFileTab = lazy(() => import('./agent-panel-drive').then((m) => ({ default: m.DriveFileTab })));
 const TriggersPanel = lazy(() => import('./agent-panel-triggers').then((m) => ({ default: m.TriggersPanel })));
 const SkillsPanel = lazy(() => import('./agent-panel-skills').then((m) => ({ default: m.SkillsPanel })));
@@ -392,6 +393,7 @@ function TabGlyph({ projectId, tab }: { projectId: string; tab: PanelTab }) {
   if (item.kind === 'app') return <AppTabGlyph projectId={projectId} id={item.id} />;
   if (item.kind === 'goal') return <TargetIcon />;
   if (item.kind === 'file') return <FileTextIcon />;
+  if (item.kind === 'folder') return <FolderSimpleIcon />;
   const Glyph = SESSION_ICON[item.kind];
   return <Glyph />;
 }
@@ -450,6 +452,7 @@ function ItemBody({ projectId, item, onClose, onChange }: { projectId: string; i
   else if (item.kind === 'session') body = <SessionWork key={item.id} projectId={projectId} item={item} onClose={onClose} onChange={onChange} />;
   else if (item.kind === 'terminal') body = <SessionTerminal key={item.id} projectId={projectId} sessionId={item.id} />;
   else if (item.kind === 'browser') body = <SessionBrowser key={item.id} projectId={projectId} sessionId={item.id} onClose={onClose} />;
+  else if (item.kind === 'folder') body = <DriveFolderTab projectId={projectId} path={item.path} title={item.title} />;
   else if (item.owner) body = <FilePreview path={item.path} name={item.title} owner={item.owner} onClose={onClose} />;
   // A file of the Drive, opened from the Drive section or by a link in the chat.
   else body = <DriveFileTab projectId={projectId} path={item.path} title={item.title} onClose={onClose} />;

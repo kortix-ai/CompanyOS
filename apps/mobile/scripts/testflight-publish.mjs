@@ -5,6 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkAuthRedirect } from './auth-redirect-check.mjs';
 
 const MOBILE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PROFILE = 'prod-testflight';
@@ -29,6 +30,7 @@ async function main() {
   }
   const health = await fetch(`${BACKEND}/health`, { signal: AbortSignal.timeout(15_000) });
   if (!health.ok || (await health.json()).environment !== 'prod') throw new Error('production API health check failed');
+  await checkAuthRedirect();
   console.log(`TestFlight only: iOS, profile ${PROFILE}, API ${BACKEND}, channel testflight-production`);
   if (args[0] === '--dry-run') {
     console.log('Dry run: would build iOS and submit that build to TestFlight. No build or submission started.');

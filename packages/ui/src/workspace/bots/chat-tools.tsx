@@ -87,6 +87,8 @@ export function SelectionReply({ areaRef, onReply, label }: { areaRef: RefObject
 
 /** How long the day stays after the reader stops scrolling (ms). */
 const DAY_HOLD_MS = 1_200;
+/** The foot of the day label (`top-2` and its height): a time line above it is covered or gone (px). */
+const DAY_EDGE = 32;
 
 /**
  * While the reader scrolls through older messages, their day stays at the top
@@ -105,7 +107,7 @@ export function ScrollDay({ scroller }: { scroller: RefObject<HTMLElement | null
     let frame = 0;
     const read = () => {
       frame = 0;
-      const top = el.getBoundingClientRect().top + 72;
+      const top = el.getBoundingClientRect().top + DAY_EDGE;
       const above = [...el.querySelectorAll<HTMLElement>('[data-time-line]')].findLast((line) => line.getBoundingClientRect().bottom < top);
       const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
       setShown(!!above && !atEnd);
@@ -142,7 +144,7 @@ export function ScrollDay({ scroller }: { scroller: RefObject<HTMLElement | null
     return new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) }).format(date);
   }, [day, locale, t]);
   return (
-    <div aria-hidden className={cn('pointer-events-none absolute inset-x-0 top-14 z-10 flex justify-center transition-opacity duration-(--duration-normal) ease-out', shown ? 'opacity-100' : 'opacity-0')}>
+    <div aria-hidden className={cn('pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center transition-opacity duration-(--duration-normal) ease-out', shown ? 'opacity-100' : 'opacity-0')}>
       <span className="bg-background text-muted-foreground rounded-full border px-2.5 py-0.5 text-xs">{words}</span>
     </div>
   );

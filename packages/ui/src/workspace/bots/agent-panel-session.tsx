@@ -4,6 +4,7 @@ import type { BotRun, BotRunStep } from '@kortix/sdk';
 import { useAllBotRuns, useSession } from '@kortix/sdk/react';
 import { createContext, useContext, useEffect } from 'react';
 
+import { useTranslations } from '../../i18n';
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { SubagentBody, SubagentMessageBox, useSubagent } from '../../session/agents/subagent-dialog-content';
@@ -57,13 +58,14 @@ function SessionPlan({ sessionId }: { sessionId: string }) {
 }
 
 function LiveSession({ projectId, sessionId }: { projectId: string; sessionId: string }) {
+  const t = useTranslations('spaces.view');
   const session = useSession(projectId, sessionId);
   // The route names the Agent, not this session: say it is on screen, so its notifications stay quiet.
   useEffect(() => markSessionOnScreen(sessionId), [sessionId]);
   const made = useMadeRow(projectId, sessionId);
   return (
     <TranscriptFloatContext.Provider value={made}>
-      <SessionThread session={session} hideHeader density="compact" />
+      <SessionThread session={session} hideHeader density="compact" composerInline composerPlaceholder={t('replyPlaceholder')} />
     </TranscriptFloatContext.Provider>
   );
 }

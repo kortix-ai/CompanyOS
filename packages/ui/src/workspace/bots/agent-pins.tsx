@@ -54,7 +54,7 @@ export function pinOf(tab: PanelTab, sectionLabel: (section: PanelSection) => st
   const { item } = tab;
   if (!item) return PIN_PAGES.has(tab.key) ? { kind: 'page', id: tab.key, label: sectionLabel(tab.key as PanelSection) } : null;
   if (item.kind === 'artifact') return item.url ? null : { kind: 'artifact', id: item.id, label: item.title };
-  return item.kind === 'file' ? null : { kind: item.kind, id: item.id, label: item.title };
+  return item.kind === 'file' || item.kind === 'folder' ? null : { kind: item.kind, id: item.id, label: item.title };
 }
 
 /** The panel tab a pin opens (pure). */

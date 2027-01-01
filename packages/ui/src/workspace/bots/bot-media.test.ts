@@ -71,8 +71,12 @@ describe('how a file the Agent made shows in the chat', () => {
     expect(names.map((name) => resultPreview(at(name)))).toEqual(names.map(() => 'page'));
   });
 
+  test('a video shows a frame of itself', () => {
+    expect(['demo.mp4', 'clip.webm', 'take.mov'].map((name) => resultPreview(at(name)))).toEqual(['video', 'video', 'video']);
+  });
+
   test('a file with nothing to read shows its glyph', () => {
-    const names = ['export.zip', 'demo.mp4', 'call.mp3', 'README'];
+    const names = ['export.zip', 'call.mp3', 'README'];
     expect(names.map((name) => resultPreview(at(name)))).toEqual(names.map(() => 'glyph'));
   });
 });

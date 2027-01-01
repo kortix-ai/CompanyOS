@@ -8,6 +8,7 @@ import { Platform, AppState, AppStateStatus } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   createAuthCallbackRedirect,
+  createAuthCallbackState,
   EMAIL_LINK_STATE_TTL_MS,
 } from '@/lib/auth/callback-state';
 import { readCallbackError } from '@/lib/auth/callback-error';
@@ -663,13 +664,13 @@ export function useAuth() {
       // missing from its allow-list and falls back to SITE_URL, so the IdP
       // would land on web and the app would stay signed out (KRTX-2052). The
       // web origin is always allowed: web auth runs SSO and hands the session
-      // back through `kortix://auth/callback`. Reuse the state already in
-      // `redirectTo`; a second state would overwrite the persisted one.
+      // back through `kortix://auth/callback`. That handoff needs its own
+      // state (it names a PKCE challenge); it replaces the probe's.
       const authUrl =
         provider === 'sso'
           ? buildMobileRegistrationUrl(
               KORTIX_WEB_URL,
-              new URL(redirectTo).searchParams.get('state') ?? '',
+              await createAuthCallbackState({ admission: true }),
               ssoEmail,
             )
           : data.url;

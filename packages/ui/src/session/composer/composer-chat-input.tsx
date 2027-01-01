@@ -72,6 +72,7 @@ export function ComposerChatInput({
   inputSlot,
   toolbarSlot,
   underbarPlacement,
+  inline = false,
   slashMenuPlacement,
   cardClassName,
   parentClassName,
@@ -140,6 +141,8 @@ export function ComposerChatInput({
   inputSlot?: ReactNode;
   toolbarSlot?: ReactNode;
   underbarPlacement?: SessionChatInputProps['underbarPlacement'];
+  /** The one-row box of an existing session: no agent picker, settings or context ring. */
+  inline?: boolean;
   slashMenuPlacement?: SessionChatInputProps['slashMenuPlacement'];
   /** Extra classes for the input card (e.g. the project-home radius override). */
   cardClassName?: string;
@@ -316,7 +319,7 @@ export function ComposerChatInput({
   // away is a duplicate, not a convenience. See SessionOverridesComposer.
   const sessionScopeToolbar = useMemo(
     () =>
-      projectId ? (
+      projectId && !inline ? (
         <SessionOverridesComposer
           projectId={projectId}
           sessionId={sessionId}
@@ -328,7 +331,7 @@ export function ComposerChatInput({
           filesSlot={filesSlot}
         />
       ) : null,
-    [filesSlot, handleCommittedScope, newProviderSecretPools, projectId, sandboxSlot, selectedAgentName, sessionId],
+    [inline, filesSlot, handleCommittedScope, newProviderSecretPools, projectId, sandboxSlot, selectedAgentName, sessionId],
   );
 
   const combinedToolbarSlot = useMemo(
@@ -412,6 +415,9 @@ export function ComposerChatInput({
       inputSlot={inputSlot}
       toolbarSlot={combinedToolbarSlot}
       underbarPlacement={underbarPlacement}
+      inline={inline}
+      hideAgentPicker={inline}
+      hideContextMeter={inline}
       slashMenuPlacement={slashMenuPlacement}
       cardClassName={cardClassName}
       parentClassName={parentClassName}

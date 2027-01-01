@@ -297,3 +297,51 @@ describe('recording bar', () => {
     }
   });
 });
+
+describe('ComposerToolbar model', () => {
+  const model = (modelAtEnd: boolean) =>
+    renderToStaticMarkup(
+      <IntlTestProvider locale="en" onError={noop}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <TooltipProvider>
+            <ComposerToolbar
+              modelAtEnd={modelAtEnd}
+              leading={<i data-testid="leading" />}
+              models={[]}
+              selectedModel={null}
+              onModelChange={noop}
+              modelRequired
+              variants={[]}
+              selectedVariant={null}
+              projectId={undefined}
+              dictation={<i data-testid="microphone" />}
+              isSending={false}
+              isBusy={false}
+              stopDisabled={false}
+              escCount={0}
+              lockForQuestion={false}
+              questionCanAct={false}
+              hasText={false}
+              canSubmit={false}
+              submitDisabled={false}
+              disabled={false}
+              modelUnavailable={false}
+              onSubmit={noop}
+            />
+          </TooltipProvider>
+        </QueryClientProvider>
+      </IntlTestProvider>,
+    );
+  /** What the row holds, left to right. */
+  const order = (html: string) => [...html.matchAll(/data-testid="(leading|microphone)"|<button/g)].map((match) => match[1] ?? 'button');
+
+  test('stands left after the attach button; in the one-row box it stands right, before the microphone', () => {
+    expect(order(model(false)).indexOf('button')).toBe(1);
+    expect(order(model(true)).slice(0, 3)).toEqual(['leading', 'button', 'microphone']);
+    expect(model(false).indexOf('justify-between')).toBeGreaterThan(-1);
+    // One model control, whichever side it is on.
+    expect(order(model(true))).toHaveLength(order(model(false)).length);
+    expect(model(true).indexOf('shrink-0 items-center gap-1.5')).toBeLessThan(model(true).indexOf('<button'));
+    expect(model(false).indexOf('shrink-0 items-center gap-1.5')).toBeGreaterThan(model(false).indexOf('<button'));
+  });
+});

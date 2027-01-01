@@ -8,6 +8,7 @@ import { cn } from '../../lib/utils';
 import { errorToast } from '../../primitives/toast';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { useUiViewerId } from '../../providers/ui-provider';
+import { CHAT_BOX_CARD_CLASS, INLINE_COMPOSER_SHELL_CLASS } from '../composer/chat-box-class';
 import { COMPOSER_RAISED_CARD_CLASS } from '../composer/composer';
 import { ComposerChatInput } from '../composer/composer-chat-input';
 import type { DraftScope } from '../composer/draft/composer-draft';
@@ -107,6 +108,7 @@ export function ThreadBootRows({
   sessionId,
   composerPlaceholder,
   composerTop,
+  composerInline = false,
   readOnly = false,
   transcript,
   notice,
@@ -115,6 +117,8 @@ export function ThreadBootRows({
   sessionId: string;
   composerPlaceholder?: string;
   composerTop?: ReactNode;
+  /** See `SessionThreadProps.composerInline`: the same box before and after the computer is up. */
+  composerInline?: boolean;
   readOnly?: boolean;
   /** A bubble thread: what the transcript shows while the computer comes up. Absent: channel rows. */
   transcript?: ReactNode;
@@ -166,13 +170,15 @@ export function ThreadBootRows({
       )}
       {readOnly ? null : (
         <ComposerChatInput
-          cardClassName={COMPOSER_RAISED_CARD_CLASS}
+          inline={composerInline}
+          cardClassName={composerInline ? CHAT_BOX_CARD_CLASS : COMPOSER_RAISED_CARD_CLASS}
           onSend={handleSend}
           sessionId={sessionId}
           projectId={projectId}
           draftScope={draftScope}
           projectSession={projectSession}
           placeholder={composerPlaceholder}
+          hint={composerInline ? composerPlaceholder : undefined}
           // The first prompt is the turn: the box stays typeable, a send queues.
           isBusy={!!submitted}
           sessionWorking={!!submitted}
@@ -189,8 +195,8 @@ export function ThreadBootRows({
           cardTab={composerTop}
           // Rows: the panel's rows run `px-5`, as `SessionChat`'s composer in the panel.
           // Bubbles: `SessionChat`'s defaults.
-          underbarPlacement={bubbles ? undefined : 'inline'}
-          parentClassName={bubbles ? undefined : 'max-w-none px-5 pb-4'}
+          underbarPlacement={bubbles && !composerInline ? undefined : 'inline'}
+          parentClassName={composerInline ? INLINE_COMPOSER_SHELL_CLASS : bubbles ? undefined : 'max-w-none px-5 pb-4'}
         />
       )}
     </div>

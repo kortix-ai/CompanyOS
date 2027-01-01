@@ -362,8 +362,7 @@ const SESSION_RUNNERS: Readonly<Partial<Record<string, (argv: string[]) => Promi
   // Interactive-prompt commands own their own flag parsing (repeatable
   // --option, --message, positional request ids).
   'pending': runSessionsPending, 'prompts': runSessionsPending,
-  'approve': runSessionsApprove,
-  'answer': runSessionsAnswer,
+  'approve': runSessionsApprove, 'answer': runSessionsAnswer,
   'scope': runSessionsScope, 'access': runSessionsScope,
   'update': runSessionsUpdate, 'label': runSessionsUpdate, 'set': runSessionsUpdate,
   // Messages between sessions own their flags, a positional `to` and a stdin body.

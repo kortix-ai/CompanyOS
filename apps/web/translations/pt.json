@@ -31426,6 +31426,7 @@
       "sessionWorking": "Trabalhando",
       "driveRoot": "Todos os arquivos",
       "driveFileMissing": "Este arquivo não está mais no Drive.",
+      "driveFolderMissing": "Esta pasta não está mais no Drive.",
       "reviewKind": {
         "output": "Resultado",
         "change": "Alteração",

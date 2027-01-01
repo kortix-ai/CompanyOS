@@ -87,6 +87,29 @@ function KeepFocus({ focused, children }: { focused: { current: boolean }; child
 
 const baseName = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
 
+/** One folder of the Drive in a tab, as its own root. Its folders open in place; a file opens in a tab of its own. */
+export function DriveFolderTab({ projectId, path, title }: { projectId: string; path: string; title: string }) {
+  const t = useTranslations('botPage.panel');
+  const { open } = useAgentPanel();
+  const { DriveFolderView } = useUiComponents();
+  const missing = <PanelEmpty>{t('driveFolderMissing')}</PanelEmpty>;
+  return (
+    <div className={FRAME}>
+      {DriveFolderView ? (
+        <DriveFolderView
+          projectId={projectId}
+          path={path}
+          label={title}
+          missing={missing}
+          onOpenFile={(file) => open(itemTab({ kind: 'file', path: file, title: baseName(file) }))}
+        />
+      ) : (
+        missing
+      )}
+    </div>
+  );
+}
+
 /**
  * A Drive file in a tab. A session names its folders `/drives/<mount>/…`, which the file
  * preview resolves; `DrivePanel` opens Drive paths (`/Company/a.pdf`), which only the Drive reads.

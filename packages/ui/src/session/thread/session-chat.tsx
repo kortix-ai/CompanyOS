@@ -130,6 +130,7 @@ import {
   type SessionTurnOutcome,
 } from '@kortix/sdk';
 
+import { useSessionDriveLinks } from '../../files/drives/use-session-drive-links';
 import { ChangeRequestDetailDialog } from '../../files/project/components/change-request-detail-dialog';
 import { warmHighlighter } from '../../markdown/code/shiki-highlighter';
 import { ProjectFilesProvider } from '../../files/project/context';
@@ -1181,6 +1182,7 @@ export function SessionChat({
   const runtimeReady = useRuntimeReady();
   // In a right panel a link opens in that panel: this chat hands nothing over the page.
   const inPanel = useOpensInPanel();
+  useSessionDriveLinks(projectId, inPanel ? null : (projectSessionId ?? null));
   // The model gate holds during boot too (KRTX-1667): a pre-ready send becomes a
   // durable inbox row nobody re-checks, so a Free plan's queued prompt died at the
   // gateway. The served catalog (`GET /model-picker`) answers before the boot

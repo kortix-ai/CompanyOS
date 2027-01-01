@@ -92,8 +92,8 @@ const contracts = Object.fromEntries(operations.map(operation => [operation, asy
 
   const member = cell.role !== 'none' && cell.caller !== 'service-account';
   const canWrite = cell.role === 'owner' || cell.role === 'manager' || cell.caller === 'named-agent' || cell.caller === 'child';
-  const allowed = member && canWrite && cell.caller !== 'cron';
-  const refusal = member && cell.caller === 'cron' ? 403 : 404;
+  const allowed = member && canWrite && cell.caller !== 'cron' && !cell.memberApproves;
+  const refusal = member && (cell.caller === 'cron' || (canWrite && cell.memberApproves)) ? 403 : 404;
   const refusalMessage = cell.caller === 'service-account' ? 'principal_id is not a known user'
     : member ? 'File or folder not found' : 'Files not found';
   const success = dismiss ? 204 : 200;

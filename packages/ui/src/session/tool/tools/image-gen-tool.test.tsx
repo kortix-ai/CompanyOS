@@ -15,6 +15,7 @@ import { fileCaptionKey, fileOwnerScope, useFilePreviewStore } from '../../../in
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { ImageGenRunsContext, InTranscriptTurnContext, ReadOnlySessionContext, TurnLiveContext } from '../shared/infrastructure';
 import { SessionIdsProvider } from '../../../providers/session-ids';
+import type { MediaViewer } from '../../media/media-viewer';
 import { ToolNavigationContext } from '../shared/infrastructure-preview';
 import { ImageGenTool } from './image-gen-tool';
 
@@ -45,11 +46,29 @@ mock.module('../../models/chatgpt-connection-button', () => ({
   ChatGptConnectionSlot: ({ action }: { action: string }) => <button data-chatgpt-slot={action}>ChatGPT {action}</button>,
 }));
 
+// The full view has its own tests (`media-viewer.test.tsx`), and its dialog needs a page at import: here, what it is given.
+mock.module('../../media/media-viewer', () => ({
+  MediaViewer: ({ items, openKey }: Parameters<typeof MediaViewer>[0]) => {
+    const item = items.find(({ key }) => key === openKey);
+    if (!item) return null;
+    const draw = ({ src }: { src: string | null }) => <img src={src ?? undefined} alt="" />;
+    return (
+      <div role="dialog" data-names={items.map(({ name }) => name).join()}>
+        {item.name}
+        {typeof item.source === 'function' ? item.source(draw) : draw(item.source)}
+        {item.onOpenInPanel ? <button aria-label="Open in right panel" onClick={item.onOpenInPanel} /> : null}
+      </div>
+    );
+  },
+}));
+
 // Whose session this is: private to the viewer by default.
 const VIEWER = 'user-viewer';
 let sessionRow: { visibility: string; created_by: string } = { visibility: 'private', created_by: VIEWER };
 let readOnly = false;
 let embedded = false;
+/** The ids name the session on screen, whose tools may navigate. */
+let onScreen = false;
 mock.module('@kortix/sdk/react', () => ({ ...sdkReact, useProjectSession: () => ({ data: sessionRow }) }));
 mock.module('../../../providers/ui-provider', () => ({ ...uiProvider, useUiViewerId: () => VIEWER }));
 
@@ -134,7 +153,7 @@ function card(state: Record<string, unknown>, turn?: { live: boolean }): ReactEl
       <QueryClientProvider client={new QueryClient()}>
         <TooltipProvider>
           <SessionIdsProvider projectId={embedded ? "proj_test" : undefined} sessionId={embedded ? "ses_child" : undefined}>
-          <ToolNavigationContext.Provider value={!embedded}>
+          <ToolNavigationContext.Provider value={!embedded || onScreen}>
           <ReadOnlySessionContext.Provider value={readOnly}>
           {turn ? (
             <InTranscriptTurnContext.Provider value>
@@ -159,6 +178,15 @@ function render(state: Record<string, unknown>, turn?: { live: boolean }) {
 }
 
 /** Mounts the card in a happy-dom document, hands it to `run`, then restores the globals. */
+/** Presses the button named `label`, in the card or in the full view over the page. */
+async function press(container: HTMLElement, label: string) {
+  const button = container.ownerDocument.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!button) throw new Error(`No button: ${label}`);
+  await act(async () => button.click());
+}
+const openTile = (container: HTMLElement, prompt: string) => press(container, `Open full screen: ${prompt}`);
+const openInPanel = (container: HTMLElement) => press(container, 'Open in right panel');
+
 async function inDom(state: Record<string, unknown>, run: (container: HTMLElement) => Promise<void>) {
   const win = new Window();
   const globals: Record<string, unknown> = {
@@ -348,22 +376,40 @@ describe('ImageGenTool', () => {
     }
   });
 
-  test('clicking a tile opens full screen', async () => {
+  test('clicking a tile opens the full view of every image of the run, and never the panel', async () => {
     blob = { blobUrl: 'blob:fox', blob: null, isLoading: false, error: null };
-    useKortixComputerStore.getState().setIsExpanded(false);
     try {
       const output = batch([[FOX, '1024x1024', 'a fox'], ['/workspace/output/images/b.png', '1024x1024', 'b owl']]);
       await inDom({ status: 'completed', input: { action: 'generate', prompts: ['a fox', 'b owl'] }, output }, async (container) => {
-        const tile = container.querySelector('button[aria-label="Open full screen: a fox"]') as HTMLButtonElement | null;
-        expect(tile).not.toBeNull();
-        await act(async () => tile?.click());
+        await openTile(container, 'a fox');
+        const view = container.ownerDocument.querySelector('[role="dialog"]');
+        expect(view?.textContent).toContain('fox.png');
+        expect(view?.getAttribute('data-names')).toBe('fox.png,b.png');
+        expect(view?.querySelector('img')?.getAttribute('src')).toBe('blob:fox');
+        expect(useFilePreviewStore.getState().filePath).toBeNull();
       });
-      expect(useFilePreviewStore.getState().filePath).toBe(FOX);
-      expect(useKortixComputerStore.getState().isExpanded).toBe(true);
     } finally {
       blob = { blobUrl: null, blob: null, isLoading: true, error: null };
-      useKortixComputerStore.getState().setIsExpanded(false);
-      useFilePreviewStore.setState({ isOpen: false, filePath: null, lineNumber: undefined, captions: {} });
+    }
+  });
+
+  test('the file of a session on screen without its own panel opens from that session, not from the Drive', async () => {
+    const previous = useKortixComputerStore.getState();
+    embedded = onScreen = true;
+    useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_child' });
+    blob = { blobUrl: 'blob:fox', blob: null, isLoading: false, error: null };
+    try {
+      await inDom({ status: 'completed', output: batch([[FOX, '1024x1024', 'a fox']]) }, async (container) => {
+        await openTile(container, 'a fox');
+        await openInPanel(container);
+      });
+      expect(useFilePreviewStore.getState()).toMatchObject({ filePath: FOX, owner: { projectId: 'proj_test', sessionId: 'ses_child' } });
+    } finally {
+      embedded = onScreen = false;
+      blob = { blobUrl: null, blob: null, isLoading: true, error: null };
+      useFilePreviewStore.setState({ captions: {} });
+      useKortixComputerStore.setState(previous);
+      useFilePreviewStore.getState().closePreview();
     }
   });
 
@@ -374,10 +420,8 @@ describe('ImageGenTool', () => {
     try {
       await inDom({ status: 'completed', output: batch([[FOX, '1024x1024', 'a fox']]) }, async (container) => {
         await drawnSrc(container);
-        const tile = container.querySelector<HTMLButtonElement>('button[aria-label="Open full screen: a fox"]');
-        expect(tile).not.toBeNull();
-        if (!tile) throw new Error('Child image opener missing.');
-        await act(async () => tile.click());
+        await openTile(container, 'a fox');
+        await openInPanel(container);
       });
       expect(useFilePreviewStore.getState()).toMatchObject({ filePath: FOX, owner: { projectId: 'proj_test', sessionId: 'ses_child' } });
       // The child's caption keys under the child, never the parent's caption at the same path.
@@ -490,14 +534,13 @@ describe('ImageGenTool', () => {
     }
   });
 
-  test('opening an image passes its prompt and model to the full-screen view', async () => {
+  test('opening an image in the panel passes its prompt and model', async () => {
     blob = { blobUrl: 'blob:fox', blob: null, isLoading: false, error: null };
     try {
       const output = batch([[FOX, '1024x1024', 'A fox in a shuttle']], [], 'codex/gpt-image-2');
       await inDom({ status: 'completed', input: { action: 'generate', prompts: ['A fox in a shuttle'] }, output }, async (container) => {
-        const open = container.querySelector('button[aria-label="Open full screen: A fox in a shuttle"]') as HTMLButtonElement | null;
-        expect(open).not.toBeNull();
-        await act(async () => open?.click());
+        await openTile(container, 'A fox in a shuttle');
+        await openInPanel(container);
       });
       expect(useFilePreviewStore.getState().filePath).toBe(FOX);
       expect(useFilePreviewStore.getState().captions['output/images/fox.png']).toEqual({ text: 'A fox in a shuttle', model: 'codex/gpt-image-2' });

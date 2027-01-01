@@ -6,3 +6,6 @@ import { COMPOSER_RAISED_CARD_CLASS } from './composer';
  */
 export const CHAT_BOX_CARD_CLASS =
   `${COMPOSER_RAISED_CARD_CLASS} data-[composer-collapsed]:rounded-full [&_.kortix-composer-underbar_button]:rounded-full`;
+
+/** Its shell in a narrow panel: the panel's own gutters, as the box of a session beside a chat. */
+export const INLINE_COMPOSER_SHELL_CLASS = 'max-w-none px-4 pb-4';

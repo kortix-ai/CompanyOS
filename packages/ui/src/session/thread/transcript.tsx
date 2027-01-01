@@ -3136,7 +3136,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
       </RunWorkFoldContext.Provider>
       {/* The plan ends the response: the work and its live line stand over it. A report turn draws none
           of its own, so a plan written there stands here too. */}
-      {HostedPlan && (props.ownsPlan || runTurns?.some((member) => member.plan)) ? <HostedPlan sessionId={sessionId} /> : null}
+      {HostedPlan && props.ownsPlan ? <HostedPlan sessionId={sessionId} /> : null}
       <TurnFooter {...props} sources={sources} errorPlaced model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
     </div>
   );

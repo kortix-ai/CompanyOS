@@ -90,6 +90,7 @@ import { stopRefusalMessage } from '../status/stop-refusal';
 import { createStopLatch, runStopSequence, stopLeftTurnRunning } from './stop-sequence';
 import { QueuedPromptList } from '../composer/queued-prompt-list';
 import { ComposerAutoFocusContext } from '../composer/composer-focus-context';
+import { CHAT_BOX_CARD_CLASS, INLINE_COMPOSER_SHELL_CLASS } from '../composer/chat-box-class';
 import { ChatQueueLines } from '../composer/chat-queue-lines';
 import { runtimePermissionLocksComposer } from '../composer/send-blockers';
 import { SessionPrintHeader } from '../print/session-print-header';
@@ -110,9 +111,8 @@ import {
 import { useQueuedPromptEdit } from '../composer/queued-prompt-edit';
 import { createQueueUndoAction } from '../composer/queued-message-restore';
 import { CompactionMarker, CompactionSummaryBody } from '../turn/compaction-card';
-import { chatPlanAnchorId } from '../turn/plan-anchor';
 import { SessionNewLine, SessionNewLineContext, useSessionNewLine } from './session-new-line';
-import { usePublishSessionPlan } from '../turn/session-plan';
+import { planAnchorOf, usePublishSessionPlan } from '../turn/session-plan';
 import { ThrottledMarkdown } from '../turn/throttled-markdown';
 import { TurnScrollContainerContext, TurnViewport } from '../turn/turn-viewport';
 import { PastedTextBody, PastedTextCopy, PastedTextMeta } from '../composer/pasted-text';
@@ -481,6 +481,8 @@ interface SessionChatProps {
   composerPlaceholder?: string;
   /** Drawn on the composer card's top edge, joined to it (`cardTab`). */
   composerTop?: React.ReactNode;
+  /** See `SessionThreadProps.composerInline`. */
+  composerInline?: boolean;
   /**
    * Drawn in the composer's slot, in flow, when `readOnly`: a terminal
    * session state (stopped with no computer, lost computer, failed start)
@@ -821,7 +823,7 @@ function renderTranscriptTurnEntry(
         servedModel={ctx.servedModelOfTurn(ctx.modelUsage, turn.id, prevTurnId)}
         turnOutcome={ctx.outcomeByTurn.get(turn.id) ?? NO_TURN_OUTCOME}
         isLast={turn.id === ctx.lastUserMessageId}
-        ownsPlan={turn.id === ctx.planAnchorId}
+        ownsPlan={turn.id === ctx.planAnchorId || !!agentRunProps.runTurns?.some((member) => member.id === ctx.planAnchorId)}
         sessionId={ctx.sessionId}
         projectId={ctx.projectId}
         projectSessionId={ctx.projectSessionId}
@@ -991,6 +993,7 @@ export function SessionChat({
   readOnly,
   composerPlaceholder,
   composerTop,
+  composerInline = false,
   inputReplacement,
   initialScrollTop,
   savedHistoryScope,
@@ -2928,7 +2931,7 @@ export function SessionChat({
    */
   const planInChat = usePlanInChat();
   usePublishSessionPlan(sessionId, turns);
-  const planAnchorId = useMemo(() => chatPlanAnchorId(turns, planInChat), [turns, planInChat]);
+  const planAnchorId = useMemo(() => planAnchorOf(turns, planInChat), [turns, planInChat]);
   const lastUserMessageId = useMemo(() => {
     if (!messages) return null;
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -5243,19 +5246,19 @@ export function SessionChat({
 
   const chatToolbarSlot = useMemo(
     () =>
-      projectId && projectSessionId ? (
+      projectId && projectSessionId && !composerInline ? (
         <SessionOverridesComposer
           projectId={projectId}
           sessionId={projectSessionId}
           selectedAgent={sessionScopeAgentName ?? null}
         />
       ) : undefined,
-    [projectId, projectSessionId, sessionScopeAgentName],
+    [projectId, projectSessionId, sessionScopeAgentName, composerInline],
   );
 
   // The agents this session started, as one line in the composer's under-row
   // (Claude Code's agent panel). It reads its own lists and never holds the composer.
-  const agentsLineCompact = !!transcriptRows && !isPhone;
+  const agentsLineCompact = composerInline || (!!transcriptRows && !isPhone);
   const chatUnderbarSlot = useMemo(
     () => (
       <AgentsLine
@@ -6335,7 +6338,10 @@ export function SessionChat({
                 </div>
               )}
               <SessionChatInput
-                cardClassName={COMPOSER_RAISED_CARD_CLASS}
+                inline={composerInline}
+                hideAgentPicker={composerInline}
+                hideContextMeter={composerInline}
+                cardClassName={composerInline ? CHAT_BOX_CARD_CLASS : COMPOSER_RAISED_CARD_CLASS}
                 // `undefined`, not `true`, once released: the composer's own
                 // viewport rule (>= 640px) still decides, so this never forces
                 // focus onto a phone keyboard.
@@ -6430,13 +6436,13 @@ export function SessionChat({
                 notice={hostNotice(composerReadiness.notice, rowsContext?.notices)}
                 // Inside the thread panel's bordered box, as the channel composer.
                 // A phone keeps the row under the card; a 720px desktop window does not.
-                underbarPlacement={transcriptRows && !isPhone ? 'inline' : undefined}
+                underbarPlacement={composerInline || (transcriptRows && !isPhone) ? 'inline' : undefined}
                 // The panel's toolbar is narrow: the agent is its tile, the model keeps its name.
                 agentPickerCompact={transcriptRows && !isPhone}
                 // A thread panel's rows run `px-5`, and the channel composer
                 // beside it sits `pb-4` off the window's bottom edge: the same
                 // margins, so the two boxes line up.
-                parentClassName={transcriptRows ? 'max-w-none px-5 pb-4' : undefined}
+                parentClassName={composerInline ? INLINE_COMPOSER_SHELL_CLASS : transcriptRows ? 'max-w-none px-5 pb-4' : undefined}
                 call={composerCall}
                 onNoticeRetry={
                   composerReadiness.notice && composerReadiness.retryable
@@ -6446,7 +6452,7 @@ export function SessionChat({
               />
               {/* Messages from other sessions that wait for the person: one card each,
                   under the composer. `empty:hidden` drops the gutter while none waits. */}
-              <div className={cn(COMPOSER_SHELL_CLASS, 'pb-3 empty:hidden', transcriptRows && 'max-w-none px-5')}>
+              <div className={cn(COMPOSER_SHELL_CLASS, 'pb-3 empty:hidden', transcriptRows && 'max-w-none px-5', composerInline && 'max-w-none px-3')}>
                 <HeldMessages projectId={projectId} sessionId={projectSessionId} live={isServerBusy} />
               </div>
             </>

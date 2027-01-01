@@ -782,16 +782,18 @@ function ThreadedConversation({
     [messages, agentName],
   );
   const startReply = useCallback(
-    (item: ConversationItem) => {
+    (item: ConversationItem, name?: string) => {
       if (item.kind !== 'bot' && item.kind !== 'person') return;
       const id = storedIdOf(item);
       if (!id) return;
-      const own = item.kind === 'bot' ? markdownToPlainText(postWords(item.text)) : parseReply(item.text).text;
+      const message = messages.find((entry) => entry.message_id === id);
+      const own = name ?? (item.kind === 'bot' ? markdownToPlainText(postWords(item.text)) : parseReply(item.text).text);
       setReplyTo({
-        key: item.key,
-        rootId: messages.find((message) => message.message_id === id)?.thread_root_id ?? id,
+        key: name ? `${item.key}:${name}` : item.key,
+        rootId: message?.thread_root_id ?? id,
         author: item.kind === 'bot' ? agentName : item.sender && item.sender.id !== viewerId ? item.sender.name : null,
-        quote: replyExcerpt(own),
+        // A message of files alone is named by its files.
+        quote: replyExcerpt(own.trim() || (message?.files ?? []).map((file) => file.path.split('/').pop()).join(', ')),
       });
       focusBotComposer();
     },

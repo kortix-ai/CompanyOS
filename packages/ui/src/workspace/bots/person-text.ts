@@ -2,6 +2,7 @@
  * What a person typed, as they meant it to look. Pure, no React.
  */
 
+import { getFileCategory } from '../../files/viewer/preview-policy';
 import { parseFileMentionReferences } from '../../session/thread/message-parsing';
 
 /** Lines from which a message folds. */
@@ -27,7 +28,10 @@ export const namedFiles = (stored: string): NamedFile[] =>
     .files.filter(({ name, path }) => name === path || name.startsWith('/'))
     .sort((a, b) => b.name.length - a.name.length);
 
-/** The text cut at every `@` file: a plain run is a string. Pure. */
+/** A path typed or pasted after `@`, up to the first space; the punctuation of the sentence is not part of it. */
+const TYPED_PATH = /(^|\s)@(\/(?:workspace|drives)\/\S*[^\s/.,;:!?)\]}'"])/g;
+
+/** The text cut at every `@` file, the listed ones (`files`) and any other path: a plain run is a string. Pure. */
 export function withNamedFiles(text: string, files: readonly NamedFile[]): (string | NamedFile)[] {
   let parts: (string | NamedFile)[] = [text];
   for (const file of files) {
@@ -35,7 +39,29 @@ export function withNamedFiles(text: string, files: readonly NamedFile[]): (stri
       typeof part === 'string' ? part.split(`@${file.name}`).flatMap((run, at) => (at > 0 ? [file, run] : [run])) : [part],
     );
   }
-  return parts.filter((part) => part !== '');
+  return parts
+    .flatMap((part) => {
+      if (typeof part !== 'string') return [part];
+      const cut: (string | NamedFile)[] = [];
+      let from = 0;
+      for (const match of part.matchAll(TYPED_PATH)) {
+        const end = match.index + match[0].length;
+        cut.push(part.slice(from, end - match[2]!.length - 1), { name: match[2]!, path: match[2]! });
+        from = end;
+      }
+      return [...cut, part.slice(from)];
+    })
+    .filter((part) => part !== '');
+}
+
+/** The pictures and videos the text names with `@`, each once, in the order it names them: they also stand above it as a sent file does. Pure. */
+export function namedMedia(text: string, files: readonly NamedFile[]): NamedFile[] {
+  const seen = new Set<string>();
+  return withNamedFiles(text, files).filter((part): part is NamedFile => {
+    if (typeof part === 'string' || seen.has(part.path) || !['image', 'video'].includes(getFileCategory(part.path))) return false;
+    seen.add(part.path);
+    return true;
+  });
 }
 
 /** `text` in one plain run, each `@` file by its name alone, as its chip in the message says it. `files`: the ones `namedFiles` read. Pure. */

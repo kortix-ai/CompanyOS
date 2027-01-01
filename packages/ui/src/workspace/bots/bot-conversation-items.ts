@@ -39,6 +39,8 @@ export type ConversationItem =
       blocks?: readonly SessionLogBlock[];
       /** The session that works on this message's thread: the bubble's actions open it. Absent: none yet. */
       workSessionId?: string;
+      /** The session whose computer holds the `/workspace` files its text names with `@` (`chatTimeline`). */
+      filesFrom?: string;
       /** The message did not send: the typed send error, or null when the server gave up without one. */
       unsent?: KortixSendError | null;
       /** Why it did not send, in words, when the refusal has no typed error (the Agent's thread limit). */

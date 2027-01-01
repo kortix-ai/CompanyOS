@@ -16,7 +16,7 @@ import type { BotLastMessage } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
 import { isBotHandoff, parseBotSender, stripReferenceBlocks } from '@kortix/shared';
-import { sql } from 'drizzle-orm';
+import { type SQL, sql } from 'drizzle-orm';
 import { db } from '../../../shared/db';
 
 /** The newest messages read per chat session: enough to pass a run of tool-only assistant turns. */
@@ -128,6 +128,14 @@ export function withFileNames(text: string): string {
 }
 
 /**
+ * True for a person's words typed in a thread worker's own session, not in the
+ * chat: the row's id is the id of that prompt (`insertPersonMessage`). A reply
+ * sent in the chat has an id of its own. `m`: the message's alias or table.
+ */
+export const typedInWorker = (m: SQL) =>
+  sql`(${m}.author = 'person' AND ${m}.thread_root_id IS NOT NULL AND EXISTS (SELECT 1 FROM kortix.session_lifecycle_commands typed WHERE typed.command_id = ${m}.message_id))`;
+
+/**
  * The tail of each chat in `chatIds` from its stored DM, in one query: the
  * newest message (`lastMessage`, one line, cut to the limit; a message with
  * no text shows its file names) and the newest agent message (`lastBotAt`).
@@ -139,7 +147,8 @@ export async function loadChatMessageTails(chatIds: readonly string[]): Promise<
   if (ids.length === 0) return tails;
   // What the Agent posts for "Suggest tasks" shows in the Tasks panel, not in the chat (`message-origin.ts`): it is no last
   // message and marks nothing unread. Once the person wrote, or something else woke the Agent, the post counts.
-  const shown = sql`NOT (m.author = 'agent' AND EXISTS (
+  // Nor is what the person typed in a worker's own session: the chat does not show it (`typedInWorker`).
+  const shown = sql`NOT ${typedInWorker(sql`m`)} AND NOT (m.author = 'agent' AND EXISTS (
     SELECT 1 FROM kortix.session_lifecycle_commands c
      WHERE c.session_id = m.session_id
        AND c.idempotency_key LIKE 'agent-suggest:%'

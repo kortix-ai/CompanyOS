@@ -28,8 +28,7 @@ export function detentsKey(detents: SheetDetents | undefined): string | SheetDet
 }
 
 /**
- * The top corner radius of every sheet, on Android and iOS. The iOS system
- * default follows the display's own corner (about 55pt), which bent the title
- * row's corners inwards; 20pt reads as a sheet and leaves the row straight.
+ * The top corner radius of every sheet on Android. iOS has no number here: its
+ * sheets take the system default, which is concentric with the display's corners.
  */
-export const SHEET_RADIUS = 20;
+export const SHEET_RADIUS = 32;

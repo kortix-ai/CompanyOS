@@ -15,6 +15,7 @@ import React, { lazy, Suspense, useContext, useEffect, useState } from 'react';
 import { childrenToText } from './children-text';
 import { CodeBlock, HighlightedCode } from './code-block';
 import { genuiVersionFromClassName, readGenuiOpenMark } from './genui-fence';
+import { InlineChipsContext } from './inline-chips-context';
 import { ClickableInlineCode } from './inline-code';
 
 // KaTeX pulls 588 KB of JS + 24 KB of CSS; load it only when a math fence appears.
@@ -128,6 +129,7 @@ export function MarkdownCode({
   variant = 'message',
   genui = false,
 }: MarkdownCodeProps) {
+  const chips = useContext(InlineChipsContext);
   const match = /language-(\w+)/.exec(codeClassName || '');
   const language = match ? match[1] : '';
   const code = childrenToText(children).replace(/\n$/, '');
@@ -182,6 +184,9 @@ export function MarkdownCode({
   if (inlineSetupLink) {
     return <SetupLinkButton kind={inlineSetupLink.kind} token={inlineSetupLink.token} />;
   }
+
+  const chip = chips?.get(code);
+  if (chip) return <>{chip}</>;
 
   return <ClickableInlineCode>{children}</ClickableInlineCode>;
 }

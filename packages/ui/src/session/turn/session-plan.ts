@@ -1,6 +1,6 @@
 'use client';
 
-import type { SessionLogTurn } from '@kortix/sdk';
+import { isSessionLogAgentNotice, type SessionLogTurn } from '@kortix/sdk';
 import { useRuntimeSessionTodo } from '@kortix/sdk/react';
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';

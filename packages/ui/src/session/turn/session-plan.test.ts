@@ -31,7 +31,7 @@ describe('a new prompt', () => {
     expect(shown(named('first', {}, call([read]), words), named('second', { status: 'pending' }))).toEqual(nothing);
     expect(shown(named('first', {}, call([read])), named('second', {}))).toEqual(nothing);
     expect(shown(named('first', {}, call([read, write]), words), named('second', {}, words))).toEqual(nothing);
-    expect(shown(named('first', {}, call([read]), words), named('second', {}, call([write])))).toEqual(['second', ['Write the page']]);
+    expect(shown(named('first', {}, call([read]), words), named('second', {}, call([write])))).toEqual(['second', ['Write it']]);
   });
 
   test('after a stop or an error drops them too', () => {
@@ -41,7 +41,7 @@ describe('a new prompt', () => {
 
   test('that steers the work in progress keeps its open steps; one still queued changes nothing', () => {
     const cut = named('first', {}, call([read, write]));
-    expect(shown(cut, named('steer', {}))).toEqual(['steer', ['Read the brief', 'Write the page']]);
+    expect(shown(cut, named('steer', {}))).toEqual(['steer', ['Read the brief', 'Write it']]);
     expect(shown(cut, named('steer', {}, words), named('third', {}))).toEqual(nothing);
     expect(shown(named('first', { status: 'streaming' }, call([read, write])), named('later', { queued: true }))[0]).toBe('first');
   });

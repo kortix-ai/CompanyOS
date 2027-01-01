@@ -117,11 +117,13 @@ async function afterClose(record: WorkspaceRecord, requestId: string): Promise<v
     const status = (credit as { paymentStatus?: string | null } | null)?.paymentStatus ?? null;
     if (credit?.stripeSubscriptionId && !['cancelling', 'canceled', 'deleted'].includes(status ?? '')) {
       const { cancelSubscription } = await import('../billing/services/subscriptions');
-      await cancelSubscription(record.accountId, WORKSPACE_CLOSE_REASON);
-      await db
-        .update(accountDeletionRequests)
-        .set({ reason: WORKSPACE_CLOSE_REASON_SUBSCRIPTION })
-        .where(eq(accountDeletionRequests.id, requestId));
+      const cancellation = await cancelSubscription(record.accountId, WORKSPACE_CLOSE_REASON);
+      if (!cancellation.already_canceled) {
+        await db
+          .update(accountDeletionRequests)
+          .set({ reason: WORKSPACE_CLOSE_REASON_SUBSCRIPTION })
+          .where(eq(accountDeletionRequests.id, requestId));
+      }
     }
   } catch (error) {
     // The sweep cancels the subscription outright at the end of the grace.

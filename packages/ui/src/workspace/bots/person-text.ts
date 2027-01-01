@@ -38,6 +38,15 @@ export function withNamedFiles(text: string, files: readonly NamedFile[]): (stri
   return parts.filter((part) => part !== '');
 }
 
+/** `text` in one plain run, each `@` file by its name alone, as its chip in the message says it. `files`: the ones `namedFiles` read. Pure. */
+export const withFileNames = (text: string, files: readonly NamedFile[] = []): string =>
+  withNamedFiles(text, files)
+    // A path the stored message does not list (an older one, a title cut short) ends at the first space.
+    .map((part) => (typeof part === 'string' ? part.replace(/(^|\s)@(\/\S*[^\s/])/g, (_, before: string, path: string) => before + baseName(path)) : baseName(part.name)))
+    .join('');
+
+const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
 /**
  * The text as markdown when the person wrote some, else null (plain text
  * draws as typed). Their line breaks stay, and what only looks like markup

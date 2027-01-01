@@ -30,6 +30,8 @@ import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 import { ImageMenuArea } from '../../session/media/image-menu';
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
+import { agentTabTitle } from '../../session/status/session-tab-title';
+import { useTabTitle } from '../../session/status/session-tab-title-sync';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
 import { AgentPinBar, useAgentPins, useMoveBrowserTabs, type AgentPins } from './agent-pins';
 import { AGENT_SETTINGS_PARAM, agentSettingsFocusOf, agentSettingsRowOf } from './agent-sections';
@@ -74,6 +76,8 @@ const SessionDetailPanel = lazy(() =>
 export function BotView({ projectId, botId }: { projectId: string; botId: string }) {
   const t = useTranslations('botPage');
   const bot = useBot(projectId, botId);
+  // The route's metadata names the tab on load; this follows a switch to another Agent and a rename.
+  useTabTitle(bot.data ? agentTabTitle(bot.data.name) : null);
   // The chat's POST runs beside the Bot's read, not after it: this is its one call site.
   const chat = useBotChat(projectId, botId);
   // The panel and the settings dialog live here, so they survive every loading stage below.

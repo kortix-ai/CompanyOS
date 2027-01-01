@@ -973,7 +973,7 @@ function ThreadedConversation({
         data-reopen-scroll={`chat:agent:${source.botId}`}
         onScroll={onScrollAndSee}
         // `relative`: the hidden labels in the messages stay inside. Placed against the page, they made it taller, and a jump to a message slid the header away.
-        className="relative min-h-0 flex-1 overflow-y-auto"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
       >
         {empty ? (
           <div className={cn(COLUMN, 'flex flex-col gap-4 pt-24', DOCK_CLEARANCE)}>

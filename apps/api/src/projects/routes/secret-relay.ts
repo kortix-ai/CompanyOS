@@ -158,7 +158,7 @@ export function registerSecretRelayRoutes(): void {
         agentName: agentGrant.agent,
       });
       if (prepared instanceof Response) return prepared;
-      return runRelayHops(prepared, projectId);
+      return runRelayHops(prepared, projectId, sessionId);
     },
   );
 }

@@ -10,7 +10,7 @@
  */
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import {
   projectSecrets,
   projectSessionSecretHandles,
@@ -368,6 +368,75 @@ describe('workspace egress admission', () => {
     expect(probe.status).toBe(204);
   });
 
+  test('one session cannot exhaust the shared broker and relay rate budget', async () => {
+    const clock = spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      const projectId = crypto.randomUUID();
+      tokenProjectId = projectId;
+      config.KORTIX_SECRET_EGRESS_REQS_PER_MIN = 4;
+      const broker = () => buildApp().request(`/v1/projects/${projectId}/secrets/PRIMARY/broker`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: 'https://api.example.com/v1/search', method: 'GET' }),
+      });
+      expect((await broker()).status).toBe(200);
+      expect((await relay({ projectId })).status).toBe(200);
+      for (const response of [await broker(), await relay({ projectId })]) {
+        expect(response.status).toBe(429);
+        const body = await response.json();
+        expect(body.code).toBe('session_secret_egress_limit');
+        expect(body.retry_after_seconds).toBe(30);
+        expect(response.headers.get('retry-after')).toBe('30');
+      }
+      expect(brokered).toHaveLength(1);
+      expect(upstreamCalls).toHaveLength(1);
+
+      sessionId = crypto.randomUUID();
+      expect((await broker()).status).toBe(200);
+      expect((await relay({ projectId })).status).toBe(200);
+      sessionId = crypto.randomUUID();
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const denied = await relay({ projectId });
+        expect(denied.status).toBe(429);
+        expect(denied.headers.get(RELAY_ERROR_HEADER)).toBe('workspace_secret_egress_limit');
+        expect(denied.headers.get('retry-after')).toBe('15');
+      }
+      expect(brokered).toHaveLength(2);
+      expect(upstreamCalls).toHaveLength(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test('one session cannot hold every workspace stream slot', async () => {
+    const projectId = crypto.randomUUID();
+    tokenProjectId = projectId;
+    config.KORTIX_SECRET_EGRESS_REQS_PER_MIN = 10;
+    config.KORTIX_SECRET_EGRESS_MAX_IN_FLIGHT = 2;
+    const source = new Readable({ read() {} });
+    openBody = source;
+    const first = await relay({ projectId });
+    try {
+      expect(first.status).toBe(200);
+      openBody = undefined;
+      const denied = await relay({ projectId });
+      expect(denied.status).toBe(429);
+      expect(denied.headers.get(RELAY_ERROR_HEADER)).toBe('session_secret_egress_limit');
+      expect(denied.headers.get('retry-after')).toBe('1');
+      expect(upstreamCalls).toHaveLength(1);
+      sessionId = crypto.randomUUID();
+      const next = await relay({ projectId });
+      expect(next.status).toBe(200);
+      await next.text();
+    } finally {
+      source.push(null);
+      await first.text();
+    }
+    sessionId = SESSION_ID;
+    const reopened = await relay({ projectId });
+    expect(reopened.status).toBe(200);
+    await reopened.text();
+  });
+
   test('only authorized relay traffic spends the workspace budget, regardless of upstream method', async () => {
     const projectId = crypto.randomUUID();
     tokenProjectId = projectId;
@@ -384,10 +453,12 @@ describe('workspace egress admission', () => {
     const get = meta({ method: 'GET' });
     const readPost = meta({ method: 'POST', url: 'https://api.example.com/v1/search' });
     for (const requestMeta of [get, readPost]) {
+      sessionId = crypto.randomUUID();
       const response = await relay({ projectId, meta: requestMeta });
       expect(response.status).toBe(200);
       await response.text();
     }
+    sessionId = crypto.randomUUID();
     for (const requestMeta of [get, readPost]) {
       const denied = await relay({ projectId, meta: requestMeta });
       expect(denied.status).toBe(429);

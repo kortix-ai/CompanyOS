@@ -217,7 +217,7 @@ export function registerSecretBrokerRoutes(): void {
 
         const applied = new Set<string>();
         const result = await executeSecretBrokerRequest(authz.policy, authz.secret, parsed.data, {
-          admit: () => acquireSecretEgress(projectId),
+          admit: () => acquireSecretEgress(projectId, sessionId),
           substitutions: spendable.substitutions,
           applied,
         });

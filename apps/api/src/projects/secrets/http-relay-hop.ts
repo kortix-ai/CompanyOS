@@ -436,7 +436,7 @@ async function frameUpstreamBody(
   return { upstreamBody, bufferedBody, bodyWasStreamed };
 }
 
-export async function runRelayHops(input: RelayHopRequest, projectId: string): Promise<Response> {
+export async function runRelayHops(input: RelayHopRequest, projectId: string, sessionId: string): Promise<Response> {
   const { c, meta, authz, head, upstreamBody, disposeAll, auditBase } = input;
   // Every value that could be echoed back: the route's own secret plus every
   // handle admitted on this hop.
@@ -444,7 +444,7 @@ export async function runRelayHops(input: RelayHopRequest, projectId: string): P
 
   let release: () => void;
   try {
-    release = acquireSecretEgress(projectId);
+    release = acquireSecretEgress(projectId, sessionId);
   } catch (error) {
     if (upstreamBody instanceof Readable) upstreamBody.destroy();
     disposeAll();

@@ -29733,7 +29733,14 @@
     "cardCommit": "Commit",
     "cardLinearIssue": "Linear issue",
     "cardGithubUser": "GitHub nalog",
-    "cardGithubRepo": "Repozitorijum"
+    "cardGithubRepo": "Repozitorijum",
+    "stateOpen": "Отворен",
+    "stateDraft": "Нацрт",
+    "stateMerged": "Спојен",
+    "stateClosed": "Затворен",
+    "stateCompleted": "Завршен",
+    "stateCanceled": "Отказан",
+    "stars": "{count, plural, one {{shown} звезда} few {{shown} звезде} other {{shown} звезда}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Отворен",

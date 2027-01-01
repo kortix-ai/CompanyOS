@@ -225,6 +225,11 @@ flow(
       (await owner.get(PREVIEW, { params: p, query: { url: 'javascript:alert(1)' } })).status(400);
       const r = (await owner.get(PREVIEW, { params: p, query: { url: 'http://127.0.0.1:1/' } })).status(200).json<Record<string, unknown>>();
       if (r.url !== 'http://127.0.0.1:1/' || r.title !== null || r.description !== null || r.image_url !== null) throw new Error(JSON.stringify(r));
+      if ('details' in r) throw new Error('details without asking for it');
+      // The local stack has no Linear connector: the issue reads as no record, and no page is fetched.
+      const issue = (await owner.get(PREVIEW, { params: p, query: { url: 'https://linear.app/example/issue/ENG-42/readable-links', details: 'viewer' } })).status(200).json<Record<string, unknown>>();
+      if (issue.details !== null || issue.title !== null) throw new Error(JSON.stringify(issue));
+      (await owner.get(PREVIEW, { params: p, query: { url: 'https://example.com/', details: 'all' } })).status(400);
     });
 
     await ctx.step("shared with the member: they read it, but saving (its file is in OWNER's own folder) and resharing → 403 artifact_read_only", async () => {

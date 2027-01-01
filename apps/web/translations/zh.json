@@ -29733,7 +29733,14 @@
     "cardCommit": "提交",
     "cardLinearIssue": "Linear 议题",
     "cardGithubUser": "GitHub 账户",
-    "cardGithubRepo": "代码仓库"
+    "cardGithubRepo": "代码仓库",
+    "stateOpen": "开放",
+    "stateDraft": "草稿",
+    "stateMerged": "已合并",
+    "stateClosed": "已关闭",
+    "stateCompleted": "已完成",
+    "stateCanceled": "已取消",
+    "stars": "{count, plural, other {{shown} 个星标}}"
   },
   "markdownChangeRequestLinks": {
     "open": "待处理",

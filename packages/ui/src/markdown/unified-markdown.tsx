@@ -4,6 +4,7 @@ import { imagePathProps } from '../lib/image-path';
 import { CopyableTable } from './copyable-table';
 import { appLink } from './app-links';
 import { AppLinkHoverCard } from './app-link-hover-card';
+import { PullRequestMark } from './app-link-details';
 import { ArtifactLink, isArtifactLink } from './artifact-link';
 import { ChangeRequestLink, isChangeRequestLink } from './change-request-link';
 import { REQUEST_LINK_CLASS, SESSION_LINK_CLASS, SessionLink, WorkLinks, isSessionLink } from './session-link';
@@ -345,7 +346,7 @@ function PlainMarkdownLink({
     <>
       <span className="whitespace-nowrap">
         <span aria-hidden="true" className={cn('text-muted-foreground pointer-events-none', request ? 'mr-[0.25em] inline-block size-[1.1em] align-[-0.2em]' : 'mr-1 inline-block size-[1em] align-[-0.15em]')}>
-          <Mark className="block size-full" />
+          {request ? <PullRequestMark href={resolvedHref} /> : <Mark className="block size-full" />}
         </span>
         {!labelNamesApp && <span className="sr-only">{appName}: </span>}
         {split ? split[0] : null}
@@ -362,7 +363,7 @@ function PlainMarkdownLink({
   // into the anchor below, so href, target, rel and onClick stay as they are.
   const withCard = (anchor: React.ReactElement) =>
     presentation && Mark ? (
-      <AppLinkHoverCard href={resolvedHref} link={presentation} Mark={Mark}>
+      <AppLinkHoverCard href={resolvedHref} link={presentation} labelled={plainText !== href}>
         {anchor}
       </AppLinkHoverCard>
     ) : (

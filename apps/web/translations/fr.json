@@ -29733,7 +29733,14 @@
     "cardCommit": "Commit",
     "cardLinearIssue": "Ticket Linear",
     "cardGithubUser": "Compte GitHub",
-    "cardGithubRepo": "Dépôt"
+    "cardGithubRepo": "Dépôt",
+    "stateOpen": "En cours",
+    "stateDraft": "Brouillon",
+    "stateMerged": "Fusionnée",
+    "stateClosed": "Fermé",
+    "stateCompleted": "Terminé",
+    "stateCanceled": "Annulé",
+    "stars": "{count, plural, one {{shown} étoile} other {{shown} étoiles}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Ouverte",

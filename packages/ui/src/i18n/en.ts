@@ -12819,7 +12819,14 @@ const catalog = {
     "cardCommit": "Commit",
     "cardLinearIssue": "Linear issue",
     "cardGithubUser": "GitHub account",
-    "cardGithubRepo": "Repository"
+    "cardGithubRepo": "Repository",
+    "stateOpen": "Open",
+    "stateDraft": "Draft",
+    "stateMerged": "Merged",
+    "stateClosed": "Closed",
+    "stateCompleted": "Done",
+    "stateCanceled": "Canceled",
+    "stars": "{count, plural, one {{shown} star} other {{shown} stars}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Open",

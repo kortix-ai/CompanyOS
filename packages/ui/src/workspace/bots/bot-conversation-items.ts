@@ -7,6 +7,7 @@ import { stripKortixSystemTags, withoutReviewMark } from '../../internal/lib/uti
 import { separateGenuiClosers, splitGenui } from '../../markdown/code/genui-fence';
 import { fileParts, shownResults } from './bot-media';
 import type { ReplySession } from './reply-sessions';
+import { withFileNames } from './person-text';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
 
 /**
@@ -967,12 +968,13 @@ export function withTasks(
 /**
  * A task's goal as a short title: the brief's first sentence (its first line,
  * up to the first ". "), without a leading "Task:" or "Goal:" label and
- * without a trailing "requested by <name>". Pure.
+ * without a trailing "requested by <name>". A file in it goes by its name. Pure.
  */
 export function taskTitle(brief: string): string {
   const first = brief.trim().split('\n')[0]!.trim();
   const unlabelled = first.replace(/^(?:task|goal)\s*:\s*/i, '');
-  const line = unlabelled ? unlabelled.charAt(0).toUpperCase() + unlabelled.slice(1) : first;
+  // After the capital: a file name keeps its own first letter.
+  const line = withFileNames(unlabelled ? unlabelled.charAt(0).toUpperCase() + unlabelled.slice(1) : first);
   const sentence = line.split(/(?<=[.!?])\s/)[0]!.trim();
   return sentence.replace(/\s+(?:as\s+)?requested by [^.!?]+([.!?]?)$/i, '$1').replace(/[.]$/, '') || line;
 }

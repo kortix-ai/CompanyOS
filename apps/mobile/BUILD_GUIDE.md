@@ -68,6 +68,10 @@ The workflow timeout is 180 minutes.
 The workflow builds iOS with `prod-testflight`, then uploads that exact build
 to TestFlight with EAS Submit. It checks that the production EAS environment
 points at `https://api.kortix.com/v1` and that the API answers `/health`.
+It also starts and cancels a sign-in on the production Supabase
+(`scripts/auth-redirect-check.mjs`) and stops before the build when Supabase
+would not send the person back to the app. Run that script alone after a change
+to the callback address or to Supabase's Redirect URLs.
 The `testflight-production` update channel separates these builds from public
 production OTA updates. The public store workflow selects only `prod-store`
 builds, so it does not reuse a TestFlight candidate from this profile.

@@ -46,6 +46,8 @@ export interface SessionThreadProps {
   composerPlaceholder?: string;
   /** Drawn on the composer's top edge, joined to it: what the chat is about (an artifact's tab). */
   composerTop?: ReactNode;
+  /** The composer is the Agent chat's one-row box: no agent picker, settings or context ring. For a narrow panel. */
+  composerInline?: boolean;
   /**
    * A quote the host adds to the composer's reply quotes (the card above the
    * input), as a transcript selection's "Reply" does. Each new `id` adds its
@@ -59,7 +61,7 @@ export interface SessionThreadProps {
    * fresh session: the transcript draws its prompts from then on.
    */
   firstPrompt?: string;
-  /** `compact`: tighter gutters for a narrow column (a side sheet). Default: the session page's. */
+  /** `compact`: tighter gutters and no minimap, for a narrow column (a side panel). Default: the session page's. */
   density?: 'default' | 'compact';
   className?: string;
 }
@@ -70,6 +72,7 @@ export function SessionThread({
   readOnly = false,
   composerPlaceholder,
   composerTop,
+  composerInline = false,
   quote,
   firstPrompt,
   density = 'default',
@@ -104,9 +107,11 @@ export function SessionThread({
               projectId={projectId}
               sessionState={session}
               hideHeader={hideHeader}
+              hideMinimap={density === 'compact'}
               readOnly={readOnly}
               composerPlaceholder={composerPlaceholder}
               composerTop={composerTop}
+              composerInline={composerInline}
               hostQuote={quote}
             />
           ) : rows ? (
@@ -127,6 +132,7 @@ export function SessionThread({
               sessionId={sessionId}
               composerPlaceholder={composerPlaceholder}
               composerTop={composerTop}
+              composerInline={composerInline}
               readOnly={readOnly}
               transcript={
                 bootPrompt ? (

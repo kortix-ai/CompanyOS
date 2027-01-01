@@ -85,12 +85,23 @@ beforeAll(() => configureKortix({ backendUrl: 'https://api.example.test/v1', get
 afterAll(() => configureKortix(previousConfig));
 const THREE = ['A fox in a shuttle', 'An owl in a shuttle', 'A hare in a shuttle'];
 const count = (html: string, needle: string) => html.split(needle).length - 1;
-/** The bento's rectangle: its tile count and its CSS aspect ratio (width over height). */
-function bentoOf(html: string): { count: number; ratio: number } | null {
-  const m = /data-image-gen-bento="(\d)"[^>]*style="aspect-ratio:([^";]+)/.exec(html);
-  return m ? { count: Number(m[1]), ratio: Number(m[2]) } : null;
+/** Each tile's box in the rows, in px (560 wide: nothing is measured here). */
+function boxesOf(html: string): { left: number; top: number; width: number; height: number }[] {
+  return tilesOf(html).map(({ tag }) => {
+    const px = (name: string) => Number(new RegExp(`(?:^|[";])${name}:([\\d.]+)`).exec(tag)?.[1] ?? 0);
+    return { left: px('left'), top: px('top'), width: px('width'), height: px('height') };
+  });
 }
-
+/** Every image whole: the box has the image's shape, the row stays in the line and no row is a strip of thumbnails. */
+function expectWhole(html: string, ratios: number[]) {
+  const boxes = boxesOf(html);
+  expect(boxes).toHaveLength(ratios.length);
+  boxes.forEach((box, i) => {
+    expect(box.width / box.height).toBeCloseTo(ratios[i]!, 2);
+    expect(box.left + box.width).toBeLessThanOrEqual(560.01);
+    expect(box.height).toBeLessThanOrEqual(300 * 1.35 + 0.01);
+  });
+}
 /**
  * The height a frame's inline style gives it in a `columnWidth` × `viewportHeight`
  * layout: its width is `min(100%, calc(60vh * r))` and its ratio `r` (R33).
@@ -152,7 +163,7 @@ async function inDom(state: Record<string, unknown>, run: (container: HTMLElemen
   const win = new Window();
   const globals: Record<string, unknown> = {
     window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement,
-    Element: win.Element, Node: win.Node, MutationObserver: win.MutationObserver,
+    Element: win.Element, Node: win.Node, MutationObserver: win.MutationObserver, ResizeObserver: win.ResizeObserver,
     getComputedStyle: win.getComputedStyle.bind(win),
     // The dot matrix's frame loop calls these bare (`dotmatrix-hooks.ts`).
     requestAnimationFrame: win.requestAnimationFrame.bind(win),
@@ -227,50 +238,56 @@ describe('ImageGenTool', () => {
     });
   });
 
-  test('three images render one large left tile and two stacked right tiles', () => {
+  test('several images keep their own shapes, side by side in rows', () => {
     const input = { action: 'generate', prompts: THREE, aspect_ratio: '3:2' };
     const output = batch([
       [FOX, '1024x1024', THREE[0]!],
       ['/workspace/output/images/owl.png', '1024x1536', THREE[1]!],
       ['/workspace/output/images/hare.png', '1536x1024', THREE[2]!],
     ]);
-    const html = render({ status: 'completed', input, output });
-    // One rectangle, full width, sized from the requested 3:2 (left tile 2/3 wide and two rows tall: 1.5 × 3/2).
-    expect(bentoOf(html)).toEqual({ count: 3, ratio: 2.25 });
-    expect(html).toMatch(/data-image-gen-bento="3"[^>]*class="[^"]*grid-cols-3[^"]*grid-rows-2/);
-    const tiles = tilesOf(html);
-    expect(tiles.map((tile) => /col-span-2 row-span-2/.test(tile.tag))).toEqual([true, false, false]);
-    // Tiles fill their slot and crop; they never take the image's own ratio.
-    expect(html).not.toMatch(/data-image-gen-tile[\s\S]*aspect-ratio:1 \/ 1/);
-    // The same slots while generating: nothing moves when the images land.
-    const running = render({ status: 'running', input });
-    expect(bentoOf(running)).toEqual({ count: 3, ratio: 2.25 });
-    expect(tilesOf(running).map((tile) => tile.tag)).toEqual(tiles.map((tile) => tile.tag));
+    // The delivered size gives the shape before the image decodes; while it generates, the requested one.
+    expectWhole(render({ status: 'completed', input, output }), [1, 2 / 3, 1.5]);
+    expectWhole(render({ status: 'running', input }), [1.5, 1.5, 1.5]);
   });
 
-  test('two and four images fill the rectangle', () => {
-    const two = render({
+  test('a wide image after three tall ones is whole, in a row of its own', () => {
+    const html = render({
       status: 'completed',
-      input: { action: 'generate', prompts: ['a', 'b'], aspect_ratio: '3:2' },
-      output: batch([[FOX, '1024x1024', 'a'], ['/workspace/output/images/b.png', '1024x1536', 'b']]),
+      input: { action: 'generate', prompts: ['a', 'b', 'c', 'd'], aspect_ratio: '9:16' },
+      output: batch([
+        [FOX, '1008x1792', 'a'],
+        ['/workspace/output/images/b.png', '1008x1792', 'b'],
+        ['/workspace/output/images/c.png', '1008x1792', 'c'],
+        ['/workspace/output/images/d.png', '1536x1024', 'd'],
+      ]),
     });
-    // Side by side, equal width, one row: twice the tile ratio.
-    expect(bentoOf(two)).toEqual({ count: 2, ratio: 3 });
-    // One explicit row, and no content minimum: every row is minmax(0, 1fr).
-    expect(two).toMatch(/data-image-gen-bento="2"[^>]*class="[^"]*min-h-0[^"]*grid-cols-2 grid-rows-1/);
-    expect(tilesOf(two).every((tile) => !/span/.test(tile.tag))).toBe(true);
-    const four = render({ status: 'running', input: { action: 'generate', prompts: ['a', 'b', 'c', 'd'], aspect_ratio: '1:1' } });
-    // 2×2 of the tile ratio.
-    expect(bentoOf(four)).toEqual({ count: 4, ratio: 1 });
-    expect(four).toMatch(/data-image-gen-bento="4"[^>]*class="[^"]*grid-cols-2[^"]*grid-rows-2/);
-    expect(tilesOf(four)).toHaveLength(4);
-    // One image is a single frame at its own ratio, no rectangle.
-    const one = render({ status: 'completed', output: batch([[FOX, '1024x1024', 'a']]) });
-    expect(bentoOf(one)).toBeNull();
-    expect(one).toContain('aspect-ratio:1 / 1');
+    expectWhole(html, [9 / 16, 9 / 16, 9 / 16, 1.5]);
+    const tops = boxesOf(html).map((box) => box.top);
+    expect(new Set(tops.slice(0, 3)).size).toBe(1);
+    expect(tops[3]).toBeGreaterThan(tops[0]!);
   });
 
-  test('a lone 9:16 at a 720×480 viewport is at most 288 px tall, and so is every rectangle', () => {
+  test('an image that says no size takes its shape once it decodes', async () => {
+    blob = { blobUrl: 'blob:fox', blob: null, isLoading: false, error: null };
+    try {
+      const output = batch([[FOX, 'auto', 'a'], ['/workspace/output/images/b.png', 'auto', 'b']]);
+      await inDom({ status: 'completed', input: { action: 'generate', prompts: ['a', 'b'], aspect_ratio: '1:1' }, output }, async (container) => {
+        const shape = () => {
+          const box = container.querySelector<HTMLElement>('[data-image-gen-tile="0"]')!.style;
+          return parseFloat(box.width) / parseFloat(box.height);
+        };
+        expect(shape()).toBeCloseTo(1, 2);
+        const image = container.querySelector('img')!;
+        Object.defineProperties(image, { naturalWidth: { value: 1600 }, naturalHeight: { value: 900 } });
+        await act(async () => image.dispatchEvent(new (container.ownerDocument.defaultView as unknown as Window).Event('load') as unknown as Event));
+        expect(shape()).toBeCloseTo(16 / 9, 2);
+      });
+    } finally {
+      blob = { blobUrl: null, blob: null, isLoading: true, error: null };
+    }
+  });
+
+  test('a lone 9:16 at a 720×480 viewport is at most 288 px tall', () => {
     // 60vh of 480 px is 288 px. The frame narrows to keep its ratio, never crops or letterboxes.
     const tall = render({ status: 'running', input: { action: 'generate', prompts: ['a'], aspect_ratio: '9:16' } });
     expect(heightAt(styleOf(tall, 'aria-busy="true"'), 720, 480)).toBeLessThanOrEqual(288);
@@ -278,7 +295,6 @@ describe('ImageGenTool', () => {
     // Wide enough to fit, it keeps the column width.
     const wide = render({ status: 'running', input: { action: 'generate', prompts: ['a'], aspect_ratio: '16:9' } });
     expect(heightAt(styleOf(wide, 'aria-busy="true"'), 360, 480)).toBeCloseTo(360 / (16 / 9));
-    // Two to four 9:16 images are one strip row (see the run tests): side by side, at most 288 px tall.
   });
 
   test('the tile button names its full-screen action in the viewer\'s language', () => {
@@ -306,7 +322,7 @@ describe('ImageGenTool', () => {
       ),
     });
     const tiles = tilesOf(html);
-    expect(tiles[0]!.tag).toContain('col-span-2');
+    expectWhole(html, [1, 16 / 9, 2 / 3]);
     expect(tiles[1]!.body).toContain('Upstream error.');
     expect(tiles[2]!.body).not.toContain('Upstream error.');
   });
@@ -550,7 +566,6 @@ describe('ImageGenTool', () => {
     });
     expect(html).toContain('Loading image');
     expect(html).toContain('aspect-ratio:3 / 2');
-    expect(bentoOf(html)).toBeNull();
   });
 
   test('a failure shows the gateway message and suggestion', () => {
@@ -797,28 +812,6 @@ describe('one grid per turn (R38)', () => {
       </IntlTestProvider>,
     );
   }
-  const gridStyleOf = (html: string) => /data-image-gen-grid="[^"]+"[^>]*style="([^"]*)"/.exec(html)?.[1] ?? '';
-  const SPACING = 0.23 * 16;
-  /** A CSS length expression in px, for a `column`-px-wide figure in a `viewport`-px-tall window. */
-  function px(expr: string, column: number, viewport: number): number {
-    const js = expr
-      .replaceAll('var(--spacing)', String(SPACING))
-      .replaceAll('100cqw', String(column))
-      .replaceAll('60vh', String(0.6 * viewport))
-      .replaceAll('calc(', '(')
-      .replaceAll('min(', 'Math.min(');
-    return Function(`return ${js}`)() as number;
-  }
-  /** The grid's rows (its track heights) and its width, in px. */
-  function layoutOf(html: string, column: number, viewport: number) {
-    const style = gridStyleOf(html);
-    const rows = /grid-template-rows:(.*?);/.exec(style)![1]!.match(/calc\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g)!;
-    const width = /width:(min\(.*\))$/.exec(style)![1]!;
-    return { tracks: rows.map((row) => px(row, column, viewport)), width: px(width, column, viewport) };
-  }
-  const placesOf = (html: string) => tilesOf(html).map((tile) => /style="([^"]*)"/.exec(tile.tag)?.[1] ?? '');
-  const gridOf = (html: string) => /data-image-gen-grid="([^"]+)"/.exec(html)?.[1] ?? null;
-
   const GOOGLE_ERROR = 'Image generation failed (400): No google API key is connected for this project. Add a google API key in project settings, then retry. [provider:google] [provider_not_connected]';
   const GOOGLE_KEY = refusedCall('google', 'google/gemini-2.5-flash-image', GOOGLE_ERROR);
 
@@ -898,84 +891,16 @@ describe('one grid per turn (R38)', () => {
 
   test('two consecutive image_gen calls render one grid of five', () => {
     const html = renderRun([genCall('space', 3, true), genCall('apples', 2)]);
-    expect(gridOf(html)).toBe('3+2');
-    expect(tilesOf(html)).toHaveLength(5);
-    // The first row is the three-bento: one large tile, two stacked; the second row two side by side.
-    expect(placesOf(html)).toEqual([
-      'grid-column:1 / span 4;grid-row:1 / span 2',
-      'grid-column:5 / span 2;grid-row:1',
-      'grid-column:5 / span 2;grid-row:2',
-      'grid-column:1 / span 3;grid-row:3',
-      'grid-column:4 / span 3;grid-row:3',
-    ]);
+    expectWhole(html, [1, 1, 1, 1, 1]);
     // The generating call keeps its own busy line in its first tile; the done call's images load.
     expect(count(html, 'Generating 2 images')).toBe(1);
     expect(count(html, 'aria-busy="true"')).toBe(5);
-    // Each row is its own rectangle: a 1.5 row and a 2 row of square tiles, as wide as the 1.5 row allows.
-    expect(gridStyleOf(html)).toContain('width:min(100cqw, 60vh * 1.5)');
   });
 
-  test('six images are two rows of three: 3+3', () => {
-    const html = renderRun([genCall('a', 3), genCall('b', 3)]);
-    expect(gridOf(html)).toBe('3+3');
-    expect(placesOf(html)).toEqual([
-      'grid-column:1 / span 4;grid-row:1 / span 2',
-      'grid-column:5 / span 2;grid-row:1',
-      'grid-column:5 / span 2;grid-row:2',
-      'grid-column:1 / span 4;grid-row:3 / span 2',
-      'grid-column:5 / span 2;grid-row:3',
-      'grid-column:5 / span 2;grid-row:4',
-    ]);
-  });
-
-  test('seven images are three, then two, then two: 3+2+2', () => {
-    const html = renderRun([genCall('a', 3), genCall('b', 2), genCall('c', 2)]);
-    expect(gridOf(html)).toBe('3+2+2');
-    expect(placesOf(html).slice(3)).toEqual([
-      'grid-column:1 / span 3;grid-row:3',
-      'grid-column:4 / span 3;grid-row:3',
-      'grid-column:1 / span 3;grid-row:4',
-      'grid-column:4 / span 3;grid-row:4',
-    ]);
-  });
-
-  test('portrait images are a strip: every row side by side, no row taller than the cap', () => {
-    // A prod session: four 9:16 calls of 3 + 2 + 3 + 2. The bento's large tile was taller than the grid was wide.
+  test('ten portrait images are whole, in rows that fill the line', () => {
     const html = renderRun([genCall('a', 3, false, '9:16'), genCall('b', 2, false, '9:16'), genCall('c', 3, false, '9:16'), genCall('d', 2, false, '9:16')]);
-    expect(gridOf(html)).toBe('4+3+3');
-    expect(html).toContain('data-image-gen-strip=""');
-    expect(html).toMatch(/data-image-gen-grid="4\+3\+3"[^>]*class="[^"]*grid-cols-12/);
-    expect(placesOf(html)).toEqual([
-      'grid-column:1 / span 3;grid-row:1',
-      'grid-column:4 / span 3;grid-row:1',
-      'grid-column:7 / span 3;grid-row:1',
-      'grid-column:10 / span 3;grid-row:1',
-      'grid-column:1 / span 4;grid-row:2',
-      'grid-column:5 / span 4;grid-row:2',
-      'grid-column:9 / span 4;grid-row:2',
-      'grid-column:1 / span 4;grid-row:3',
-      'grid-column:5 / span 4;grid-row:3',
-      'grid-column:9 / span 4;grid-row:3',
-    ]);
-    const r = 9 / 16;
-    for (const [column, viewport] of [[720, 900], [720, 480], [360, 800]] as const) {
-      const { tracks, width } = layoutOf(html, column, viewport);
-      // One track per row, each `width / (n·r)`: n 9:16 tiles side by side, never cropped.
-      expect(tracks).toHaveLength(3);
-      expect(tracks[0]).toBeCloseTo(width / (4 * r));
-      expect(tracks[1]).toBeCloseTo(width / (3 * r));
-      expect(tracks[2]).toBeCloseTo(width / (3 * r));
-      expect(Math.max(...tracks)).toBeLessThanOrEqual(0.6 * viewport + 1e-9);
-      // The whole run is shorter than the old bento's first row alone (≈ 1.19 × the width).
-      expect(tracks.reduce((sum, track) => sum + track, 0) + 2 * SPACING).toBeLessThan(2.1 * width);
-    }
-    // Two to four portrait images are one strip row, not a bento.
-    for (const n of [2, 3, 4]) {
-      const one = renderRun([genCall('a', n, false, '9:16')]);
-      expect(bentoOf(one)).toBeNull();
-      expect(gridOf(one)).toBe(String(n));
-      expect(layoutOf(one, 720, 480).tracks[0]).toBeLessThanOrEqual(288 + 1e-9);
-    }
+    expectWhole(html, Array(10).fill(9 / 16));
+    expect(new Set(boxesOf(html).map((box) => box.top)).size).toBe(3);
   });
 
   test('a call the image cap refused draws nothing: no slot in the grid, no card alone', () => {
@@ -1001,21 +926,11 @@ describe('one grid per turn (R38)', () => {
       refused('e', 3),
       refused('f', 2),
     ]);
-    expect(gridOf(html)).toBe('4+3+3');
     expect(tilesOf(html)).toHaveLength(10);
     expect(html).not.toContain('Image limit');
     // Alone, or a run of refused calls only: no markup at all.
     expect(renderRun([refused('e', 3)])).toBe('');
     expect(renderRun([refused('e', 3), refused('f', 2, 'session')])).toBe('');
-  });
-
-  test('a tile keeps its frame while the run grows: tiles are keyed by call and place', async () => {
-    // Two calls of two are one bento of four; a third call makes it 3+3 in the same grid element.
-    const four = renderRun([genCall('a', 2), genCall('b', 2)]);
-    expect(bentoOf(four)).toEqual({ count: 4, ratio: 1 });
-    const six = renderRun([genCall('a', 2), genCall('b', 2), genCall('c', 2)]);
-    expect(gridOf(six)).toBe('3+3');
-    expect(tilesOf(six)).toHaveLength(6);
   });
 
   test('a failed call in a run keeps one slot per prompt', () => {
@@ -1027,35 +942,7 @@ describe('one grid per turn (R38)', () => {
       state: { status: 'error', input: { prompts: ['x', 'y'] }, error: 'Image generation failed (500): Upstream error.', time: { start: 1 } },
     } as unknown as ToolPart);
     const html = renderRun([genCall('a', 3), failed]);
-    expect(gridOf(html)).toBe('3+2');
+    expect(tilesOf(html)).toHaveLength(5);
     expect(tilesOf(html).slice(3).every((tile) => tile.body.includes('Upstream error.'))).toBe(true);
-  });
-
-  test('the merged grid is exactly the sum of its rows: no aspect ratio, no min height, no empty band', () => {
-    // Jay's turn: three 16:9 space images, then two 16:9 apples. The old fr rows (factors summing to 0.66)
-    // left a third of the box empty under the last row.
-    const html = renderRun([genCall('space', 3, false, '16:9'), genCall('apples', 2, false, '16:9')]);
-    const style = gridStyleOf(html);
-    expect(style).not.toContain('aspect-ratio');
-    expect(style).not.toContain('min-height');
-    expect(style).not.toContain('fr');
-    for (const [column, viewport] of [[720, 900], [720, 480], [360, 800]] as const) {
-      const { tracks, width } = layoutOf(html, column, viewport);
-      const r = 16 / 9;
-      // Row 1 (three-bento, 1.5r) is two tracks and one gap; row 2 (two side by side, 2r) one track.
-      const row1 = tracks[0]! + SPACING + tracks[1]!;
-      const row2 = tracks[2]!;
-      expect(tracks).toHaveLength(3);
-      expect(row1).toBeCloseTo(width / (1.5 * r));
-      expect(row2).toBeCloseTo(width / (2 * r));
-      // The grid's height is the rows plus the gaps between tracks: nothing else.
-      const height = tracks.reduce((sum, track) => sum + track, 0) + SPACING * (tracks.length - 1);
-      expect(height).toBeCloseTo(row1 + SPACING + row2);
-      // No row is taller than the cap, and the grid is never wider than the column.
-      expect(Math.max(row1, row2)).toBeLessThanOrEqual(0.6 * viewport + 1e-9);
-      expect(width).toBeLessThanOrEqual(column);
-    }
-    // The figure is the inline-size container the rows measure.
-    expect(html).toMatch(/<figure class="[^"]*@container/);
   });
 });

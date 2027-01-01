@@ -4,7 +4,10 @@ import { TextShimmer } from '../../../primitives/text-shimmer';
 import { useSharedImage } from '../../../files/runtime/hooks/use-shared-image';
 import { type FileCaption, useFilePreview } from '../../../internal/stores/file-preview-store';
 import { ImageFrame, ImageUnavailable } from '../../../files/renderers/image-frame';
+import { useElementWidth } from '../../../files/renderers/shared/document-viewer-sidebar';
 import { Button } from '../../../primitives/button';
+import { useLatestRef } from '../../composer/hooks/use-latest-ref';
+import { galleryBoxes, tileRatio } from '../../media/gallery-rows';
 import { ChatGptConnectionSlot } from '../../models/chatgpt-connection-button';
 import { useModelConnectionGate } from '../../models/use-model-connection-gate';
 import { sessionPersonalUser } from '../../overrides/provider-pool-draft';
@@ -36,7 +39,7 @@ import {
 } from '@kortix/sdk';
 import { type FlatModel, useProjectSession } from '@kortix/sdk/react';
 import { ArrowsOutSimpleIcon } from '@phosphor-icons/react';
-import { type CSSProperties, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 
 /** The one busy signal over the flat frame. Elapsed time counts from the call's start, so a reload keeps it. */
 function BusyLabel({ seed, label, startedAt }: { seed: string; label: string; startedAt?: number | null }) {
@@ -156,7 +159,7 @@ function FailureNote({ error, action, fill = false }: { error: ImageGenView['err
  * One image, from its generating frame to the file. `busy` is what the frame
  * shows while it generates (the busy line, or the glyph alone in a tile); a
  * frame whose file is still on the way says "Loading image". `fill`: a tile
- * of the bento, which fills its slot and crops the image (`object-cover`).
+ * of several, which fills the box its row gives it in the image's own shape.
  * The frame shows no prompt and no toolbar: the whole frame opens the image
  * full screen, uncropped, with its prompt and `model` under it.
  */
@@ -166,12 +169,15 @@ function ImageGenFrame({
   busy,
   model,
   fill,
+  onRatio,
 }: {
   image: ImageGenImage;
   seed: string;
   busy: ReactNode;
   model: string | null;
   fill: boolean;
+  /** Reports the shape of the image once it is known (`"<w> / <h>"`), so its row holds it whole. */
+  onRatio?: (ratio: string) => void;
 }) {
   const t = useTranslations('imageGen');
   const { openInPanel, embedded, owner } = useFilePreview();
@@ -183,6 +189,11 @@ function ImageGenFrame({
   // polling, so the image lands once the box is up. An embedded child's tile
   // reads its own session's computer, never the active one at the same path.
   const { url: blobUrl, error: blobError, retry, naturalRatio, onNaturalSize } = useSharedImage(filePath, image.sha256, { owner });
+  // Another surface measured these bytes already: the tile starts at their shape.
+  const reportRatio = useLatestRef(onRatio);
+  useEffect(() => {
+    if (naturalRatio) reportRatio.current?.(naturalRatio);
+  }, [naturalRatio, reportRatio]);
 
   if (image.phase === 'failed' || image.phase === 'stopped') return <FailureNote error={image.error} fill={fill} />;
   if (image.imagePath && !filePath && !image.directUrl) {
@@ -229,7 +240,10 @@ function ImageGenFrame({
       }
       onOpen={openFullScreen}
       naturalRatio={naturalRatio}
-      onNaturalSize={onNaturalSize}
+      onNaturalSize={(width, height) => {
+        onNaturalSize(width, height);
+        onRatio?.(`${width} / ${height}`);
+      }}
     >
       {src && openFullScreen ? (
         // The one hint that the image opens full screen, on hover only; the whole frame is the button.
@@ -247,7 +261,7 @@ function ImageGenFrame({
 }
 
 /**
- * The tallest a lone image or the bento may be (R33). The box narrows to
+ * The tallest a lone image may be (R33). The box narrows to
  * keep its ratio, so it never crops more and never letterboxes.
  */
 const IMAGE_MAX_HEIGHT = '60vh';
@@ -258,60 +272,24 @@ function ratioValue(ratio: string): number {
   return w && h ? w / h : 1;
 }
 
-/**
- * The bento: several images fill one rectangle, the width of the message up
- * to `IMAGE_MAX_HEIGHT` tall, its ratio fixed from the requested one, so
- * nothing moves when they land.
- * Tile i keeps slot i. Every tile has the requested ratio `r`:
- * - 2: side by side, one row → the rectangle is `2r`;
- * - 3: tile 0 takes 2/3 of the width and both rows, tiles 1 and 2 stack on
- *   the right third → `1.5r`;
- * - 4: 2×2 → `r`.
- */
-const BENTO: Record<number, { grid: string; scale: number; first?: string }> = {
-  // Explicit rows: each is minmax(0, 1fr), so a loaded image never stretches one.
-  2: { grid: 'grid-cols-2 grid-rows-1', scale: 2 },
-  3: { grid: 'grid-cols-3 grid-rows-2', scale: 1.5, first: 'col-span-2 row-span-2' },
-  4: { grid: 'grid-cols-2 grid-rows-2', scale: 1 },
-};
+/** The height a row of generated images aims for, in px: they are what was asked for, so they stand larger than attached files. */
+const ROW_HEIGHT = 300;
+/** The width before the first measure: a chat column on a laptop. */
+const USUAL_WIDTH = 560;
 
-/** `min(100%, …)`: the widest a rectangle of ratio `rect` may be under the height cap. */
-const cappedWidth = (rect: number) => `min(100%, calc(${IMAGE_MAX_HEIGHT} * ${rect}))`;
-
-/**
- * Five or more images (R38): ONE grid of six columns whose rows are the
- * bento patterns (`imageGenGrid().rows`: 5 = 3+2, 8 = 4+4, …). Every tile sits
- * in the same grid, placed by line numbers, so a tile is never re-parented.
- * A strip (portrait tiles, `imageGenGrid().strip`) uses this grid at any count,
- * with twelve columns: each row is its tiles side by side, one track tall.
- *
- * The grid is as wide as its tallest row allows under the cap (`width`), and
- * each row is exactly `width / rects[k]` tall (`rects[k]` = its tile ratio ×
- * the pattern's scale), so no row passes `IMAGE_MAX_HEIGHT`. Track heights are
- * lengths, read from the figure's inline size (`cqw`): the grid is the sum of
- * its rows and the gaps between them, with no aspect ratio of its own. (Flex
- * rows under an aspect ratio left an empty band whenever their `fr` factors
- * summed below 1, e.g. 16:9 tiles.) A two-track row subtracts the gap between
- * its tracks, so a large tile spanning both is the row's height.
- */
-function gridPlacement(rows: number[], rects: number[], strip: boolean) {
-  const width = `min(100cqw, ${IMAGE_MAX_HEIGHT} * ${Math.min(...rects)})`;
-  const tracks: string[] = [];
-  const places: CSSProperties[] = [];
-  rows.forEach((count, row) => {
-    const track = tracks.length + 1;
-    const height = `${width} / ${rects[row]}`;
-    if (strip || count === 2) tracks.push(`calc(${height})`);
-    else tracks.push(`calc((${height} - var(--spacing)) / 2)`, `calc((${height} - var(--spacing)) / 2)`);
-    for (let i = 0; i < count; i++) {
-      if (strip) places.push({ gridColumn: `${1 + (12 / count) * i} / span ${12 / count}`, gridRow: `${track}` });
-      else if (count === 2) places.push({ gridColumn: `${1 + 3 * i} / span 3`, gridRow: `${track}` });
-      else if (count === 4) places.push({ gridColumn: `${1 + 3 * (i % 2)} / span 3`, gridRow: `${track + Math.floor(i / 2)}` });
-      else if (i === 0) places.push({ gridColumn: '1 / span 4', gridRow: `${track} / span 2` });
-      else places.push({ gridColumn: '5 / span 2', gridRow: `${track + i - 1}` });
-    }
-  });
-  return { style: { gridTemplateRows: tracks.join(' '), width }, places };
+/** Several images in rows, each whole and in its own shape. Placed by hand, not in row elements: a tile that changes rows keeps its loaded image. */
+function ImageRows({ tiles }: { tiles: readonly { key: string; ratio: number; frame: ReactNode }[] }) {
+  const [boxRef, width] = useElementWidth<HTMLDivElement>();
+  const { boxes, height } = galleryBoxes(tiles.map((tile) => tile.ratio), width || USUAL_WIDTH, ROW_HEIGHT);
+  return (
+    <div ref={boxRef} data-image-gen-rows={tiles.length} className="relative w-full" style={{ height }}>
+      {tiles.map((tile, i) => (
+        <div key={tile.key} data-image-gen-tile={i} className="absolute" style={boxes[i]}>
+          {tile.frame}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** Ignore the model so a successful provider switch can resolve the same image request. */
@@ -371,6 +349,7 @@ export function ImageGenTool({ call }: ToolProps) {
     return { views: current.map(({ view }) => view), callIds: current.map(({ id }) => id), slots: current.map((item) => item.slots) };
   }, [run, call, inTurn, live]);
   const grid = useMemo(() => imageGenGrid(views), [views]);
+  const [ratios, setRatios] = useState<ReadonlyMap<string, string>>(new Map());
   // Calls refused before any image was requested (turn or session cap) draw nothing.
   if (!grid.tiles.length) return null;
 
@@ -404,7 +383,7 @@ export function ImageGenTool({ call }: ToolProps) {
 
   // Keep the slots stable when a live or delivered image shares the run.
   const solo = grid.tiles.length === 1;
-  const frame = ({ image, call: at, first }: ImageGenGridTile) => {
+  const frame = ({ image, call: at, first }: ImageGenGridTile, key?: string) => {
     const callView = views[at]!;
     const edit = callView.action === 'edit';
     const seed = callIds[at]!;
@@ -415,6 +394,7 @@ export function ImageGenTool({ call }: ToolProps) {
         seed={seed}
         model={callView.model}
         fill={!solo}
+        onRatio={key === undefined ? undefined : (ratio) => setRatios((now) => (now.get(key) === ratio ? now : new Map(now).set(key, ratio)))}
         // Each call's first frame carries its busy line, the one status region
         // per call; the others show its glyph alone, hidden from assistive tech.
         busy={
@@ -449,34 +429,15 @@ export function ImageGenTool({ call }: ToolProps) {
     );
   }
 
-  const count = grid.tiles.length;
-  const bento = !grid.strip && grid.rows.length === 1 ? BENTO[count]! : null;
-  // A row's rectangle over its tile ratio: a strip row is its tiles side by side.
-  const rowRects = grid.rows.map((size, row) => {
-    const firstTile = grid.tiles[grid.rows.slice(0, row).reduce((sum, n) => sum + n, 0)]!;
-    return ratioValue(views[firstTile.call]!.aspectRatio) * (grid.strip ? size : BENTO[size]!.scale);
+  // Each tile has the shape of its own image: the delivered size, then the decoded one; while it generates, the requested one.
+  const tiles = grid.tiles.map((tile, i) => {
+    const key = tileKey(tile, i);
+    return { key, ratio: tileRatio(ratioValue(ratios.get(key) ?? tile.image.aspectRatio)), frame: frame(tile, key) };
   });
-  const placed = bento ? null : gridPlacement(grid.rows, rowRects, grid.strip);
 
   return (
-    // An inline-size container: the merged grid sizes its rows from its width (`cqw`).
-    <figure className={cn('flex w-full flex-col gap-2', !bento && '@container')}>
-      <div
-        {...(bento ? { 'data-image-gen-bento': count } : { 'data-image-gen-grid': grid.rows.join('+'), ...(grid.strip && { 'data-image-gen-strip': '' }) })}
-        className={cn('grid min-h-0 w-full gap-1', bento ? bento.grid : grid.strip ? 'grid-cols-12' : 'grid-cols-6')}
-        style={placed ? placed.style : { aspectRatio: rowRects[0], width: cappedWidth(rowRects[0]!) }}
-      >
-        {grid.tiles.map((tile, i) => (
-          <div
-            key={tileKey(tile, i)}
-            data-image-gen-tile={i}
-            className={cn('min-h-0 min-w-0', bento && i === 0 && bento.first)}
-            style={placed?.places[i]}
-          >
-            {frame(tile)}
-          </div>
-        ))}
-      </div>
+    <figure className="flex w-full flex-col gap-2">
+      <ImageRows tiles={tiles} />
       {[...actions].map(([route, { control }]) => <div key={route} className="flex flex-col items-start">{control}</div>)}
     </figure>
   );

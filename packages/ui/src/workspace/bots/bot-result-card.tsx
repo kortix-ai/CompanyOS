@@ -23,6 +23,7 @@ import { postedFileOwner, useFilePreview } from '../../internal/stores/file-prev
 import { useNearViewport } from '../../hooks/use-near-viewport';
 import { inertHtmlPage, resultPreview, shownResultGlyph, type BotMediaItem, type ResultPreview } from './bot-media';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
+import { VideoFrame } from './video-frame';
 import { ChatOutcomeAction, ChatOutcomeCard, ChatOutcomeTile, type ChatOutcomePageState } from '../../internal/components/chat-outcome-card';
 
 type FileResult = Extract<BotMediaItem, { kind: 'file' }>;
@@ -37,7 +38,7 @@ const scaled = (scale: number) => ({ transform: `scale(${scale})`, width: `${100
 
 /**
  * A file the Agent made, as a preview card: its first lines (Markdown, a PDF,
- * a sheet, code, an HTML page) framed over its icon and name, or its kind's
+ * a sheet, code, an HTML page, a frame of a video) framed over its icon and name, or its kind's
  * glyph in the frame when it has nothing to read. A `row` is the icon and name
  * alone, for a reply with many files. Either opens the file in the side panel
  * on a click, and its one action is Download.
@@ -215,6 +216,8 @@ function FilePreviewCard({
         ) : (
           <SvgPage svg={text} onLoad={ready} onError={fail} />
         )
+      ) : preview === 'video' ? (
+        <VideoFrame source={source} path={result.path} onStatus={onRendererStatus} />
       ) : (
         <RendererPage source={source} path={result.path} picture={preview === 'picture'} onStatus={onRendererStatus} onFail={fail} />
       )}

@@ -20,10 +20,9 @@ export interface GalleryBox {
  * Pictures in rows, in order: every picture of a row has the same height and
  * its own shape, and the row fills the line. The breaks are the ones that keep
  * all rows closest to one height; a row of few pictures stays small and does
- * not fill the line. In px. Pure.
+ * not fill the line. `target`: the height a row aims for. In px. Pure.
  */
-export function galleryBoxes(ratios: readonly number[], width: number): { boxes: GalleryBox[]; height: number } {
-  const target = width < 480 ? 130 : 190;
+export function galleryBoxes(ratios: readonly number[], width: number, target = width < 480 ? 130 : 190): { boxes: GalleryBox[]; height: number } {
   const tallest = ratios.length === 1 ? 340 : target * 1.35;
   const rowHeight = (sum: number, count: number) => (width - GALLERY_GAP * (count - 1)) / sum;
   // best[i]: the least cost of the first i pictures, and where their last row starts.

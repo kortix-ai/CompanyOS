@@ -364,7 +364,10 @@ export function promptFiles(parts: ReadonlyArray<Record<string, unknown>>): Mess
 
 /**
  * A person's prompt reached `sessionId` (`POST …/prompts`): store it in the
- * chat's DM when the session is a chat's own session and `kortix_v2_ux` is on.
+ * chat's DM when the session is a chat's one session from before threads and
+ * `kortix_v2_ux` is on. A thread's worker is a session like any other: a prompt
+ * typed into it stays there, and a message of the chat is a post to the thread
+ * (`POST …/bots/:botId/messages`), which stores its own row.
  * `promptId` (the prompt's command id) is the message id, so a retry stores it
  * once. Nothing for any other session. Never throws: returns null on a
  * failure, logged.
@@ -381,7 +384,7 @@ export async function insertPersonMessage(input: {
   if (!resolveFeatureFlag(input.projectMetadata, 'kortix_v2_ux')) return null;
   try {
     const chat = await agentChatOfSession(input.sessionId, input.projectId);
-    if (!chat || chat.trigger === 'child') return null;
+    if (!chat || chat.trigger !== 'chat') return null;
     const stored = await insertChatMessage({
       messageId: input.promptId,
       chatId: chat.chatId,
@@ -391,8 +394,7 @@ export async function insertPersonMessage(input: {
       sessionId: input.sessionId,
       runId: chat.runId,
       taskId: null,
-      // A prompt sent to a thread's worker directly (an older client) is a reply in its thread.
-      threadRootId: chat.threadRootId,
+      threadRootId: null,
       text: input.text.trim().slice(0, BOT_LIMITS.message_text_max),
       files: promptFiles(input.parts),
     });

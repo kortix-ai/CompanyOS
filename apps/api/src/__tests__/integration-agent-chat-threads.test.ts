@@ -473,6 +473,17 @@ describe('routing', () => {
   });
 });
 
+describe("a prompt typed in the worker's own session", () => {
+  test('stays in that session: the chat stores no person row for it', async () => {
+    const before = await messagesOf();
+    const sent = await req('POST', `/sessions/${workerA}/prompts`, keys[A]!, { client_message_id: crypto.randomUUID(), parts: [{ type: 'text', text: 'Only for this session.' }] });
+    expect(sent.status).toBe(202);
+    const [command] = await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.commandId, sent.body.prompt_id));
+    expect(command).toMatchObject({ sessionId: workerA, actorUserId: A });
+    expect(await messagesOf()).toEqual(before);
+  });
+});
+
 describe('the worker answers in its thread', () => {
   test('`kortix board post` from a worker carries its thread, whatever the body says', async () => {
     const token = await sessionKey(workerA);

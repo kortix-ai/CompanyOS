@@ -12826,7 +12826,10 @@ const catalog = {
     "stateClosed": "Closed",
     "stateCompleted": "Done",
     "stateCanceled": "Canceled",
-    "stars": "{count, plural, one {{shown} star} other {{shown} stars}}"
+    "stars": "{count, plural, one {{shown} star} other {{shown} stars}}",
+    "googleFile": "Google Drive file",
+    "googleFolder": "Google Drive folder",
+    "cardConnect": "Connect a {app} account that can open this to see its details."
   },
   "markdownChangeRequestLinks": {
     "open": "Open",

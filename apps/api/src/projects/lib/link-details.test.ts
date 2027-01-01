@@ -131,3 +131,94 @@ describe('readLinkDetails', () => {
     expect(await readLinkDetails(url, { key: 'p:ana' })).toBeNull();
   });
 });
+
+const PAGE = '0123456789abcdef0123456789abcdef';
+const FILE = '1AbCdEfGhIjKlMnOpQrStUvWxYz';
+const page = (title: string, siteName: string | null, description: string | null = null) => ({ title, siteName, description, iconUrl: null, imageUrl: null });
+/** A viewer whose connector answers by action name. */
+const connected = (key: string, answers: Record<string, unknown>, asked: string[] = []) => ({
+  key,
+  callConnector: async (read: { action: string }) => {
+    asked.push(read.action);
+    return answers[read.action];
+  },
+});
+
+describe('Notion, Google and Slack', () => {
+  test('names the record in every address these apps write', () => {
+    for (const url of [
+      `https://www.notion.so/acme/Launch-Plan-${PAGE}`, `https://app.notion.com/p/${PAGE}?pvs=204`, `https://acme.notion.site/Launch-${PAGE}`,
+      'https://app.notion.com/p/01234567-89ab-cdef-0123-456789abcdef',
+    ]) expect(parseLinkTarget(url)).toMatchObject({ app: 'notion', id: PAGE });
+    for (const url of [
+      `https://docs.google.com/document/d/${FILE}/edit#heading`, `https://docs.google.com/spreadsheets/u/1/d/${FILE}`,
+      `https://drive.google.com/file/d/${FILE}/view?usp=sharing`, `https://drive.google.com/drive/folders/${FILE}`,
+    ]) expect(parseLinkTarget(url)).toMatchObject({ app: 'google', id: FILE });
+    expect(parseLinkTarget('https://acme.slack.com/archives/C123/p1798790400000100?thread_ts=1798790000.000100&cid=C123'))
+      .toEqual({ app: 'slack', kind: 'slack_message', channel: 'C123', ts: '1798790400.000100', thread: '1798790000.000100' });
+    expect(parseLinkTarget('https://app.slack.com/client/T1/C123')).toMatchObject({ kind: 'slack_conversation', channel: 'C123' });
+    for (const url of ['https://notion.com/pricing', `https://notion.so.evil.test/${PAGE}`, 'https://docs.google.com/document/u/0/', 'https://slack.com/pricing']) {
+      expect(parseLinkTarget(url)).toBeNull();
+    }
+  });
+
+  test('a Notion page through the MCP server, or as Notion’s own page object', async () => {
+    const url = `https://app.notion.com/p/${PAGE}`;
+    const mcp = { title: 'Launch plan', url, path: 'Marketing / Q1', page_last_edited_at: '2026-12-30T07:12:28.045Z', text: '…' };
+    expect(await readLinkDetails(url, connected('n1', { fetch: { content: [{ type: 'text', text: JSON.stringify(mcp) }] } })))
+      .toMatchObject({ kind: 'notion_page', title: 'Launch plan', place: 'Marketing / Q1', updated_at: '2026-12-30T07:12:28.045Z' });
+    const api = { object: 'page', id: '01234567-89ab-cdef-0123-456789abcdef', last_edited_time: '2026-12-30T07:12:00.000Z', properties: { Name: { type: 'title', title: [{ plain_text: 'Launch ' }, { plain_text: 'plan' }] } } };
+    expect(await readLinkDetails(url, connected('n2', { retrieve_page: { data: api } }))).toMatchObject({ title: 'Launch plan' });
+    // Another page's answer is not this link's.
+    expect(await readLinkDetails(url, connected('n3', { fetch: { ...mcp, url: 'https://app.notion.com/p/ffffffffffffffffffffffffffffffff' } }))).toBeNull();
+  });
+
+  test('a Google file: the connector first, else what the page shows to anyone', async () => {
+    const url = `https://docs.google.com/document/d/${FILE}/edit`;
+    const readPage = async () => page('Shared notes', 'Google Docs', 'Notes');
+    const file = { id: FILE, name: 'Budget', modifiedTime: '2026-12-30T07:00:00Z', owners: [{ displayName: 'Sam Doe', photoLink: 'https://lh3.googleusercontent.com/a/x' }] };
+    expect(await readLinkDetails(url, { ...connected('g1', { get_docs_drive_file_metadata: file }), readPage }))
+      .toMatchObject({ kind: 'google_file', title: 'Budget', author: { name: 'Sam Doe', avatar_url: 'https://lh3.googleusercontent.com/a/x' } });
+    expect(await readLinkDetails(url, { key: 'g2', readPage })).toMatchObject({ title: 'Shared notes', description: 'Notes' });
+  });
+
+  test('an app’s own front page, or a sign-in page, names no record', async () => {
+    const notion = (id: string, title: string, site: string | null) => readLinkDetails(`https://www.notion.so/${id}`, { key: 'p', readPage: async () => page(title, site) });
+    expect(await notion('a'.repeat(32), 'Notion | Where teams and agents work together', 'Notion')).toBeNull();
+    expect(await notion('b'.repeat(32), 'Notion', 'Notion')).toBeNull();
+    expect(await notion('c'.repeat(32), 'Handbook', 'Notion')).toMatchObject({ title: 'Handbook' });
+    expect(await readLinkDetails(`https://docs.google.com/document/d/${'z'.repeat(20)}/edit`, { key: 'p', readPage: async () => page('Google Docs: Sign-in', null) })).toBeNull();
+  });
+
+  test('a Slack message: its text, who and where', async () => {
+    const url = 'https://acme.slack.com/archives/C1/p1798790400000100';
+    const answers = {
+      get_history: { ok: true, messages: [{ ts: '1798790400.000100', user: 'U1', text: 'See <https://a.test|the plan> &amp; ask <@U2|sam> in <#C9|ops>' }] },
+      user_info: { ok: true, user: { real_name: 'Ada', profile: { display_name: 'ada', image_72: 'https://avatars.slack-edge.com/1.png' } } },
+      channel_info: { ok: true, channel: { id: 'C1', name: 'launch' } },
+    };
+    expect(await readLinkDetails(url, connected('s1', answers))).toMatchObject({
+      kind: 'slack_message', title: 'See the plan & ask @sam in #ops', place: '#launch',
+      author: { name: 'ada', avatar_url: 'https://avatars.slack-edge.com/1.png' }, created_at: '2027-01-01T08:00:00.000Z',
+    });
+    // Slack answers the nearest older message when this one is gone.
+    const older = { ...answers, get_history: { ok: true, messages: [{ ts: '1798790000.000100', text: 'Something else' }] } };
+    expect(await readLinkDetails(url, connected('s2', older))).toBeNull();
+    const mcp = { messages: 'Channel: #launch (C1)\n\nTHREAD: Ship it today [Ada Byron <ada@example.test>]\n\n> Sam <sam@example.test>:\n> ok\n' };
+    expect(await readLinkDetails(url, connected('s3', { slack_read_thread: mcp }))).toMatchObject({ title: 'Ship it today', place: '#launch', author: { name: 'Ada Byron' } });
+  });
+
+  test('a Slack reply reads its thread and shows the reply, never the root', async () => {
+    const url = 'https://acme.slack.com/archives/C1/p1798790400000100?thread_ts=1798790000.000100';
+    const asked: string[] = [];
+    const messages = [{ ts: '1798790000.000100', text: 'Root' }, { ts: '1798790400.000100', text: 'Reply', username: 'Bot' }];
+    expect(await readLinkDetails(url, connected('s4', { get_thread: { ok: true, messages } }, asked))).toMatchObject({ title: 'Reply', author: { name: 'Bot' } });
+    expect(asked).not.toContain('get_history');
+  });
+
+  test('a Slack channel: its name and topic', async () => {
+    const channel = { id: 'C1', name: 'launch', topic: { value: 'Q1 launch' } };
+    expect(await readLinkDetails('https://app.slack.com/client/T1/C1', connected('s5', { channel_info: { ok: true, channel } })))
+      .toMatchObject({ kind: 'slack_conversation', title: '#launch', description: 'Q1 launch' });
+  });
+});

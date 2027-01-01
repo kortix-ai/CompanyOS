@@ -1,15 +1,17 @@
 import { config } from '../../config';
+import type { LinkMeta } from '../../shared/html-link-meta';
 import { GITHUB_API } from '../github-http';
 
 /**
- * What a GitHub or Linear link points at, for its hover card: the title, the
- * state, who and how much. `fetchLinkMeta` reads a page's own tags; a private
- * pull request or a Linear issue answers a sign-in page there, so these come
- * from the app's API instead.
+ * What an app link points at, for its hover card: a GitHub, Linear, Notion,
+ * Google or Slack record's title, where it is, who and when. `fetchLinkMeta`
+ * reads a page's own tags; a private record answers a sign-in page there, so
+ * these come from the app's API instead.
  *
  * Who may see what:
  * - a public GitHub resource: any project reader. Only an answer GitHub marks
  *   `private: false` is returned, whatever the server's own token can reach.
+ * - a Notion or Google page anyone with the link can open: any project reader.
  * - the workspace's own repository: any person who reads the workspace.
  * - everything else: only through the viewer's own connectors
  *   (`viewer.callConnector`), which decide exactly as a connector call does.
@@ -23,8 +25,10 @@ export type LinkStateType =
 export interface LinkPerson { name: string; avatar_url: string | null }
 
 export interface LinkDetails {
-  kind: 'pull_request' | 'issue' | 'commit' | 'repository' | 'account' | 'linear_issue';
+  kind: 'pull_request' | 'issue' | 'commit' | 'repository' | 'account' | 'linear_issue' | 'notion_page' | 'google_file' | 'slack_message' | 'slack_conversation';
   title: string;
+  /** Where it is in its app, when the URL does not say: a Notion path, a Slack channel. */
+  place: string | null;
   description: string | null;
   state: { type: LinkStateType; name: string | null } | null;
   author: LinkPerson | null;
@@ -44,7 +48,13 @@ export type LinkTarget =
   | { app: 'github'; kind: 'commit'; owner: string; repo: string; sha: string }
   | { app: 'github'; kind: 'repository'; owner: string; repo: string }
   | { app: 'github'; kind: 'account'; owner: string }
-  | { app: 'linear'; kind: 'linear_issue'; id: string };
+  | { app: 'linear'; kind: 'linear_issue'; id: string }
+  /** `page`: the address itself, since a page published on its own site reads only there. */
+  | { app: 'notion'; kind: 'notion_page'; id: string; page: string }
+  | { app: 'google'; kind: 'google_file'; id: string; page: string }
+  /** `thread`: the root's `ts`, for a reply. */
+  | { app: 'slack'; kind: 'slack_message'; channel: string; ts: string; thread: string | null }
+  | { app: 'slack'; kind: 'slack_conversation'; channel: string };
 
 const OWNER = '[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38})';
 const REPO = '[a-zA-Z0-9._-]{1,100}';
@@ -52,6 +62,16 @@ const NUMBERED = new RegExp(`^/(${OWNER})/(${REPO})/(pull|issues)/([1-9]\\d{0,8}
 const COMMIT = new RegExp(`^/(${OWNER})/(${REPO})/commit/([a-f0-9]{7,40})/?$`);
 const REPOSITORY = new RegExp(`^/(${OWNER})(?:/(${REPO}))?/?$`);
 const LINEAR_ISSUE = /^\/[^/]+\/issue\/([a-zA-Z][a-zA-Z0-9]{0,9}-[1-9]\d{0,8})(?:\/[^/]+)?\/?$/;
+
+/** notion.so, notion.com and its `app.` host, and pages published on a `notion.site`. */
+const NOTION_HOST = /^(?:(?:[a-z0-9-]+\.)?notion\.so|(?:app\.|www\.)?notion\.com|[a-z0-9-]+\.notion\.site)$/;
+const NOTION_PAGE = /(?:^|[/-])([a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/;
+const GOOGLE_DOC = /^\/(?:document|spreadsheets|presentation)\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]{15,100})(?:\/[a-z]*)?\/?$/;
+const GOOGLE_DRIVE = /^\/(?:file\/(?:u\/\d+\/)?d|drive\/(?:u\/\d+\/)?folders)\/([a-zA-Z0-9_-]{15,100})(?:\/[a-z]*)?\/?$/;
+const SLACK_HOST = /^(?:[a-z0-9-]+\.)+slack\.com$/;
+const SLACK_MESSAGE = /^\/archives\/([A-Z0-9]{2,20})\/p(\d{10})(\d{6})\/?$/;
+const SLACK_CONVERSATION = /^\/client\/T[A-Z0-9]+\/([CDG][A-Z0-9]{1,20})\/?$/;
+const SLACK_TS = /^\d{10}\.\d{6}$/;
 
 /** The record a URL names, or null for any other page. `URL` resolves `.` and `..`, so no segment climbs the API path. */
 export function parseLinkTarget(href: string): LinkTarget | null {
@@ -65,6 +85,25 @@ export function parseLinkTarget(href: string): LinkTarget | null {
   if (url.hostname === 'linear.app') {
     const id = LINEAR_ISSUE.exec(url.pathname)?.[1];
     return id ? { app: 'linear', kind: 'linear_issue', id: id.toUpperCase() } : null;
+  }
+  const page = `${url.origin}${url.pathname}`;
+  if (NOTION_HOST.test(url.hostname)) {
+    const id = NOTION_PAGE.exec(url.pathname)?.[1];
+    return id ? { app: 'notion', kind: 'notion_page', id: id.replaceAll('-', ''), page } : null;
+  }
+  if (url.hostname === 'docs.google.com' || url.hostname === 'drive.google.com') {
+    const id = (url.hostname === 'docs.google.com' ? GOOGLE_DOC : GOOGLE_DRIVE).exec(url.pathname)?.[1];
+    return id ? { app: 'google', kind: 'google_file', id, page } : null;
+  }
+  if (SLACK_HOST.test(url.hostname)) {
+    const message = SLACK_MESSAGE.exec(url.pathname);
+    if (message) {
+      const ts = `${message[2]}.${message[3]}`;
+      const thread = url.searchParams.get('thread_ts');
+      return { app: 'slack', kind: 'slack_message', channel: message[1]!, ts, thread: thread && SLACK_TS.test(thread) && thread !== ts ? thread : null };
+    }
+    const channel = url.hostname === 'app.slack.com' ? SLACK_CONVERSATION.exec(url.pathname)?.[1] : undefined;
+    return channel ? { app: 'slack', kind: 'slack_conversation', channel } : null;
   }
   if (url.hostname !== 'github.com') return null;
   const numbered = NUMBERED.exec(url.pathname);
@@ -101,8 +140,8 @@ const count = (value: unknown): number | null =>
 const time = (value: unknown): string | null =>
   typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
 
-/** The hosts GitHub and Linear serve avatars from. Any other address is dropped. */
-const AVATAR_HOSTS = new Set(['avatars.githubusercontent.com', 'public.linear.app']);
+/** The hosts these apps serve avatars from. Any other address is dropped. */
+const AVATAR_HOSTS = new Set(['avatars.githubusercontent.com', 'public.linear.app', 'lh3.googleusercontent.com', 'avatars.slack-edge.com']);
 function avatar(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   try {
@@ -121,7 +160,7 @@ function person(value: unknown): LinkPerson | null {
 }
 
 const EMPTY = {
-  description: null, state: null, author: null, assignee: null, created_at: null, updated_at: null, closed_at: null,
+  place: null, description: null, state: null, author: null, assignee: null, created_at: null, updated_at: null, closed_at: null,
   additions: null, deletions: null, changed_files: null, language: null, stars: null,
 } satisfies Partial<LinkDetails>;
 
@@ -210,30 +249,142 @@ export function linearDetails(id: string, value: unknown): LinkDetails | null {
 }
 
 /** The record inside a connector's answer: bare, in a provider envelope, or as MCP text content. */
-export function connectorRecord(output: unknown, depth = 0): Json | null {
+export function connectorRecord(
+  output: unknown,
+  isIt: (from: Json) => boolean = (from) => typeof from.title === 'string',
+  depth = 0,
+): Json | null {
   if (depth > 4) return null;
   if (typeof output === 'string') {
     try {
-      return connectorRecord(JSON.parse(output), depth + 1);
+      return connectorRecord(JSON.parse(output), isIt, depth + 1);
     } catch {
       return null;
     }
   }
-  if (Array.isArray(output)) return connectorRecord(record(output[0])?.text, depth + 1);
+  if (Array.isArray(output)) return connectorRecord(record(output[0])?.text, isIt, depth + 1);
   const from = record(output);
   if (!from) return null;
-  if (typeof from.title === 'string') return from;
-  for (const key of ['result', 'issue', 'data', 'content']) {
+  if (isIt(from)) return from;
+  for (const key of ['result', 'issue', 'data', 'response_data', 'structuredContent', 'content']) {
     if (from[key] !== undefined && from[key] !== null) {
-      const inner = connectorRecord(from[key], depth + 1);
+      const inner = connectorRecord(from[key], isIt, depth + 1);
       if (inner) return inner;
     }
   }
   return null;
 }
 
-/** One connector read that answers a target, by the action names the GitHub and Linear connectors have. */
-export interface ConnectorRead { app: 'github' | 'linear'; action: string; args: Record<string, unknown> }
+/** A Notion page: what the MCP server's `fetch` answers, or Notion's own page object. */
+export function notionDetails(id: string, output: unknown): LinkDetails | null {
+  const from = connectorRecord(output, (value) => typeof value.title === 'string' || value.object === 'page');
+  if (!from || !`${text(from.id) ?? ''} ${text(from.url) ?? ''}`.replaceAll('-', '').includes(id)) return null;
+  const named = Object.values(record(from.properties) ?? {}).map(record).find((property) => property?.type === 'title')?.title;
+  const title = text(from.title) ?? (Array.isArray(named) ? text(named.map((part) => record(part)?.plain_text ?? '').join('')) : null);
+  if (!title) return null;
+  return {
+    ...EMPTY,
+    kind: 'notion_page',
+    title,
+    place: text(from.path, 200),
+    created_at: time(from.created_time),
+    updated_at: time(from.page_last_edited_at) ?? time(from.last_edited_time),
+  };
+}
+
+/** A file in Google Drive, from Drive's own file record. */
+export function googleDetails(id: string, output: unknown): LinkDetails | null {
+  const from = connectorRecord(output, (value) => typeof value.name === 'string' && value.id === id);
+  const title = text(from?.name);
+  if (!from || !title) return null;
+  const owner = Array.isArray(from.owners) ? record(from.owners[0]) : null;
+  return {
+    ...EMPTY,
+    kind: 'google_file',
+    title,
+    description: text(from.description),
+    author: owner ? person({ name: owner.displayName, avatar_url: owner.photoLink }) : null,
+    created_at: time(from.createdTime),
+    updated_at: time(from.modifiedTime),
+  };
+}
+
+/** Slack writes links, people and channels as `<address|label>`, and escapes `&`, `<` and `>`. */
+function slackText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  return text(
+    value
+      .replace(/<([@#!]?)([^<>|]*)(?:\|([^<>]*))?>/g, (_, mark: string, address: string, label?: string) =>
+        mark === '' ? label || address : `${mark === '#' ? '#' : '@'}${label || (mark === '!' ? address : '…')}`)
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'),
+  );
+}
+
+type SlackTarget = Extract<LinkTarget, { app: 'slack' }>;
+const slackTime = (ts: string): string => new Date(Number(ts) * 1000).toISOString();
+
+/** The one message in Slack's `messages`, or in the text its MCP server writes for a thread's root. */
+function slackMessage(target: Extract<LinkTarget, { kind: 'slack_message' }>, output: unknown) {
+  const messages = connectorRecord(output, (from) => Array.isArray(from.messages) || typeof from.messages === 'string')?.messages;
+  if (typeof messages === 'string') {
+    const said = /(?:^|\n)THREAD: ([\s\S]+?) \[([^[\]<>\n]+) <[^<>\n]*>\](?:\n|$)/.exec(messages);
+    const channel = /^Channel: (#?[^\s(]+) \(/.exec(messages)?.[1] ?? null;
+    return said ? { said: slackText(said[1]), name: text(said[2], 100), user: null, place: channel?.startsWith('#') ? channel : null } : null;
+  }
+  const message = (Array.isArray(messages) ? messages : []).map(record).find((each) => each?.ts === target.ts);
+  return message
+    ? { said: slackText(message.text), name: text(message.username, 100) ?? text(record(message.bot_profile)?.name, 100), user: text(message.user, 30), place: null }
+    : null;
+}
+
+/** A Slack message with who wrote it and its channel, or a channel with its topic. Each part is its own read. */
+async function slackDetails(target: SlackTarget, call: (read: ConnectorRead) => Promise<unknown>): Promise<LinkDetails | null> {
+  const ask = (action: string, args: Record<string, unknown>) => call({ app: 'slack', action, args }).catch(() => null);
+  const channelOf = async () => {
+    const from = record(connectorRecord(await ask('channel_info', { channel: target.channel }), (value) => record(value.channel) !== null)?.channel);
+    const name = text(from?.name, 100);
+    return from && name && from.is_im !== true && from.is_mpim !== true ? { from, name: `#${name}` } : null;
+  };
+  if (target.kind === 'slack_conversation') {
+    const channel = await channelOf();
+    if (!channel) return null;
+    return { ...EMPTY, kind: target.kind, title: channel.name, description: slackText(record(channel.from.topic)?.value) ?? slackText(record(channel.from.purpose)?.value) };
+  }
+  const { channel, ts, thread } = target;
+  const message =
+    slackMessage(target, await (thread
+      ? ask('get_thread', { channel, ts: thread, limit: 100 })
+      : ask('get_history', { channel, latest: ts, oldest: ts, inclusive: true, limit: 1 }))) ??
+    (thread ? null : slackMessage(target, await ask('slack_read_thread', { channel_id: channel, message_ts: ts, limit: 1, response_format: 'concise' })));
+  if (!message?.said) return null;
+  const [member, where] = await Promise.all([
+    message.user && !message.name ? ask('user_info', { user: message.user }) : null,
+    message.place ? null : channelOf(),
+  ]);
+  const user = record(connectorRecord(member, (value) => record(value.user) !== null)?.user);
+  const profile = record(user?.profile);
+  const name = message.name ?? text(profile?.display_name, 100) ?? text(profile?.real_name, 100) ?? text(user?.real_name, 100);
+  return {
+    ...EMPTY,
+    kind: target.kind,
+    title: message.said,
+    place: message.place ?? where?.name ?? null,
+    author: name ? person({ name, avatar_url: profile?.image_72 }) : null,
+    created_at: slackTime(ts),
+  };
+}
+
+/** What a Notion or Google page says to anyone with its link. An app's own front or sign-in page names no record. */
+export function pageDetails(target: Extract<LinkTarget, { app: 'notion' | 'google' }>, meta: LinkMeta | null): LinkDetails | null {
+  const title = text(meta?.title);
+  if (!title || !meta?.siteName?.startsWith(target.app === 'notion' ? 'Notion' : 'Google')) return null;
+  if (target.app === 'notion' && /^Notion(?:$| [|–—-])/.test(title)) return null;
+  // Google writes no description tag of its own. Notion fills one in with its own words.
+  return { ...EMPTY, kind: target.kind, title, description: target.app === 'google' ? text(meta.description) : null };
+}
+
+/** One connector read that answers a target, by the action names these apps' connectors have. */
+export interface ConnectorRead { app: LinkTarget['app']; action: string; args: Record<string, unknown> }
 
 export function connectorReads(target: LinkTarget): ConnectorRead[] {
   if (target.app === 'linear') {
@@ -242,6 +393,18 @@ export function connectorReads(target: LinkTarget): ConnectorRead[] {
       { app: 'linear', action: 'get_issue', args: { id: target.id } },
     ];
   }
+  if (target.app === 'notion') {
+    return [
+      { app: 'notion', action: 'fetch', args: { id: target.id } },
+      { app: 'notion', action: 'notion-fetch', args: { id: target.id } },
+      { app: 'notion', action: 'retrieve_page', args: { page_id: target.id } },
+    ];
+  }
+  if (target.app === 'google') {
+    const args = { fileId: target.id, fields: 'id,name,description,createdTime,modifiedTime,owners(displayName,photoLink)' };
+    return ['get_file_metadata', 'get_docs_drive_file_metadata', 'get_drive_file_metadata'].map((action) => ({ app: 'google', action, args }));
+  }
+  if (target.app === 'slack') return [];
   const { owner } = target;
   if (target.kind === 'pull_request') {
     return [
@@ -313,6 +476,8 @@ export interface LinkViewer {
   key: string;
   /** The workspace's own GitHub repository and a token for it. */
   ownRepo?: () => Promise<{ owner: string; repo: string; token: string } | null>;
+  /** Reads a page's own tags, as the page shows them to anyone. */
+  readPage?: (url: string) => Promise<LinkMeta>;
   /** One read through the viewer's own connector. Undefined: this request may not use connectors. */
   callConnector?: (read: ConnectorRead) => Promise<unknown>;
 }
@@ -353,14 +518,25 @@ export async function readLinkDetails(
       if (own) return own;
     }
   }
+  const open = target.app === 'notion' || target.app === 'google'
+    ? cached(`public:${id}`, async () => (viewer.readPage ? pageDetails(target, await viewer.readPage(target.page)) : null))
+    : null;
   const call = viewer.callConnector;
-  if (!call) return null;
-  return cached(`connector:${viewer.key}:${id}`, async () => {
-    for (const read of connectorReads(target)) {
-      const value = connectorRecord(await call(read).catch(() => null));
-      const details = target.app === 'linear' ? linearDetails(target.id, value) : githubDetails(target, value);
-      if (details) return details;
-    }
-    return null;
-  });
+  const own = call ? await cached(`connector:${viewer.key}:${id}`, () => connectorDetails(target, call)) : null;
+  // The connector knows more about the same record: when it changed, whose it is.
+  return own ?? (await open);
+}
+
+async function connectorDetails(target: LinkTarget, call: (read: ConnectorRead) => Promise<unknown>): Promise<LinkDetails | null> {
+  if (target.app === 'slack') return slackDetails(target, call);
+  for (const read of connectorReads(target)) {
+    const output = await call(read).catch(() => null);
+    const details =
+      target.app === 'linear' ? linearDetails(target.id, connectorRecord(output))
+        : target.app === 'notion' ? notionDetails(target.id, output)
+          : target.app === 'google' ? googleDetails(target.id, output)
+            : githubDetails(target, connectorRecord(output));
+    if (details) return details;
+  }
+  return null;
 }

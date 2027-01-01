@@ -1919,11 +1919,12 @@ async function runConnectorAction(
       // `join_channel` (allow runs it, ask returns the approval, block
       // refuses) and its own audit row. The read repeats only after a join
       // that ran. A private channel answers `channel_not_found` and stays
-      // closed until a person invites the bot.
+      // closed until a person invites the bot. A passive read joins nothing.
       if (
         connector.provider === 'channel' &&
         connector.platform === 'slack' &&
         action.risk === 'read' &&
+        !input.passive &&
         slackError(result.data) === 'not_in_channel' &&
         typeof providerArgs.channel === 'string'
       ) {

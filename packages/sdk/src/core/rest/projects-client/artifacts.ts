@@ -258,10 +258,12 @@ export interface LinkPerson {
   avatar_url: string | null;
 }
 
-/** The GitHub or Linear record a link names, as its hover card shows it. Nulls where the record has no such thing. */
+/** The GitHub, Linear, Notion, Google or Slack record a link names, as its hover card shows it. Nulls where the record has no such thing. */
 export interface LinkDetails {
-  kind: 'pull_request' | 'issue' | 'commit' | 'repository' | 'account' | 'linear_issue';
+  kind: 'pull_request' | 'issue' | 'commit' | 'repository' | 'account' | 'linear_issue' | 'notion_page' | 'google_file' | 'slack_message' | 'slack_conversation';
   title: string;
+  /** Where it is in its app, when the URL does not say: a Notion path, a Slack channel. */
+  place: string | null;
   description: string | null;
   /** `name`: the team's own name for the state. Linear only. */
   state: {
@@ -289,7 +291,7 @@ export interface LinkPreview {
   site_name: string | null;
   /** The page's og:image, https only. */
   image_url: string | null;
-  /** Only when asked for. Null: no GitHub or Linear record, or not the caller's to read. */
+  /** Only when asked for. Null: no record of a known app, or not the caller's to read. */
   details?: LinkDetails | null;
 }
 
@@ -298,8 +300,8 @@ export interface LinkPreview {
  * cannot read another site's page). Public addresses only; a page that cannot
  * be read answers nulls.
  *
- * `details` reads the GitHub or Linear record the URL names, not the page:
- * `public` a public record or one of the workspace's own repository, `viewer`
+ * `details` reads the GitHub, Linear, Notion, Google or Slack record the URL
+ * names, not the page: `public` a record anyone may open or one of the workspace's own repository, `viewer`
  * also through the caller's own connectors. It never asks for an approval.
  */
 export async function getLinkPreview(projectId: string, url: string, options: { details?: 'public' | 'viewer' } = {}) {

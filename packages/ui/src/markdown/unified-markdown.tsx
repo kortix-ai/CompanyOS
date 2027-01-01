@@ -9,7 +9,7 @@ import { ArtifactLink, isArtifactLink } from './artifact-link';
 import { ChangeRequestLink, isChangeRequestLink } from './change-request-link';
 import { REQUEST_LINK_CLASS, SESSION_LINK_CLASS, SessionLink, WorkLinks, isSessionLink } from './session-link';
 import { Github } from '../internal/icons/github';
-import { GitPullRequestIcon, SlackLogoIcon } from '@phosphor-icons/react';
+import { GitPullRequestIcon, GoogleDriveLogoIcon, SlackLogoIcon } from '@phosphor-icons/react';
 import { LinearMark, FigmaMark, NotionMark, GoogleDocsMark, GoogleSheetsMark, GoogleSlidesMark } from './app-link-icons';
 
 import { isProxiableLocalhostUrl, toSandboxAbsolutePath } from '@kortix/sdk';
@@ -301,7 +301,7 @@ function PlainMarkdownLink({
         linear: LinearMark,
         figma: FigmaMark,
         notion: NotionMark,
-        google: presentation.kind === 'googleDoc' ? GoogleDocsMark : presentation.kind === 'googleSheet' ? GoogleSheetsMark : GoogleSlidesMark,
+        google: presentation.kind === 'googleDoc' ? GoogleDocsMark : presentation.kind === 'googleSheet' ? GoogleSheetsMark : presentation.kind === 'googleSlides' ? GoogleSlidesMark : GoogleDriveLogoIcon,
       }[presentation.app]
     : null;
   const plainText = bareLinkText(children);

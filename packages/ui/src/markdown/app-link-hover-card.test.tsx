@@ -26,7 +26,7 @@ const { UnifiedMarkdown } = await import('./unified-markdown');
 const HREF = 'https://github.com/example/project/pull/123';
 const PROJECT = 'aaaaaaaa-0000-4000-8000-000000000002';
 const PULL: LinkDetails = {
-  kind: 'pull_request', title: 'Move prompts into packages', description: null, state: { type: 'merged', name: null },
+  kind: 'pull_request', title: 'Move prompts into packages', place: null, description: null, state: { type: 'merged', name: null },
   author: { name: 'octo', avatar_url: null }, assignee: null, created_at: '2026-01-02T00:00:00Z', updated_at: null, closed_at: '2026-01-03T00:00:00Z',
   additions: 1018, deletions: 105, changed_files: 23, language: null, stars: null,
 };
@@ -108,13 +108,33 @@ test('a Linear issue shows its team state and assignee; unreadable, the title in
   expect(shut.card()!.textContent).toBe('Readable linksLinear issue ENG-42');
 });
 
+test('a Notion page, a Google file and a Slack message show their title, place, person and time', async () => {
+  const bare = { ...PULL, state: null, author: null, created_at: null, closed_at: null, additions: null, deletions: null, changed_files: null };
+  const at = '2026-01-02T00:00:00Z';
+  const cases: [string, LinkDetails, string[]][] = [
+    ['https://app.notion.com/p/0123456789abcdef0123456789abcdef', { ...bare, kind: 'notion_page', title: 'Launch plan', place: 'Marketing / Q1', updated_at: at }, ['Launch plan', 'Notion page · Marketing / Q1', 'Updated']],
+    ['https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/edit', { ...bare, kind: 'google_file', title: 'Budget', author: { name: 'Sam', avatar_url: null }, updated_at: at }, ['Budget', 'Google Doc', 'Sam', 'Updated']],
+    ['https://example.slack.com/archives/C123/p1234567890123456', { ...bare, kind: 'slack_message', title: 'Ship it today', place: '#launch', author: { name: 'ada', avatar_url: null }, created_at: at }, ['Ship it today', 'Slack message · #launch', 'ada']],
+  ];
+  for (const [href, details, parts] of cases) {
+    const { card } = await openCard(href, details);
+    for (const part of parts) expect(card()!.textContent).toContain(part);
+    act(() => root?.unmount());
+  }
+});
+
+test('a link nothing could read says how to see more, not an empty card', async () => {
+  const { card } = await openCard('https://example.slack.com/archives/C123/p1234567890123456', null);
+  expect(card()!.textContent).toBe('Slack messageConnect a Slack account that can open this to see its details.');
+});
+
 test('a link whose card would repeat its label has none', async () => {
   for (const content of [
     'https://example.slack.com/archives/C123/p1234567890123456',
     '[the thread](https://example.slack.com/archives/C123/p1234567890123456)',
     'https://www.figma.com/design/abc123/Example',
   ]) {
-    const { card } = await openCard(content, null);
+    const { card } = await openCard(content);
     expect(card()).toBeNull();
     act(() => root?.unmount());
   }

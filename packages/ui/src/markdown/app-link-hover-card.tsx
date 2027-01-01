@@ -32,6 +32,8 @@ const KIND_KEY = {
   googleDoc: 'googleDoc',
   googleSheet: 'googleSheet',
   googleSlides: 'googleSlides',
+  googleFile: 'googleFile',
+  googleFolder: 'googleFolder',
 } as const satisfies Record<AppLink['kind'], string>;
 
 const STATE_KEY = {
@@ -47,6 +49,10 @@ const STATE_KEY = {
   canceled: 'stateCanceled',
 } as const;
 
+/** The apps whose records the API reads. A Figma link says its file's name itself. */
+const READS = { github: 'GitHub', linear: 'Linear', notion: 'Notion', google: 'Google', slack: 'Slack' } as const;
+const readsApp = (app: AppLink['app']): app is keyof typeof READS => app in READS;
+
 /** The record's own address in its app: `example/project #8`, `ENG-42`. */
 function referenceOf(link: AppLink): string | null {
   const repo = link.owner && link.repo ? `${link.owner}/${link.repo}` : null;
@@ -54,15 +60,19 @@ function referenceOf(link: AppLink): string | null {
   return [repo, identifier].filter(Boolean).join(' ') || null;
 }
 
+/** GitHub and Linear name a record by a code (`#8`, `ENG-42`), and it has a state. */
+const isCode = (link: AppLink) => link.app === 'github' || link.app === 'linear';
+
 /**
  * Hover or focus an app link in agent prose, see what it points at: the title
  * first, then where it is, who and how much, and its state. Information only:
  * the link itself opens the page, and a card that closes on Tab cannot hold
  * controls.
  *
- * GitHub and Linear links read their record through the API. Without a
- * workspace, or when the reader may not read it, the card says what the URL
- * itself says. A link whose URL says no more than its label has no card.
+ * GitHub, Linear, Notion, Google and Slack links read their record through the
+ * API. Without a workspace, or when the reader may not read it, the card says
+ * what the URL itself says, and a URL that says nothing says how to see more.
+ * A link whose URL says no more than its label has no card when nothing reads it.
  *
  * `children` is the link's own `<a>`. The trigger merges into it, so its
  * href, target, rel and click handler stay as they are. The card mounts only
@@ -82,7 +92,7 @@ export function AppLinkHoverCard({
 }) {
   const { projectId } = useSessionIds();
   const client = useContext(QueryClientContext);
-  const reads = !!client && !!projectId && (link.app === 'github' || link.app === 'linear');
+  const reads = !!client && !!projectId && readsApp(link.app);
   const says = !!referenceOf(link) && (labelled || !!link.title || !!link.repo);
   if (!reads && !says) return children;
   return (
@@ -115,20 +125,25 @@ function AddressCard({ link }: { link: AppLink }) {
   const kind = t(KIND_KEY[link.kind]);
   return (
     <div>
-      <Title>{link.title ?? referenceOf(link)}</Title>
-      <Reference>{link.title ? `${kind} ${link.name}` : kind}</Reference>
+      <Title>{link.title ?? referenceOf(link) ?? kind}</Title>
+      {referenceOf(link) || !readsApp(link.app) ? (
+        <Reference>{link.title ? `${kind} ${link.name}` : kind}</Reference>
+      ) : (
+        <p className="text-muted-foreground mt-0.5 text-pretty">{t('cardConnect', { app: READS[link.app] })}</p>
+      )}
     </div>
   );
 }
 
 /** The loaded card's lines, so the card keeps its height. The address is known before the read. */
 function LoadingCard({ link }: { link: AppLink }) {
+  const t = useTranslations('markdownAppLinks');
   return (
     <div aria-busy className="w-72">
       <SkeletonText className="text-sm" barClassName="w-4/5" />
-      <Reference>{referenceOf(link)}</Reference>
+      <Reference>{(isCode(link) && referenceOf(link)) || t(KIND_KEY[link.kind])}</Reference>
       <SkeletonText className="mt-3 h-5" barClassName="w-1/2" />
-      <SkeletonText className="mt-3 h-6" barClassName="w-16" />
+      {isCode(link) ? <SkeletonText className="mt-3 h-6" barClassName="w-16" /> : null}
     </div>
   );
 }
@@ -139,10 +154,12 @@ function DetailsCard({ link, details }: { link: AppLink; details: LinkDetails })
   const locale = useLocale();
   const { state } = details;
   const look = linkStateLook(details);
-  const place = details.kind === 'repository' || details.kind === 'account';
-  const reference = place ? t(KIND_KEY[link.kind]) : referenceOf(link);
+  const coded = isCode(link) && details.kind !== 'repository' && details.kind !== 'account';
+  const reference = coded ? referenceOf(link) : [t(KIND_KEY[link.kind]), details.place].filter(Boolean).join(' · ');
   const who = details.kind === 'linear_issue' ? details.assignee : details.author;
-  const at = details.closed_at ?? details.created_at;
+  // A page and a file are known by their last change, everything else by when it happened.
+  const edited = details.kind === 'notion_page' || details.kind === 'google_file' ? details.updated_at : null;
+  const at = edited ?? details.closed_at ?? details.created_at;
   const facts = [
     who ? (
       <span key="who" className="inline-flex min-w-0 items-center gap-1.5">
@@ -150,7 +167,7 @@ function DetailsCard({ link, details }: { link: AppLink; details: LinkDetails })
         <span className="truncate">{who.name}</span>
       </span>
     ) : null,
-    at ? <time key="at" dateTime={at}>{relativeTime(at, locale)}</time> : null,
+    at ? <time key="at" dateTime={at}>{edited ? t('artifactUpdated', { date: relativeTime(at, locale) }) : relativeTime(at, locale)}</time> : null,
     details.additions || details.deletions ? (
       <DiffStat key="size" additions={details.additions ?? undefined} deletions={details.deletions ?? undefined} />
     ) : null,

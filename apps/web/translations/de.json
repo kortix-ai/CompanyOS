@@ -29740,7 +29740,10 @@
     "stateClosed": "Geschlossen",
     "stateCompleted": "Erledigt",
     "stateCanceled": "Abgebrochen",
-    "stars": "{count, plural, one {{shown} Stern} other {{shown} Sterne}}"
+    "stars": "{count, plural, one {{shown} Stern} other {{shown} Sterne}}",
+    "googleFile": "Google-Drive-Datei",
+    "googleFolder": "Google-Drive-Ordner",
+    "cardConnect": "Verbinde ein {app}-Konto, das dies öffnen kann, um die Details zu sehen."
   },
   "markdownChangeRequestLinks": {
     "open": "Offen",

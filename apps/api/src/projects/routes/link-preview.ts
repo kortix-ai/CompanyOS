@@ -14,8 +14,9 @@ import { parseGitHubRepoUrl } from '../github-repositories';
 const PersonSchema = z.object({ name: z.string(), avatar_url: z.string().nullable() });
 
 const LinkDetailsSchema = z.object({
-  kind: z.enum(['pull_request', 'issue', 'commit', 'repository', 'account', 'linear_issue']),
+  kind: z.enum(['pull_request', 'issue', 'commit', 'repository', 'account', 'linear_issue', 'notion_page', 'google_file', 'slack_message', 'slack_conversation']),
   title: z.string(),
+  place: z.string().nullable().openapi({ description: 'Where it is in its app, when the URL does not say: a Notion path, a Slack channel.' }),
   description: z.string().nullable(),
   state: z.object({
     type: z.enum(['open', 'draft', 'merged', 'closed', 'triage', 'backlog', 'unstarted', 'started', 'completed', 'canceled']),
@@ -39,7 +40,7 @@ const LinkPreviewSchema = z.object({
   description: z.string().nullable(),
   site_name: z.string().nullable(),
   image_url: z.string().nullable().openapi({ description: 'The page’s og:image, https only.' }),
-  details: LinkDetailsSchema.nullable().optional().openapi({ description: 'Present when `details` was asked for. Null: not a GitHub or Linear record, or the caller may not read it.' }),
+  details: LinkDetailsSchema.nullable().optional().openapi({ description: 'Present when `details` was asked for. Null: no GitHub, Linear, Notion, Google or Slack record, or the caller may not read it.' }),
 }).openapi('LinkPreview');
 
 export function registerLinkPreviewRoutes(): void {
@@ -63,7 +64,7 @@ export function registerLinkPreviewRoutes(): void {
           url: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value), 'http(s) only'),
           details: z.enum(['public', 'viewer']).optional().openapi({
             description:
-              'Read the GitHub or Linear record the URL names, instead of the page. `public`: a public GitHub record or one of the workspace’s own repository. `viewer`: also through the caller’s own GitHub or Linear connector, never one that needs an approval.',
+              'Read the GitHub, Linear, Notion, Google or Slack record the URL names, instead of the page. `public`: a record anyone may open, or one of the workspace’s own repository. `viewer`: also through the caller’s own connector for that app, never one that needs an approval.',
           }),
         }),
       },
@@ -94,19 +95,19 @@ export function registerLinkPreviewRoutes(): void {
 }
 
 /**
- * Who reads the link. An agent gets public records only: it holds the GitHub
- * and Linear connectors itself when its workspace gave it them.
+ * Who reads the link. An agent gets public records only: it holds the
+ * connectors itself when its workspace gave it them.
  */
 async function linkViewer(c: Context<AppEnv>, projectId: string, project: ProjectRow, connectors: boolean): Promise<LinkViewer> {
   const key = `${projectId}:${c.get('userId') ?? ''}`;
-  if (isProjectSessionPrincipal(c)) return { key };
+  if (isProjectSessionPrincipal(c)) return { key, readPage: fetchLinkMeta };
   const ownRepo = async () => {
     const repo = parseGitHubRepoUrl(project.repoUrl);
     const token = repo ? (await resolveProjectGitAuth(project)).auth?.token : null;
     return repo && token ? { ...repo, token } : null;
   };
-  if (!connectors) return { key, ownRepo };
+  if (!connectors) return { key, readPage: fetchLinkMeta, ownRepo };
   // Loaded on use: the connector routes' deps reach back into projects/.
   const { passiveConnectorReader } = await import('../../connectors/passive-read');
-  return { key, ownRepo, callConnector: await passiveConnectorReader(c, projectId) };
+  return { key, readPage: fetchLinkMeta, ownRepo, callConnector: await passiveConnectorReader(c, projectId) };
 }

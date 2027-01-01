@@ -13,7 +13,9 @@ export type AppLinkKind =
   | 'notionPage'
   | 'googleDoc'
   | 'googleSheet'
-  | 'googleSlides';
+  | 'googleSlides'
+  | 'googleFile'
+  | 'googleFolder';
 export interface AppLink {
   app: 'github' | 'linear' | 'slack' | 'figma' | 'notion' | 'google';
   kind: AppLinkKind;
@@ -120,9 +122,8 @@ export function appLink(href: string): AppLink | null {
       };
   }
   if (
-    (url.hostname === 'notion.so' ||
-      /^[a-z0-9-]+\.notion\.so$/.test(url.hostname)) &&
-    /[a-f0-9]{32}\/?$/.test(path)
+    /^(?:(?:[a-z0-9-]+\.)?notion\.so|(?:app\.|www\.)?notion\.com|[a-z0-9-]+\.notion\.site)$/.test(url.hostname) &&
+    /(?:^|[/-])[a-f0-9]{32}\/?$/.test(path)
   ) {
     const slug = path
       .replace(/\/$/, '')
@@ -146,6 +147,10 @@ export function appLink(href: string): AppLink | null {
               ? 'googleSheet'
               : 'googleSlides',
       };
+  }
+  if (url.hostname === 'drive.google.com') {
+    const file = /^\/(file\/(?:u\/\d+\/)?d|drive\/(?:u\/\d+\/)?folders)\/[a-zA-Z0-9_-]{15,100}(?:\/[a-z]*)?\/?$/.exec(path);
+    if (file) return { app: 'google', kind: file[1].startsWith('file') ? 'googleFile' : 'googleFolder' };
   }
   return null;
 }

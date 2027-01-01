@@ -29740,7 +29740,10 @@
     "stateClosed": "已关闭",
     "stateCompleted": "已完成",
     "stateCanceled": "已取消",
-    "stars": "{count, plural, other {{shown} 个星标}}"
+    "stars": "{count, plural, other {{shown} 个星标}}",
+    "googleFile": "Google 云端硬盘文件",
+    "googleFolder": "Google 云端硬盘文件夹",
+    "cardConnect": "连接可以打开此内容的 {app} 账号以查看详情。"
   },
   "markdownChangeRequestLinks": {
     "open": "待处理",

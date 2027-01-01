@@ -27,7 +27,7 @@ export const linkDetailsKey = (projectId: string | undefined, href: string, dept
   ['link-details', projectId, href, depth] as const;
 
 /**
- * The GitHub or Linear record a link names. `read` is the depth this caller
+ * The record an app link names. `read` is the depth this caller
  * asks for itself. What the other depth has already answered is shared, so a
  * link and its card read a public record once. An API that predates `details`
  * answers without it, which reads as no record.

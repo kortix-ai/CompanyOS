@@ -29740,7 +29740,10 @@
     "stateClosed": "クローズ",
     "stateCompleted": "完了",
     "stateCanceled": "キャンセル",
-    "stars": "{count, plural, other {スター {shown} 件}}"
+    "stars": "{count, plural, other {スター {shown} 件}}",
+    "googleFile": "Google ドライブのファイル",
+    "googleFolder": "Google ドライブのフォルダ",
+    "cardConnect": "詳細を表示するには、これを開ける {app} アカウントを接続してください。"
   },
   "markdownChangeRequestLinks": {
     "open": "未適用",

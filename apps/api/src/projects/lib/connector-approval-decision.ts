@@ -2,7 +2,8 @@
  * Resolving a policy-gated connector call — the one implementation behind every
  * surface a human decides on (the web cards via POST /approvals/:executionId,
  * and the Slack approval card). Authorization is the CALLER's job: each surface
- * proves a human with `mayResolveApproval` / `humanMayResolveApproval` first.
+ * proves a human with `mayResolveApproval` / `humanMayResolveApproval` first, and
+ * for an approve that they hold the call's own permission (`approverMissingAction`).
  */
 import { hiddenSpaceIds, sessionsInSpaces } from '../../shared/space-access';
 import { connectorCalls, connectorHeldCalls, projectSessions, sessionLifecycleCommands } from '@kortix/db';
@@ -24,6 +25,8 @@ import {
   approvalTargetOf,
   mayResolveApproval,
 } from './approval-authority';
+import { approverMissingAction } from './approval-operation';
+import type { DecidingCaller } from './http-approval-caller';
 
 export type ApprovalDecision = 'approve' | 'deny';
 
@@ -285,7 +288,8 @@ export async function decideConnectorApproval(input: {
 
 type ResolveApprovalResult =
   | { outcome: DecideOutcome | 'not_found' }
-  | { outcome: 'forbidden'; reason: ApprovalRefusal };
+  | { outcome: 'forbidden'; reason: ApprovalRefusal }
+  | { outcome: 'forbidden'; reason: 'approver_lacks_permission'; action: string };
 
 /**
  * Load, gate and decide one pending call for a human caller: the checks every
@@ -298,7 +302,7 @@ export async function resolveApprovalAs(input: {
   executionId: string;
   decision: ApprovalDecision;
   note: string;
-  caller: ApprovalCaller;
+  caller: DecidingCaller;
   auditSource: string;
   updateStaleCard?: (row: PendingApprovalRow) => Promise<void>;
 }): Promise<ResolveApprovalResult> {
@@ -319,6 +323,8 @@ export async function resolveApprovalAs(input: {
     targetSessionCreatedBy: target.createdBy,
   });
   if (!verdict.allowed) return { outcome: 'forbidden', reason: verdict.reason };
+  const missing = input.decision === 'approve' ? await approverMissingAction(input.caller.actor, input.projectId, row.actionPath) : null;
+  if (missing) return { outcome: 'forbidden', reason: 'approver_lacks_permission', action: missing };
   const outcome = await decideConnectorApproval({
     projectId: input.projectId,
     accountId: input.accountId,

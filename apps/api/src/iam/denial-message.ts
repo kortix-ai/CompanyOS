@@ -29,6 +29,7 @@ const AGENT_GRANT_DENIAL_REASONS = new Set([
   'agent_grant_escalation',
   'agent_human_only_action',
   'service_account_scope_insufficient',
+  'approver_insufficient',
 ]);
 
 /**
@@ -72,6 +73,9 @@ export function denialReasonMessage(rawAction: string, reason?: string): string 
       // The session authorizes AS the agent's service account (an admin gave it
       // a standing role), so the launching user's role is irrelevant here.
       return `This agent runs as its own service account, and the role assigned to it does not allow "${action}". Ask a workspace admin to update that role.`;
+    case 'approver_insufficient':
+      // The run of an approved call: the approval lent no more than the approver holds.
+      return `The person who approved this call does not hold "${action}". Ask someone who does to approve it.`;
     case 'sso_required':
       // The account enforces single sign-on for this email domain. The remedy
       // is a new sign-in through the IdP, not a role change.

@@ -1091,3 +1091,50 @@ export function takeFlagBool(argv: string[], names: string[]): boolean {
   }
   return false;
 }
+
+export type ProjectCtx = { client: ApiClient; projectId: string };
+
+/**
+ * Before a model provider is set up: the EU data boundary's notice when the
+ * workspace has it on (stderr, so `--json` output stays clean). The boundary
+ * refuses no provider; where its data goes depends on the provider and its
+ * setup. The text is the API's (`GET /workspaces/:id/data-boundary`, the
+ * `models` part). A failed read prints nothing.
+ */
+export async function warnDataBoundary(ctx: ProjectCtx): Promise<void> {
+  const boundary = await ctx.client
+    .get<{ boundary: 'eu' | null; parts?: Array<{ id: string; detail: string }> }>(`/workspaces/${ctx.projectId}/data-boundary`)
+    .catch(() => null);
+  if (boundary?.boundary !== 'eu') return;
+  const detail = boundary.parts?.find((part) => part.id === 'models')?.detail ?? '';
+  process.stderr.write(`${status.warn('The EU data boundary is on.')}\n  ${C.dim}${detail}${C.reset}\n\n`);
+}
+
+/** The session this CLI runs in: KORTIX_SESSION_ID, else the session the sandbox token belongs to. */
+export async function ownSessionId(hostArg: string | undefined): Promise<{ sessionId: string; projectId?: string } | null> {
+  const fromEnv = process.env.KORTIX_SESSION_ID?.trim();
+  if (fromEnv) return { sessionId: fromEnv };
+  // A shell started outside the session's own process tree has the token (the
+  // sandbox env file) but not KORTIX_SESSION_ID. The token knows its session.
+  if (hostArg || !sandboxEnvValue('KORTIX_TOKEN')) return null;
+  const { auth } = resolveProjectAuth({ envPin: true });
+  if (!auth?.token) return null;
+  const me = await clientFromAuth(auth)
+    .get<{ token_context?: { session_id?: string | null; project_id?: string | null } }>('/me')
+    .catch(() => null);
+  const sessionId = me?.token_context?.session_id?.trim();
+  if (!sessionId) return null;
+  return { sessionId, projectId: me?.token_context?.project_id ?? undefined };
+}
+
+export function formatDuration(ms: number): string {
+  if (ms <= 0) return 'expired';
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  const d = Math.floor(h / 24);
+  return `${d}d`;
+}

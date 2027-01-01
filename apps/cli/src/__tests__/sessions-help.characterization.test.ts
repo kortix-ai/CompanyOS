@@ -136,6 +136,21 @@ describe('sessions subcommand --help and bare invocation (KRTX-4804)', () => {
     });
   }
 
+  for (const [command, aliases] of Object.entries({ chat: ['talk'], shell: ['terminal', 'ssh'], forward: ['ports'], log: ['messages', 'history'], status: ['overview', 'ps'], digest: ['review', 'summary'], cp: ['copy'], 'wait-for': ['wait'], pending: ['prompts'], scope: ['access'], update: ['label', 'set'], share: ['sharing'], links: ['link'], stop: ['pause'], start: ['wake'], restore: ['undelete'], usage: ['cost'], compact: ['summarize'] })) {
+    test(`${command} aliases forward repeatable arguments unchanged`, async () => {
+      const args = ['--option', 'one', '--option', 'two', '--help'];
+      const expected = await runCli(['sessions', command, ...args]);
+      for (const alias of aliases) expect(await runCli(['sessions', alias, ...args])).toEqual(expected);
+    });
+  }
+  for (const verb of ['pin', 'unpin', 'archive', 'unarchive', 'unknown', 'constructor', 'toString', '__proto__']) {
+    test(`${verb} preserves its fallback`, async () => {
+      const result = await runCli(['sessions', verb, '--help']);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain('sessions');
+    });
+  }
+
   describe('the group guard', () => {
     test('bare `sessions` prints the group help, exit 2', async () => {
       const result = await runCli(['sessions']);

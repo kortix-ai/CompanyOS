@@ -29087,6 +29087,16 @@
     "imageSaveFailed": "Чување слике није успело",
     "attachAsContext": "Приложи као контекст"
   },
+  "videoPlayer": {
+    "play": "Pusti",
+    "pause": "Pauziraj",
+    "mute": "Isključi zvuk",
+    "unmute": "Uključi zvuk",
+    "volume": "Jačina zvuka",
+    "seek": "Pozicija",
+    "fullScreen": "Ceo ekran",
+    "exitFullScreen": "Izađi iz celog ekrana"
+  },
   "mediaViewer": {
     "title": "Pregled",
     "close": "Zatvori pregled",

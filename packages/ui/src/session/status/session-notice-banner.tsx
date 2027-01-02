@@ -28,7 +28,7 @@ export interface SessionNoticeProps {
 export function SessionNotice({ tone = 'warning', title, message, action }: SessionNoticeProps) {
   return (
     <div role="status" aria-live="polite" data-session-notice-banner="">
-      <BannerAlert variant={({ neutral: 'default', info: 'default', success: 'success', warning: 'warning', destructive: 'destructive' } as const)[tone ?? 'neutral']} ><BannerAlertMedia><WarningCircleIcon /></BannerAlertMedia><BannerAlertTitle>{title}</BannerAlertTitle><BannerAlertDescription>
+      <BannerAlert variant={({ neutral: 'default', info: 'default', merged: 'default', success: 'success', warning: 'warning', destructive: 'destructive' } as const)[tone ?? 'neutral']} ><BannerAlertMedia><WarningCircleIcon /></BannerAlertMedia><BannerAlertTitle>{title}</BannerAlertTitle><BannerAlertDescription>
         {message}
       </BannerAlertDescription><BannerAlertActions>{action}</BannerAlertActions></BannerAlert>
     </div>

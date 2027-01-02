@@ -59,6 +59,12 @@ const ConnectionRosterEntrySchema = z
   })
   .openapi('ConnectionRosterEntry');
 
+/** The roster names every member's private connections: a person's view, never a sandbox session's. */
+const SESSION_BOUND_ROSTER = {
+  error: 'A session cannot list every member\'s connections. Use the connection list, or ask a person in the workspace.',
+  code: 'session_bound_caller',
+} as const;
+
 async function connectorForCreate(projectId: string, accountId: string, connectorAlias: string) {
   const [connector] = await db
     .select({
@@ -335,6 +341,9 @@ export function registerConnectionsRoutes(): void {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
+      // A session-bound token (a sandbox connector PAT) may only see what its session
+      // was given: another member's private connection ids are not its to enumerate.
+      if (callerKortixSessionId(c) !== null) return c.json(SESSION_BOUND_ROSTER, 403);
       // A read-only roster of EVERY member's connection for this project: WHO has
       // connected which connector, and whether it still works. Manage-gated
       // (owner/manager), and deliberately NARROWER than the caller-scoped list —

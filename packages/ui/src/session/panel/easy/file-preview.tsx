@@ -1,5 +1,6 @@
 'use client';
 
+import { imagePathProps } from '../../../lib/image-path';
 import { useTranslations } from '../../../i18n';
 /**
  * `FilePreview` — one file, fetched and shown.
@@ -20,37 +21,40 @@ import { ButtonGroup } from '../../../primitives/button-group';
 import Hint from '../../../primitives/hint';
 import Loading from '../../../primitives/loading';
 import {
-  type FileCategory,
   FileContentRenderer,
   type FileSource,
   FileSourceProvider,
   PreviewFitProvider,
-  getFileCategory,
   isUsableIntrinsicSize,
 } from '../../../files/viewer';
+import { isRich, reportsIntrinsicSize } from '../../../files/viewer/file-shape';
+import { getFileCategory } from '../../../files/viewer/preview-policy';
 import { useContentRevision } from '../../../files/viewer/use-content-revision';
-import { workspaceFileSource } from '../../../files/runtime/file-source';
+import { useHeldFileSource } from '../../../files/viewer/file-source';
+import { volumeFileSource, workspaceFileSource } from '../../../files/runtime/file-source';
+import { useServerHealth } from '../../../files/runtime/hooks/use-server-health';
 import { NO_OWNER, sessionFilesKey, useSessionFileSource } from '../../../files/runtime/session-file-source';
-import type { FileOwner } from '../../../internal/stores/file-preview-store';
+import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
+import { useWorkspaceVolumeSource, volumeBlobVersion } from '../../../internal/files/session-workspace-volume';
+import { type FileOwner, PostedFileOwnerContext } from '../../../internal/stores/file-preview-store';
 import { useFileContent } from '../../../files/runtime/hooks';
 import { useFileRefresh } from '../../../files/runtime/hooks/use-file-refresh';
 import { getFileIcon } from '../../../files/project/components/file-icon';
 import { useIsMobile } from '../../../internal/hooks';
 import { track } from '../../../lib/telemetry';
-import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
-import { isSandboxNotReadyError, writeFile } from '@kortix/sdk';
+import { useKortixComputerStore, useToggleExpanded } from '../../../internal/stores/kortix-computer-store';
+import { ApiError, isSandboxNotReadyError } from '@kortix/sdk';
+import { saveFile } from '../../../internal/files/runtime-files';
 import {
   binaryBlobKeys,
   fileContentKeys,
-  useFeatureFlag,
   useRuntimeConnectionStore,
-  useRuntimeStore,
 } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileXIcon as FileWarning, PresentationIcon as Presentation } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { CloseButton, DetailSidebarToggle } from './detail-view';
-import { FileViewer, isSvg } from '../../../files/viewer/file-viewer';
+import { FileViewer } from '../../../files/viewer/file-viewer';
 import {
   PanelWidthButton,
   RefreshButton,
@@ -61,8 +65,15 @@ import {
   ViewerPathPill,
   fileShareInput,
 } from '../../../files/viewer/viewer-actions';
+import type { FileTarget } from '../../../files/actions/file-operations';
+import { useDriveLink } from '../../../files/actions/use-drive-link';
+import { sessionFileLink } from '../../../files/actions/file-paths';
+import { useOpenFile } from '../../../files/actions/open-file';
+import { useSessionIds } from '../../../providers/session-ids';
 import { SESSION_BAR_CLASS } from '../../../internal/layout/panel-chrome';
 import { cn } from '../../../lib/utils';
+import { useOverPage } from '../../../files/viewer/over-page';
+import { useFilesScope } from '../../../files/runtime/hooks/use-files-scope';
 
 // zustand v5's own hook feeds React's `useSyncExternalStore` a
 // `getServerSnapshot` pinned to `getInitialState()` — correct for real SSR
@@ -74,6 +85,8 @@ import { cn } from '../../../lib/utils';
 // reactivity via `subscribe`, no behavior change in the browser or real SSR.
 /** The toolbar's Refresh control, as both toolbars take it. */
 type ViewerRefresh = { onRefresh: () => void; refreshing: boolean };
+
+const noPanel = () => {};
 
 const getSandboxAliveSnapshot = () => {
   const s = useRuntimeConnectionStore.getState();
@@ -97,7 +110,7 @@ function PreviewShell({
   onPresent,
   copy,
   refresh,
-  download,
+  target,
   children,
 }: {
   /** The display name shown in the toolbar text — a human title when one
@@ -124,8 +137,8 @@ function PreviewShell({
   copy?: ViewerCopy;
   /** Re-reads the file on demand. See `RefreshButton`. */
   refresh: ViewerRefresh;
-  /** The file source's own download. Absent: the open session's. */
-  download?: FileSource['download'];
+  /** The file as its menu and Download act on it. */
+  target: FileTarget;
   children: React.ReactNode;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -133,12 +146,13 @@ function PreviewShell({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className={cn(SESSION_BAR_CLASS, 'gap-1 px-2.5')}>
-        <DetailSidebarToggle />
+      <div data-viewer-bar="" className={cn(SESSION_BAR_CLASS, 'gap-1 px-2.5')}>
+        <DetailSidebarToggle className="ml-1" />
         <ViewerPathPill
           icon={getFileIcon(fileName, { className: 'size-4', variant: 'monochrome' })}
           path={path}
           fileName={name}
+          target={target}
         >
           <RefreshButton onRefresh={refresh.onRefresh} refreshing={refresh.refreshing} />
           <ViewerActions
@@ -164,12 +178,12 @@ function PreviewShell({
               </Button>
             </Hint>
           )}
-          <ViewerDownloadAction download={{ path, fileName, run: download }} />
+          <ViewerDownloadAction download={{ path, fileName, run: target.source.download, read: target.source.read, sourceId: target.source.id }} />
           <PanelWidthButton isMobile={isMobile} />
           <CloseButton onClose={onClose} />
         </ButtonGroup>
       </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto">{children}</div>
+      <div data-reopen-scroll={`file:${path}`} className="min-h-0 min-w-0 flex-1 overflow-auto">{children}</div>
     </div>
   );
 }
@@ -218,88 +232,7 @@ function Centered({ children }: { children: React.ReactNode }) {
   );
 }
 
-/**
- * Formats with a real renderer of their own — a spreadsheet is a grid, a PDF is
- * pages, a deck is slides, an archive is a file list. `FileViewer` only knows how to show text (markdown,
- * HTML, source), so without this a CSV or an .xlsx or a PDF — exactly what a
- * non-technical user asks for — would hit "this file can't be previewed here"
- * despite the app already shipping a renderer for every one of them.
- */
-const RICH_CATEGORIES = new Set<FileCategory>([
-  'pdf',
-  'docx',
-  'pptx',
-  'xlsx',
-  'csv',
-  'sqlite',
-  'video',
-  'audio',
-  'image',
-  // An archive is a folder the viewer declined to open, not a document that
-  // failed to render. `ZipRenderer` browses it; the text path could only ever
-  // show its bytes as mojibake.
-  'zip',
-]);
-
-/**
- * `.svg` classifies as an `image`, which is true of how it looks and wrong
- * about what it is. Left on the rich path it reaches `FileContentRenderer`,
- * which only ever knows a URL — so the markup the user wants to read never
- * arrives anywhere that could show it. Sending SVG down the text path instead
- * hands `FileViewer` the real source, and it renders the picture itself (see
- * its `isSvg` branch). Nothing is lost: the preview there is the same
- * `ImageRenderer` the rich path would have reached.
- *
- * Exported for tests: which path a file takes decides whether its source is
- * ever fetched, and that is worth pinning without mounting the whole preview.
- *
- * Paired with `reportsIntrinsicSize` directly below — that predicate depends on
- * this one to keep `.svg` out, so the two must be read together.
- */
-export function isRich(fileName: string): boolean {
-  return RICH_CATEGORIES.has(getFileCategory(fileName)) && !isSvg(fileName);
-}
-
-/**
- * The categories whose renderer actually calls `usePreviewFit().report()`, and
- * therefore the files whose ratio the panel can expect to arrive: `PdfViewer`,
- * `ImageRenderer`, `VideoRenderer`. That is the entire list today.
- *
- * This set is a MIRROR of which renderers hold a `usePreviewFit` call, and
- * nothing in the type system ties the two together — a renderer that gains or
- * loses the hook silently falsifies this. It lives here, one function below
- * `isRich`, precisely so the two shape decisions about the same file are read
- * and changed in one place. If you add a category, confirm the renderer
- * reports; if you remove `usePreviewFit` from a renderer, remove it here.
- */
-const MEASURING_CATEGORIES = new Set<FileCategory>(['pdf', 'image', 'video']);
-// `zip` is rich and deliberately absent: a file list has no intrinsic shape to
-// honor, the same reason `audio` is excluded below.
-
-/**
- * Whether opening this file will produce a measurement — what lets
- * `openDetail` hold the outgoing ratio instead of clearing it (see `Detail`'s
- * `measures`).
- *
- * Two exclusions carry the whole correctness of this:
- *
- * - **`audio` is rich but shapeless.** It renders a transport bar, not a
- *   document, and reports nothing. Including it would strand the previous
- *   document's width behind an audio player.
- * - **`.svg` is category `image` and still excluded**, because `isRich` sends
- *   it down the text path to `FileViewer`, whose `ImageRenderer` sits OUTSIDE
- *   the `<PreviewFitProvider>` — so its `usePreviewFit()` is `null` and it
- *   never reports. Delegating to `isRich` rather than re-testing the extension
- *   means that stays true even if the SVG routing changes.
- *
- * The non-rich binary `<img>` fallback also reports, but nothing in a filename
- * predicts that branch (it turns on the server's mime type), so it is
- * deliberately not claimed here. Being wrong in that direction costs one extra
- * glide; being wrong in the other leaves a stale width on screen.
- */
-export function reportsIntrinsicSize(fileName: string): boolean {
-  return isRich(fileName) && MEASURING_CATEGORIES.has(getFileCategory(fileName));
-}
+export { isRich, isSvg, reportsIntrinsicSize } from '../../../files/viewer/file-shape';
 
 export function FilePreview({
   path,
@@ -331,9 +264,24 @@ export function FilePreview({
   onPresent?: () => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const ids = useSessionIds();
   const ownerSource = useSessionFileSource(owner ?? NO_OWNER, 'wake');
   // Another session's file: its source reads every kind, through the shared renderer.
   const rich = !!owner || isRich(fileName);
+
+  const holder = owner ?? (ids.projectId && ids.sessionId ? { projectId: ids.projectId, sessionId: ids.sessionId } : null);
+  const driveLink = useDriveLink(path, owner);
+  const target: FileTarget = {
+    path,
+    name: fileName,
+    source: owner ? ownerSource : workspaceFileSource,
+    link: holder ? sessionFileLink(holder, path) : driveLink,
+    driveLink,
+  };
+  // The desktop app's File menu acts on the file this shows.
+  const overPage = useOverPage();
+  const toggleExpanded = useToggleExpanded();
+  useOpenFile(target, overPage ? overPage.toPanel : toggleExpanded);
 
   // Opening at fit-to-page is PDF-only. It is the one renderer here whose zoom
   // is a real mode rather than a scaled stage, so it can meet the fitted column
@@ -341,27 +289,38 @@ export function FilePreview({
   // from the category, not the extension, so `.PDF` and `.pdf` agree.
   const isPdf = getFileCategory(fileName) === 'pdf';
 
-  // With the artifact editors on, an .xlsx edits in place in the workbook grid the Spreadsheet Artifact
-  // uses, and Save writes its bytes over the file in the session's computer.
-  const editWorkbook = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
+  // An .xlsx edits in place in the workbook grid the Spreadsheet Artifact uses, and Save writes its
+  // bytes over the file in the session's computer; a Markdown file reads as a doc.
   // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
-  // workbook goes through the SDK's atomic overwrite. Save resolves once this file's text and bytes are read
-  // again, so the viewer shows what was saved, never an older cached version.
+  // workbook goes through the atomic overwrite (the Workspace Volume while the computer does not run). Save resolves
+  // once this file's text and bytes are read again, so the viewer shows what was saved, never an older cached version.
   const queryClient = useQueryClient();
-  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const serverUrl = useFilesScope();
+  const volumeSource = useWorkspaceVolumeSource(useServerHealth().parked, owner ? null : path);
+  // Keep the existing write adapter: only the offline volume saves in place.
+  const fromVolume = volumeSource === 'volume';
   const workbookFileSource = useMemo<FileSource>(
     () => ({
       ...workspaceFileSource,
-      save: async (filePath, file) => {
-        await writeFile(filePath, file);
+      // The grid's draft keeps the version of the bytes it opened: through the volume (the computer stopped since)
+      // the save is conditional, so a newer file is refused, never overwritten.
+      versionOf: volumeBlobVersion,
+      save: async (filePath, file, revision) => {
+        const saved = await saveFile(filePath, file, revision, { overwriteOnBox: true });
         // A read-back that fails rejects the save: the grid keeps its edits for the next Save.
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: fileContentKeys.file(serverUrl, filePath) }, { throwOnError: true }),
           queryClient.invalidateQueries({ queryKey: binaryBlobKeys.file(serverUrl, filePath) }, { throwOnError: true }),
         ]);
+        return saved;
       },
     }),
     [queryClient, serverUrl],
+  );
+  // While the viewer holds unsaved edits, the source they were opened from stays (a computer that starts or stops
+  // meanwhile would reload the bytes and change where Save writes).
+  const { source: richSource, onUnsavedChange } = useHeldFileSource(
+    owner ? ownerSource : fromVolume ? volumeFileSource : workbookFileSource,
   );
 
   // The panel's width for this document. A renderer reports the intrinsic size
@@ -369,7 +328,9 @@ export function FilePreview({
   // `resolveSideSize`). Only the branches that actually SHOW a document report:
   // the loading, error, and text branches keep today's width, because a spinner
   // and a paragraph have no shape of their own to honor.
-  const setPanelAspect = useKortixComputerStore((s) => s.setPanelAspect);
+  // Over the page there is no panel to size.
+  const setStoredAspect = useKortixComputerStore((s) => s.setPanelAspect);
+  const setPanelAspect = overPage ? noPanel : setStoredAspect;
 
   const sandboxAlive = useSyncExternalStore(
     useRuntimeConnectionStore.subscribe,
@@ -394,10 +355,11 @@ export function FilePreview({
   };
   const fetchRevision = useContentRevision(dataUpdatedAt || undefined);
 
+  const inDrive = !!sessionDriveMountPath(path);
   // A readiness 503 means the sandbox is parked or booting — a pending state,
   // never a failure. `useFileContent` keeps polling while this is true, so the
   // content replaces the waking notice on its own.
-  const sandboxWaking = isError && isSandboxNotReadyError(error);
+  const sandboxWaking = volumeSource === 'other' && isError && isSandboxNotReadyError(error);
 
   // A file that cannot be opened has no shape, and `openDetail` no longer
   // clears the ratio on the way in for anything that CAN measure (see
@@ -424,15 +386,15 @@ export function FilePreview({
     return (
       <PreviewShell
         name={name}
+        target={target}
         shareContext={shareContext}
         fileName={fileName}
         path={path}
         onClose={onClose}
         onPresent={onPresent}
         refresh={refresh}
-        download={owner ? ownerSource.download : undefined}
       >
-        <FileSourceProvider value={owner ? ownerSource : editWorkbook ? workbookFileSource : workspaceFileSource}>
+        <FileSourceProvider value={richSource}>
           {/* Inside the source provider, not around it: a renderer that
               measures also fetches, and nesting this way means it never has to
               choose which context it is allowed to have. */}
@@ -447,17 +409,22 @@ export function FilePreview({
             onMeasure={({ width, height }) => setPanelAspect(width / height)}
             onUnmeasurable={() => setPanelAspect(null)}
           >
-            <FileContentRenderer
-              filePath={path}
-              reloadKey={reloadKey}
-              showCaption
-              showHeader={false}
-              className="h-full"
-              fitOnOpen={isPdf}
-              onStatusChange={handleStatusChange}
-              readOnly={!!owner}
-              editWorkbook={editWorkbook && !owner}
-            />
+            {/* A workspace file this one links to opens from the same computer. */}
+            <PostedFileOwnerContext.Provider value={owner}>
+              <FileContentRenderer
+                filePath={path}
+                reloadKey={reloadKey}
+                showCaption
+                showHeader={false}
+                className="h-full"
+                fitOnOpen={isPdf}
+                onStatusChange={handleStatusChange}
+                onUnsavedChange={onUnsavedChange}
+                readOnly={!!owner}
+                editWorkbook={!owner}
+                docMarkdown
+              />
+            </PostedFileOwnerContext.Provider>
           </PreviewFitProvider>
         </FileSourceProvider>
       </PreviewShell>
@@ -468,6 +435,7 @@ export function FilePreview({
     return (
       <PreviewShell
         name={name}
+        target={target}
         shareContext={shareContext}
         fileName={fileName}
         path={path}
@@ -486,6 +454,7 @@ export function FilePreview({
     return (
       <PreviewShell
         name={name}
+        target={target}
         shareContext={shareContext}
         fileName={fileName}
         path={path}
@@ -503,10 +472,11 @@ export function FilePreview({
             <>
               <FileWarning className="size-5" />
               <span>
-                {!sandboxAlive
+                {!sandboxAlive && volumeSource === 'other' && !inDrive
                   ? tI18nComplete.raw('text2a0be92cc91f')
                   : tI18nComplete.raw('textd59d8e8ed646')}
               </span>
+              {inDrive && error instanceof ApiError && !!error.status && <span className="max-w-sm text-xs">{error.message}</span>}
             </>
           )}
         </Centered>
@@ -522,6 +492,7 @@ export function FilePreview({
     return (
       <PreviewShell
         name={name}
+        target={target}
         shareContext={shareContext}
         fileName={fileName}
         path={path}
@@ -543,6 +514,7 @@ export function FilePreview({
             <img
               src={`data:${data.mimeType};base64,${data.content}`}
               alt={name}
+              {...imagePathProps(path)}
               className="max-w-full rounded-lg"
               onLoad={(e) => {
                 // The same measurement the rich renderers publish through
@@ -574,6 +546,9 @@ export function FilePreview({
       onClose={onClose}
       refresh={refresh}
       reloadKey={`${fetchRevision}-${reloadKey}`}
+      bytesOnly={volumeSource !== 'other'}
+      docMarkdown
+      target={target}
     />
   );
 }

@@ -2,8 +2,6 @@
 
 import { useFeatureFlag, useProjectConfig } from '@kortix/sdk/react';
 
-import { uiRoutes } from '../../lib/routes';
-import { useUiRouter } from '../../providers/ui-provider';
 import { CreateAgentModal } from './create-agent-modal';
 import { QuickAgentDialog } from './quick-agent-dialog';
 
@@ -22,20 +20,9 @@ interface NewAgentDialogProps {
  */
 export function NewAgentDialog({ projectId, open, onOpenChange }: NewAgentDialogProps) {
   const flag = useFeatureFlag(projectId, 'kortix_v2_ux');
-  const router = useUiRouter();
   if (flag.isLoading) return null;
   if (!flag.enabled) return <ChangeRequestAgentModal projectId={projectId} open={open} onOpenChange={onOpenChange} />;
-  return (
-    <QuickAgentDialog
-      projectId={projectId}
-      open={open}
-      onOpenChange={onOpenChange}
-      onCreated={(bot) => {
-        const to = uiRoutes().bots?.(projectId, bot.bot_id);
-        if (to) router.push(to);
-      }}
-    />
-  );
+  return <QuickAgentDialog projectId={projectId} open={open} onOpenChange={onOpenChange} />;
 }
 
 /** The flag-off dialog. Its own component: the config loads only for this path. */

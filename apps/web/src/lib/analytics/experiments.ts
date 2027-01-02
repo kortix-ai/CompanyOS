@@ -26,17 +26,17 @@ import { getPostHog } from './posthog-client';
  * - No PostHog on the host (local, self-host) and nothing forced: no arm.
  */
 export const EXPERIMENTS = {
-  /**
-   * 2026-12-16. Does asking for the workspace's name right before the signup
-   * trial's card change how many people add the card? `name_step` adds the
-   * setup wizard's `name` step; `control` keeps the setup as it was. Metric:
-   * `subscription_activated` with `signup_trial`.
-   */
-  workspaceNameStep: { flag: 'signup-workspace-name-step', variants: ['control', 'name_step'] },
-} as const;
+  /** A new person's setup as one chat that ends on the trial card, against the setup steps. */
+  signupChat: { flag: 'signup-chat', variants: ['control', 'chat'] },
+} as const satisfies Record<string, Experiment>;
 
+type Experiment = { flag: string; variants: readonly string[] };
 export type ExperimentKey = keyof typeof EXPERIMENTS;
-export type ExperimentVariant<K extends ExperimentKey> = (typeof EXPERIMENTS)[K]['variants'][number];
+export type ExperimentVariant<K extends ExperimentKey> = (typeof EXPERIMENTS)[K] extends {
+  variants: readonly (infer V)[];
+}
+  ? V
+  : never;
 
 /** The `localStorage` key prefix that forces a variant in one browser. */
 export const EXPERIMENT_OVERRIDE_PREFIX = 'kortix:experiment:';
@@ -116,17 +116,20 @@ function decide(flag: string, userId: string): Promise<string | null> {
 }
 
 /**
- * The signed-in person's arm of an experiment, or null: still deciding, not
- * enabled, no arm, or a value the experiment does not name. Null is control.
+ * The signed-in person's arm of an experiment. `variant` is null for control's
+ * screen: not enabled, no arm, or a value the experiment does not name.
+ * `deciding`: the arm is not known yet. A screen the experiment replaces whole
+ * waits for it, so control never shows for a moment first.
  */
 export function useExperimentVariant<K extends ExperimentKey>(
   key: K,
   { enabled = true }: { enabled?: boolean } = {},
-): ExperimentVariant<K> | null {
-  const { flag, variants } = EXPERIMENTS[key];
+): { variant: ExperimentVariant<K> | null; deciding: boolean } {
+  const { flag, variants }: Experiment = EXPERIMENTS[key];
   const { user } = useAuth();
   const userId = user?.id ?? null;
-  const [variant, setVariant] = useState<string | null>(() => (enabled ? (decided.get(flag) ?? null) : null));
+  // `undefined`: not decided yet.
+  const [variant, setVariant] = useState<string | null | undefined>(() => decided.get(flag));
 
   useEffect(() => {
     if (!enabled || !userId) return;
@@ -139,6 +142,9 @@ export function useExperimentVariant<K extends ExperimentKey>(
     };
   }, [enabled, flag, userId]);
 
-  if (!enabled) return null;
-  return (variants as readonly string[]).includes(variant ?? '') ? (variant as ExperimentVariant<K>) : null;
+  if (!enabled) return { variant: null, deciding: false };
+  return {
+    variant: variants.includes(variant ?? '') ? (variant as ExperimentVariant<K>) : null,
+    deciding: variant === undefined,
+  };
 }

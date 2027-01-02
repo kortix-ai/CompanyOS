@@ -60,7 +60,7 @@ beforeEach(() => {
   // Customer repo defaults
   mockRegistry.getCustomerByStripeId = async () => ({
     id: 'cus_test_123',
-    accountId: 'acc_test_123',
+    accountId: '11111111-1111-4111-8111-111111111111',
     email: 'test@example.com',
     provider: 'stripe',
     active: true,
@@ -120,12 +120,12 @@ describe('checkout.session.completed', () => {
     await processStripeWebhook(JSON.stringify(event), 'sig');
 
     expect(upsertCreditAccountCalls.length).toBe(1);
-    expect(upsertCreditAccountCalls[0].accountId).toBe('acc_test_123');
+    expect(upsertCreditAccountCalls[0].accountId).toBe('11111111-1111-4111-8111-111111111111');
     expect(upsertCreditAccountCalls[0].data.tier).toBe('credits');
 
     // Only tier_grant ($50) — no machine bonus since no server_type in metadata
     expect(walletGrants.length).toBe(1);
-    expect(walletGrants[0].accountId).toBe('acc_test_123');
+    expect(walletGrants[0].accountId).toBe('11111111-1111-4111-8111-111111111111');
     expect(walletGrants[0].amount).toBe(50); // tier_6_50 = $50 monthly credits
 
     expect(upsertCustomerCalls.length).toBe(1);
@@ -190,7 +190,7 @@ describe('checkout.session.completed', () => {
   test('yearly subscription sets nextCreditGrant to 1 month ahead', async () => {
     const session = createMockStripeCheckoutSession({
       metadata: {
-        account_id: 'acc_test_123',
+        account_id: '11111111-1111-4111-8111-111111111111',
         tier_key: 'tier_6_50',
         commitment_type: 'yearly',
       },
@@ -274,7 +274,7 @@ describe('activation is gated on payment', () => {
     await processStripeWebhook(JSON.stringify(event), 'sig');
 
     expect(upsertCreditAccountCalls.length).toBe(1);
-    expect(upsertCreditAccountCalls[0].accountId).toBe('acc_test_123');
+    expect(upsertCreditAccountCalls[0].accountId).toBe('11111111-1111-4111-8111-111111111111');
     expect(upsertCreditAccountCalls[0].data.tier).toBe('credits');
     expect(upsertCreditAccountCalls[0].data.stripeSubscriptionId).toBe('sub_test_123');
 
@@ -369,7 +369,7 @@ describe('incomplete_expired revokes a never-paid tier', () => {
     const sub = createMockStripeSubscription({
       id: 'sub_seat_expired',
       status: 'incomplete_expired',
-      metadata: { account_id: 'acc_test_123' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111' },
       items: { data: [{ id: 'si_seat_1', quantity: 5, price: { id: 'price_seat' } }] },
     });
     const event = createMockStripeEvent('customer.subscription.updated', sub);
@@ -471,7 +471,7 @@ describe('subscription changes', () => {
 
   test('resolves tier from price ID when metadata missing', async () => {
     const sub = createMockStripeSubscription({
-      metadata: { account_id: 'acc_test_123' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111' },
       items: {
         data: [{ id: 'si_123', price: { id: 'price_1TeyA7G6l1KZGqIr7ZhEpoVm' } }],
       },
@@ -492,7 +492,7 @@ describe('subscription changes', () => {
       createMockCreditAccount({ tier: 'credits', planMonthlyUsd: '50', scheduledMonthlyUsd: '20', stripeSubscriptionId: 'sub_test_123' });
     const sub = createMockStripeSubscription({
       items: { data: [{ id: 'si_test_123', quantity: 5000, price: { id: resolveFreePriceId(), unit_amount: 0, currency: 'usd' } }] },
-      metadata: { account_id: 'acc_test_123', plan_key: 'credits', tier_key: 'credits' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', plan_key: 'credits', tier_key: 'credits' },
     });
     const event = createMockStripeEvent('customer.subscription.updated', sub);
     mockRegistry.stripeClient.webhooks.constructEvent = () => event;
@@ -585,7 +585,7 @@ describe('invoice.paid (renewal)', () => {
     await processStripeWebhook(JSON.stringify(event), 'sig');
 
     expect(walletResets.length).toBe(1);
-    expect(walletResets[0].accountId).toBe('acc_test_123');
+    expect(walletResets[0].accountId).toBe('11111111-1111-4111-8111-111111111111');
     expect(walletResets[0].amount).toBe(50); // tier_6_50 = $50 monthly credits
     // A renewal writes exactly one ledger entry: the reset.
     expect(walletGrants.length).toBe(0);
@@ -597,7 +597,7 @@ describe('invoice.paid (renewal)', () => {
     mockRegistry.stripeClient.webhooks.constructEvent = () => event;
     mockRegistry.stripeClient.subscriptions.retrieve = async () =>
       createMockStripeSubscription({
-        metadata: { account_id: 'acc_test_123' },
+        metadata: { account_id: '11111111-1111-4111-8111-111111111111' },
         items: { data: [{ id: 'si_1', quantity: 100_000, price: { id: resolveCreditsPriceId(), unit_amount: 1, currency: 'usd' } }] },
       });
     mockRegistry.getCreditAccount = async () =>
@@ -1017,7 +1017,7 @@ describe('syncSubscriptionState guard', () => {
       const staleSub = createMockStripeSubscription({
         id: 'sub_old_free',
         status,
-        metadata: { account_id: 'acc_test_123', tier_key: 'free' },
+        metadata: { account_id: '11111111-1111-4111-8111-111111111111', tier_key: 'free' },
       });
       const event = createMockStripeEvent('customer.subscription.updated', staleSub);
       mockRegistry.stripeClient.webhooks.constructEvent = () => event;
@@ -1054,7 +1054,7 @@ describe('handleSubscriptionDeleted guard', () => {
 
     const oldSub = createMockStripeSubscription({
       id: 'sub_old_free',
-      metadata: { account_id: 'acc_test_123' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111' },
     });
     const event = createMockStripeEvent('customer.subscription.deleted', oldSub);
     mockRegistry.stripeClient.webhooks.constructEvent = () => event;
@@ -1086,7 +1086,7 @@ describe('checkout.session.completed: cancel old free sub', () => {
   test('cancels old free subscription when previous_subscription_id in metadata', async () => {
     const session = createMockStripeCheckoutSession({
       metadata: {
-        account_id: 'acc_test_123',
+        account_id: '11111111-1111-4111-8111-111111111111',
         tier_key: 'tier_6_50',
         previous_subscription_id: 'sub_old_free',
       },
@@ -1112,7 +1112,7 @@ describe('checkout.session.completed: cancel old free sub', () => {
     const session = createMockStripeCheckoutSession({
       subscription: 'sub_new_paid',
       metadata: {
-        account_id: 'acc_test_123',
+        account_id: '11111111-1111-4111-8111-111111111111',
         tier_key: 'tier_6_50',
       },
     });
@@ -1134,7 +1134,7 @@ describe('checkout.session.completed: cancel old free sub', () => {
     const session = createMockStripeCheckoutSession({
       subscription: 'sub_new_paid',
       metadata: {
-        account_id: 'acc_test_123',
+        account_id: '11111111-1111-4111-8111-111111111111',
         tier_key: 'tier_6_50',
       },
     });
@@ -1157,7 +1157,7 @@ describe('checkout.session.completed: cancel old free sub', () => {
     const session = createMockStripeCheckoutSession({
       subscription: 'sub_test_123',
       metadata: {
-        account_id: 'acc_test_123',
+        account_id: '11111111-1111-4111-8111-111111111111',
         tier_key: 'tier_6_50',
       },
     });
@@ -1191,7 +1191,7 @@ describe('syncSubscriptionState: orphaned-plan-sub recovery', () => {
     // Incoming event is for the still-active annual plan sub
     const livePlanSub = createMockStripeSubscription({
       id: 'sub_live_plan',
-      metadata: { account_id: 'acc_test_123', tier_key: 'tier_2_20' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', tier_key: 'tier_2_20' },
     });
     const event = createMockStripeEvent('customer.subscription.updated', livePlanSub);
     mockRegistry.stripeClient.webhooks.constructEvent = () => event;
@@ -1217,7 +1217,7 @@ describe('syncSubscriptionState: orphaned-plan-sub recovery', () => {
 
     const livePlanSub = createMockStripeSubscription({
       id: 'sub_live_plan',
-      metadata: { account_id: 'acc_test_123', tier_key: 'tier_2_20' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', tier_key: 'tier_2_20' },
     });
     const event = createMockStripeEvent('customer.subscription.updated', livePlanSub);
     mockRegistry.stripeClient.webhooks.constructEvent = () => event;
@@ -1240,7 +1240,7 @@ describe('syncSubscriptionState: orphaned-plan-sub recovery', () => {
 
     const machineSub = createMockStripeSubscription({
       id: 'sub_machine_new',
-      metadata: { account_id: 'acc_test_123', server_type: 'pro' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', server_type: 'pro' },
     });
     const event = createMockStripeEvent('customer.subscription.updated', machineSub);
     mockRegistry.stripeClient.webhooks.constructEvent = () => event;
@@ -1266,7 +1266,7 @@ describe('handleSubscriptionDeleted: restore other active sub', () => {
     const deletedMachineSub = createMockStripeSubscription({
       id: 'sub_machine',
       customer: 'cus_test_123',
-      metadata: { account_id: 'acc_test_123', server_type: 'pro', tier_key: 'pro' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', server_type: 'pro', tier_key: 'pro' },
     });
     const event = createMockStripeEvent('customer.subscription.deleted', deletedMachineSub);
     mockRegistry.stripeClient.webhooks.constructEvent = () => event;
@@ -1275,7 +1275,7 @@ describe('handleSubscriptionDeleted: restore other active sub', () => {
     const livePlanSub = createMockStripeSubscription({
       id: 'sub_live_plan',
       status: 'active',
-      metadata: { account_id: 'acc_test_123', tier_key: 'tier_2_20' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', tier_key: 'tier_2_20' },
     });
     mockRegistry.stripeClient.subscriptions.list = async () => ({ data: [livePlanSub] });
 
@@ -1304,7 +1304,7 @@ describe('handleSubscriptionDeleted: restore other active sub', () => {
     const deletedSub = createMockStripeSubscription({
       id: 'sub_machine_deleted',
       customer: 'cus_test_123',
-      metadata: { account_id: 'acc_test_123', server_type: 'pro' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', server_type: 'pro' },
     });
     const event = createMockStripeEvent('customer.subscription.deleted', deletedSub);
     mockRegistry.stripeClient.webhooks.constructEvent = () => event;
@@ -1313,12 +1313,12 @@ describe('handleSubscriptionDeleted: restore other active sub', () => {
     const machineSub = createMockStripeSubscription({
       id: 'sub_other_machine',
       status: 'active',
-      metadata: { account_id: 'acc_test_123', server_type: 'pro' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', server_type: 'pro' },
     });
     const planSub = createMockStripeSubscription({
       id: 'sub_plan',
       status: 'active',
-      metadata: { account_id: 'acc_test_123', tier_key: 'tier_2_20' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', tier_key: 'tier_2_20' },
     });
     mockRegistry.stripeClient.subscriptions.list = async () => ({ data: [machineSub, planSub] });
 
@@ -1368,7 +1368,7 @@ describe('the allowance is the subscription list price per month', () => {
   function planSub(item: { priceId: string; quantity: number; unitAmount?: number }) {
     return createMockStripeSubscription({
       id: 'sub_allowance_1',
-      metadata: { account_id: 'acc_test_123' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111' },
       items: {
         data: [
           {
@@ -1448,7 +1448,7 @@ describe('credit purchases grant only settled money', () => {
       subscription: null,
       amount_total: 2500,
       payment_intent: null,
-      metadata: { account_id: 'acc_test_123', type: 'credit_purchase', purchase_id: '11111111-2222-4333-8444-555555555555' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', type: 'credit_purchase', purchase_id: '11111111-2222-4333-8444-555555555555' },
       ...overrides,
     });
   }
@@ -1538,7 +1538,7 @@ describe('auto-topup settles on payment_intent webhooks', () => {
       status: 'succeeded',
       amount: 2000,
       amount_received: 2000,
-      metadata: { account_id: 'acc_test_123', type: 'auto_topup', amount: '20' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', type: 'auto_topup', amount: '20' },
       last_payment_error: null,
       ...overrides,
     };
@@ -1548,7 +1548,7 @@ describe('auto-topup settles on payment_intent webhooks', () => {
     await deliverStripe('payment_intent.succeeded', autoTopupIntent());
 
     expect(walletGrants.length).toBe(1);
-    expect(walletGrants[0].accountId).toBe('acc_test_123');
+    expect(walletGrants[0].accountId).toBe('11111111-1111-4111-8111-111111111111');
     expect(walletGrants[0].amount).toBe(20);
     expect(walletGrants[0].expiring).toBe(false);
     expect(walletGrants[0].key).toEqual({ event: 'pi_topup_1' });
@@ -1571,6 +1571,65 @@ describe('invoice.paid (subscription_update): mid-period changes are funded by t
         has_more: false,
       },
       ...overrides,
+    });
+  }
+
+  test('a paid annual-to-monthly switch grants the full month once, despite the annual credit', async () => {
+    const monthlyPrice = { id: resolveCreditsPriceId(), unit_amount: 1, recurring: { interval: 'month' } };
+    const start = 1800000000;
+    const account = createMockCreditAccount({ planType: 'monthly', planMonthlyUsd: '50' });
+    mockRegistry.getCreditAccount = async () => account;
+    mockRegistry.updateCreditAccount = async (_id, data) => Object.assign(account, data);
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => createMockStripeSubscription({
+      current_period_start: start,
+      current_period_end: start + 30 * 86400,
+      items: { data: [{ price: monthlyPrice, quantity: 5000 }] },
+    });
+    const invoice = prorationInvoice([], {
+      lines: { data: [
+        { type: 'subscription', amount: -20000, proration: true, price: { id: 'price_annual', recurring: { interval: 'year' } } },
+        { type: 'subscription', amount: 5000, proration: false, price: monthlyPrice, quantity: 5000, period: { start, end: start + 30 * 86400 } },
+      ], has_more: false },
+    });
+    await deliverStripe('invoice.paid', invoice, { id: 'evt_switch_first' });
+    await deliverStripe('invoice.paid', invoice, { id: 'evt_switch_replay' });
+    expect(walletResets.map((row) => [row.amount, row.key.event])).toEqual([[50, 'in_proration_1']]);
+    expect(walletGrants).toHaveLength(0);
+  });
+
+  test('a paginated annual-to-monthly invoice uses the complete billed lines', async () => {
+    const start = 1800000000;
+    const monthlyPrice = { id: resolveCreditsPriceId(), unit_amount: 1, recurring: { interval: 'month' } };
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => createMockStripeSubscription({
+      current_period_start: start, current_period_end: start + 30 * 86400,
+      items: { data: [{ price: monthlyPrice, quantity: 10000 }] },
+    });
+    mockRegistry.stripeClient.invoices.listLineItems = () => ({ autoPagingToArray: async () => [
+      { type: 'subscription', amount: -20000, proration: true, price: { recurring: { interval: 'year' } } },
+      { type: 'subscription', amount: 10000, proration: false, price: monthlyPrice, quantity: 10000, period: { start, end: start + 30 * 86400 } },
+    ] });
+    await deliverStripe('invoice.paid', prorationInvoice([], { lines: { data: [], has_more: true } }));
+    expect(walletResets.map((row) => row.amount)).toEqual([105]);
+    expect(walletGrants).toHaveLength(0);
+  });
+
+  for (const scenario of ['unpaid', 'trialing', 'monthly credit', 'annual charge', 'unrelated period']) {
+    test(`a full period with ${scenario} does not get the annual-switch grant`, async () => {
+      const start = 1800000000;
+      mockRegistry.stripeClient.subscriptions.retrieve = async () => createMockStripeSubscription({
+        status: scenario === 'trialing' ? 'trialing' : 'active',
+        current_period_start: start, current_period_end: start + 30 * 86400,
+      });
+      await deliverStripe('invoice.paid', prorationInvoice([], {
+        status: scenario === 'unpaid' ? 'open' : 'paid',
+        lines: { data: [
+          { type: 'subscription', amount: -20000, proration: true, price: { recurring: { interval: scenario === 'monthly credit' ? 'month' : 'year' } } },
+          { type: 'subscription', amount: 5000, proration: false, price: { id: resolveCreditsPriceId(), unit_amount: 1, recurring: { interval: scenario === 'annual charge' ? 'year' : 'month' } }, quantity: 5000,
+            period: { start: scenario === 'unrelated period' ? start - 1 : start, end: start + 30 * 86400 } },
+        ], has_more: false },
+      }));
+      expect(walletResets).toHaveLength(0);
+      expect(walletGrants).toHaveLength(0);
     });
   }
 
@@ -1618,7 +1677,7 @@ describe('plan subscription reconciliation', () => {
           },
         ],
       },
-      metadata: { account_id: 'acc_test_123' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111' },
       ...overrides,
     });
   }
@@ -1661,7 +1720,7 @@ describe('plan subscription reconciliation', () => {
       id: 'sub_other_unrelated',
       status: 'active',
       items: { data: [{ id: 'si_other', quantity: 1, price: { id: 'price_legacy_unknown', unit_amount: 2000, currency: 'usd' } }] },
-      metadata: { account_id: 'acc_test_123', tier_key: 'tier_2_20' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', tier_key: 'tier_2_20' },
     });
     const event = createMockStripeEvent('customer.subscription.updated', staleSub);
 

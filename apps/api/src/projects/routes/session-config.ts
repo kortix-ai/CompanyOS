@@ -14,10 +14,8 @@ import { readJsonObject } from '../../shared/http-body';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { mayChangeSessionModel } from '../lib/session-model-change';
 import { resolveDesiredRelease } from '../../config-releases/desired';
-import { ownerMayUseAgent, switchSessionAgent } from '../../config-releases/repoint';
-import { viewAgentSwitchRefusal } from '../../config-releases/view';
-import { resolveAndAuthorizeAgent } from '../lib/http-agent-access';
-import { agentLaunchableInProject } from '../lib/session-token-grant';
+import { ownerMayUseAgent } from '../../config-releases/repoint';
+import { switchSessionAgentForRequest } from '../lib/http-agent-access';
 import { recordDaemonConfigReport } from '../../config-releases/quarantine';
 import { isReleaseStale, toSessionConfigRelease } from '../lib/session-config-release';
 import { repositoryAccessFromSessionMetadata } from '../lib/session-sandbox-metadata';
@@ -408,69 +406,14 @@ export function registerSessionConfigRoutes(): void {
       const binding = await resolveSessionBinding(c, projectId, sessionId, 'session');
       if (binding.kind === 'error') return binding.response as never;
       const { loaded } = binding;
-      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_STOP);
       const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
       if (!visible || sessionIsTombstoned(visible.row)) return c.json({ error: 'Not found' }, 404);
-      // A switch restarts the runtime under the owner's work, as a reload does.
-      if (!mayChangeSessionModel(visible)) {
-        return c.json({ error: 'Only the session owner or a workspace manager can switch this session agent' }, 403);
-      }
-
       const body = await readJsonObject(c);
-      const to = typeof body.agent_name === 'string' ? body.agent_name.trim() : '';
-      if (!to) return c.json({ error: 'agent_name is required' }, 400);
-      const from = visible.row.agentName ?? null;
-      if (to === from) return c.json({ agent_name: to, previous_agent: from, applied_live: false, detail: 'The session already runs this agent.' });
-      // `path_access` on (OQ2, AD32): the box holds its agent's view of the config; another agent runs in a new session.
-      const switchRefused = await viewAgentSwitchRefusal(loaded.row, from, to, 'store');
-      if (switchRefused) return c.json(switchRefused, 409);
-
-      if (!(await agentLaunchableInProject(projectId, to))) {
-        return c.json({ error: `This workspace has no agent '${to}' that is turned on.`, code: 'AGENT_NOT_DECLARED' }, 400);
-      }
-      // The caller may run it (throws the 403 it can act on), and so may the
-      // owner: a manager must not move someone's session onto an agent they may not run.
-      await resolveAndAuthorizeAgent(c, loaded, projectId, to, null, PROJECT_ACTIONS.PROJECT_SESSION_START, visible.row.spaceId, sessionId);
-      const subject = { projectId, accountId: loaded.row.accountId, sessionId, ownerUserId: visible.row.createdBy ?? null };
-      if (!(await ownerMayUseAgent(subject, to))) {
-        return c.json({ error: `The session owner may not run the agent '${to}'.`, code: 'AGENT_NOT_AUTHORIZED' }, 403);
-      }
-
-      // A runtime swap ends a running turn: refuse first, before the column moves.
-      const state = await readSandboxConfigState({ sessionId, includeTurnState: true });
-      if (state.reachable && state.turnInFlight !== false) {
-        return c.json(
-          { error: 'This session is working. Switch the agent when it is idle, or stop it first.', code: 'SESSION_BUSY' },
-          409,
-        );
-      }
-      if (!(await switchSessionAgent(subject, from, to, loaded.userId))) {
-        return c.json({ error: 'The session agent changed meanwhile. Read the session and try again.', code: 'AGENT_CHANGED' }, 409);
-      }
-      if (!state.reachable) {
-        return c.json({ agent_name: to, previous_agent: from, applied_live: false, detail: 'The session starts with this agent next time.' });
-      }
-
-      const result = await reloadSessionConfig({
-        projectId,
-        accountId: loaded.row.accountId,
-        sessionId,
-        repoUrl: loaded.row.repoUrl,
-        defaultBranch: loaded.row.defaultBranch,
-        manifestPath: loaded.row.manifestPath,
-        baseRef: visible.row.baseRef ?? loaded.row.defaultBranch,
-        projectMetadata: loaded.row.metadata,
-        refreshRepo: false,
-      });
-      if (result.reason === 'session is mid-turn' || result.reason === 'could not confirm the session is idle') {
-        // A turn started between the check and the swap: put the agent back.
-        await switchSessionAgent(subject, to, from ?? to, loaded.userId);
-        return c.json(
-          { error: 'This session started working. Switch the agent when it is idle.', code: 'SESSION_BUSY' },
-          409,
-        );
-      }
-      return c.json({ agent_name: to, previous_agent: from, applied_live: true, detail: reloadDetail(result) });
+      const to = typeof body.agent_name === 'string' ? body.agent_name : '';
+      const result = await switchSessionAgentForRequest(c, loaded, visible, projectId, sessionId, to);
+      if (!result.ok) return c.json(result.body, result.status);
+      const { ok: _ok, ...switched } = result;
+      return c.json(switched);
     },
   );
 

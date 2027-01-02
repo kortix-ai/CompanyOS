@@ -23,7 +23,7 @@ const IBM_PLEX_MONO = { name: 'IBM Plex Mono', variants: faces('ibm-plex-mono', 
 // components.ts registers (blume-components/) only.
 export default defineConfig({
   title: 'Kortix CompanyOS',
-  description: 'Open-source CompanyOS: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.',
+  description: 'Open-source CompanyOS: connect data, orchestrate agents and share skills, memory and connectors as a team. Any model (BYOK). Managed cloud or self-hosted.',
 
   // Content stays where it has always been. src/lib/seo/public-content.ts
   // reads these same files off disk for /llms.txt, /markdown/docs/*.md and

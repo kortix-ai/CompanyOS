@@ -72,14 +72,10 @@ const FORM_TABS = [
   // The Kortix in Chrome pane: a list of connected browsers, `max-w-2xl`.
   'chrome-connections-tab.tsx',
   'computer-tab.tsx',
-  'connected-tab.tsx',
   'experimental-tab.tsx',
   'general-tab.tsx',
   'mcp-tab.tsx',
-  // Plan: `BillingTab`'s cards and rows, not a `<Table>` — the ledger with
-  // the wide table is the account page's Usage tab, which is not mounted here.
   'credits-tab.tsx',
-  'plan-tab.tsx',
   'preferences-tab.tsx',
   'profile-tab.tsx',
   'sandbox-tab.tsx',

@@ -1,7 +1,7 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 
 import type { MentionKind, TrackedMention } from '../types';
-import { reviewText } from './mention-node';
+import { goalText, reviewText } from './mention-node';
 
 /**
  * The shape `collectMentions` needs — kept structural so it is testable
@@ -10,7 +10,7 @@ import { reviewText } from './mention-node';
 export interface SerializableNode {
   type: string;
   text?: string;
-  attrs?: { kind?: string; label?: string; value?: string };
+  attrs?: { kind?: string; label?: string; value?: string; artifactId?: string | null };
 }
 
 /**
@@ -34,12 +34,13 @@ export function collectMentions(nodes: SerializableNode[]): TrackedMention[] {
     // named after the command and the agent would be asked to read a path
     // that does not exist.
     if (node.attrs?.kind === 'command') continue;
-    // A person, an App or a change request is plain text, not a reference block.
-    if (node.attrs?.kind === 'person' || node.attrs?.kind === 'app' || node.attrs?.kind === 'review') continue;
-    // An artifact chip shows its title and is a file reference to its Files path (`value`).
+    // A person, an App, a goal or a change request is plain text, not a reference block.
+    if (node.attrs?.kind === 'person' || node.attrs?.kind === 'app' || node.attrs?.kind === 'goal' || node.attrs?.kind === 'review') continue;
+    // An artifact chip shows its title and is a file reference to its Files path (`value`), with the artifact's id.
     if (node.attrs?.kind === 'artifact') {
       const path = node.attrs?.value ?? '';
-      if (path) mentions.push({ kind: 'file', label: path });
+      const id = node.attrs?.artifactId;
+      if (path) mentions.push({ kind: 'file', label: path, ...(id ? { artifact: { id, title: node.attrs?.label || path } } : {}) });
       continue;
     }
     const kind = (node.attrs?.kind ?? 'file') as MentionKind;
@@ -173,6 +174,7 @@ export function serializeDocument(doc: ProseMirrorNode): {
     if (node.type.name === 'mention' && (node.attrs.kind === 'person' || node.attrs.kind === 'agent' || node.attrs.kind === 'app')) {
       return `@${node.attrs.value || node.attrs.label}`;
     }
+    if (node.type.name === 'mention' && node.attrs.kind === 'goal') return goalText(node.attrs.label);
     if (node.type.name === 'mention' && node.attrs.kind === 'review') return reviewText(node.attrs.value, node.attrs.label);
     if (node.type.name === 'mention') return `@${node.attrs.label}`;
     // Shift+Enter (and Mod+Enter) insert a `hardBreak` inline leaf —

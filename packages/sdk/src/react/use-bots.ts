@@ -8,6 +8,7 @@ import {
   archiveBot,
   createBot,
   createBotImessagePairing,
+  deleteBot,
   getBot,
   getNeedsYou,
   listAllBotRuns,
@@ -18,25 +19,32 @@ import {
   listBotRuns,
   listBots,
   markBotRead,
+  markBotUnread,
   openBotChat,
   removeBotChannel,
   removeBotImessageHandle,
   removeBotMember,
   resolveBotInboxItem,
+  setBotTabs,
   unarchiveBot,
   updateBot,
   type Bot,
   type BotCreateInput,
+  type BotDeleteResponse,
   type BotImessageHandleList,
   type BotInboxItem,
   type BotInboxStatus,
   type BotMemberPrincipalType,
   type BotRun,
+  type BotTab,
+  type BotTabsResponse,
   type BotUpdateInput,
 } from '../core/rest/projects-client';
 import { addWorkspaceMemoryNote } from '../core/rest/projects-client/memory';
+import { stopSessions } from './stop-sessions';
 import { prefetchSessionOpen } from './prefetch-session-open';
 import { contract } from './query-contracts';
+import { invalidateProject } from './invalidate-project';
 import { qk } from './query-keys';
 
 // Every hook takes `null` ids while the project's `kortix_v2_ux` flag is off: nothing loads.
@@ -46,6 +54,8 @@ type ReadOptions = { enabled?: boolean };
 const inventory = contract('inventory');
 /** How often the needs-you feed and the Bot reads re-read (`useNeedsYou`, `useBots`, `useBot`). */
 const NEEDS_YOU_POLL_MS = 15_000;
+/** The poll stops while the page is hidden: coming back to it reads at once, not at the next tick. */
+const feedReads = { refetchInterval: NEEDS_YOU_POLL_MS, refetchOnWindowFocus: 'always' } as const;
 const on = (options: ReadOptions | undefined, ...ids: Id[]) => options?.enabled !== false && ids.every((id) => !!id);
 /** A missing or forbidden Bot does not appear on a retry. */
 const retryUnlessRefused = (count: number, error: unknown) =>
@@ -89,15 +99,19 @@ const refresh = (queryClient: QueryClient, ...keys: (readonly unknown[])[]) => {
 /**
  * The Bots the caller can use (`GET /projects/:id/bots`). `archived: true` adds the archived ones the caller can configure.
  * Re-reads on the needs-you poll while the page is in front, so each row's unread dot, count and status stay current.
+ * A reader that mounts on a list that failed less than one poll ago does not read again: a refetch turns the error back
+ * into loading, so a reader that only the error state mounts would restart the read each time it fails.
  */
-export function useBots(projectId: Id, options?: ReadOptions & { archived?: boolean }) {
+export function useBots(projectId: Id, options?: ReadOptions & { archived?: boolean; poll?: boolean }) {
   const archived = options?.archived === true;
+  const poll = options?.poll !== false;
   return useQuery({
     queryKey: qk.project.botList(projectId ?? '', archived),
-    queryFn: () => listBots(projectId as string, { archived }),
+    queryFn: async () => withoutDeleted(projectId as string, await listBots(projectId as string, { archived })),
     enabled: on(options, projectId),
     ...inventory,
-    refetchInterval: NEEDS_YOU_POLL_MS,
+    ...(poll ? feedReads : { refetchInterval: false as const }),
+    retryOnMount: (query) => inventory.retryOnMount(query) && Date.now() - query.state.errorUpdatedAt >= NEEDS_YOU_POLL_MS,
   });
 }
 
@@ -193,8 +207,9 @@ function makePrefetchBot(queryClient: QueryClient, projectId: Id): PrefetchBot {
  * `live`: the host knows the Bot is mid-turn and may start a task, so the list re-reads every 5 s
  * even before one runs.
  */
-export function useBotRuns(projectId: Id, botId: Id, options?: ReadOptions & { live?: boolean }) {
+export function useBotRuns(projectId: Id, botId: Id, options?: ReadOptions & { live?: boolean; poll?: boolean }) {
   const live = options?.live === true;
+  const poll = options?.poll !== false;
   return useQuery({
     queryKey: qk.project.botRuns(projectId ?? '', botId ?? ''),
     queryFn: () => listBotRuns(projectId as string, botId as string),
@@ -203,11 +218,13 @@ export function useBotRuns(projectId: Id, botId: Id, options?: ReadOptions & { l
     // While the Bot's turn is busy (`live`), or a task it started runs (a run
     // other than the chat), the list re-reads every 5 s, so a new task, its
     // steps, status and time move on screen; otherwise the inventory
-    // contract's error self-heal applies.
-    refetchInterval: (query) =>
-      live || (query.state.data ?? []).some((run) => run.trigger !== 'chat' && run.status === 'running')
+    // contract's error self-heal applies. `poll: false` pauses the interval.
+    refetchInterval: (query) => {
+      if (!poll) return false;
+      return live || (query.state.data ?? []).some((run) => run.trigger !== 'chat' && run.status === 'running')
         ? BOT_RUNS_LIVE_MS
-        : (inventory.refetchInterval as (q: typeof query) => number | false)(query),
+        : (inventory.refetchInterval as (q: typeof query) => number | false)(query);
+    },
   });
 }
 
@@ -236,18 +253,19 @@ export function useAllBotRuns(projectId: Id, options?: ReadOptions) {
 /**
  * What waits on the caller across the workspace (`GET /workspaces/:id/needs-you`):
  * `{ items, resolved_today, by_bot }`. `bot` keeps one Bot's items (its slug).
- * Re-reads every 15 s. Each item resolves at its own `href`; this read never
+ * Re-reads every 15 s, and when the page comes back to the front. Each item resolves at its own `href`; this read never
  * resolves anything.
  */
-export function useNeedsYou(projectId: Id, options?: ReadOptions & { bot?: string }) {
+export function useNeedsYou(projectId: Id, options?: ReadOptions & { bot?: string; poll?: boolean }) {
   const bot = options?.bot || undefined;
+  const poll = options?.poll !== false;
   return useQuery({
     queryKey: qk.project.needsYou(projectId ?? '', bot),
     // The caller's IANA zone: "Resolved today" starts at their midnight, not UTC's.
     queryFn: () => getNeedsYou(projectId as string, { ...(bot ? { bot } : {}), ...localTimeZone() }),
     enabled: on(options, projectId),
     ...inventory,
-    refetchInterval: NEEDS_YOU_POLL_MS,
+    ...(poll ? feedReads : { refetchInterval: false as const }),
   });
 }
 
@@ -327,6 +345,23 @@ export function useMarkBotRead(projectId: string) {
   });
 }
 
+/** Mark the caller's chat with a Bot unread, to come back to it later. The dot shows at once and goes when the server refuses. */
+export function useMarkBotUnread(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<void, unknown, string, Snapshot>({
+    mutationFn: (botId) => markBotUnread(projectId, botId),
+    onMutate: async (botId) => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: qk.project.bot(projectId, botId) }),
+        queryClient.cancelQueries({ queryKey: qk.project.botLists(projectId) }),
+      ]);
+      return patchBot(queryClient, projectId, botId, (bot) => ({ ...bot, unread: true }));
+    },
+    onError: (_error, _botId, snapshot) => restore(queryClient, snapshot),
+    onSettled: (): void => refresh(queryClient, qk.project.botLists(projectId)),
+  });
+}
+
 /** Create a Bot; the caller owns it. Resolves the new Bot. */
 export function useCreateBot(projectId: string) {
   const queryClient = useQueryClient();
@@ -335,6 +370,7 @@ export function useCreateBot(projectId: string) {
     mutationFn: (input: BotCreateInput) => createBot(projectId, input),
     onError: callerShowsError,
     onSuccess: (bot: Bot) => {
+      deletedBots(projectId).delete(bot.bot_id);
       // The new Bot joins every cached list at once (newest first), after My Kortix, which the server lists first.
       queryClient.setQueriesData<Bot[]>({ queryKey: qk.project.botLists(projectId) }, (list) => {
         if (!list) return list;
@@ -343,6 +379,81 @@ export function useCreateBot(projectId: string) {
         return at < 0 ? [...rest, bot] : [...rest.slice(0, at), bot, ...rest.slice(at)];
       });
       written(bot);
+    },
+  });
+}
+
+/**
+ * The Bots this client deletes, per project: `running` while the request is
+ * out, then `gone`. A list read that started earlier, or one that a server
+ * answers from an older config, still names them: `withoutDeleted` takes them
+ * out, so a deleted Bot never comes back for a moment.
+ */
+const deletions = new Map<string, Map<string, 'running' | 'gone'>>();
+function deletedBots(projectId: string) {
+  let bots = deletions.get(projectId);
+  if (!bots) deletions.set(projectId, (bots = new Map()));
+  return bots;
+}
+const withoutDeleted = (projectId: string, list: Bot[]): Bot[] => {
+  const deleted = deletedBots(projectId);
+  return deleted.size > 0 ? list.filter((bot) => !deleted.has(bot.bot_id)) : list;
+};
+/** How long a deleted Bot stays out of the lists after the server's answer. After that the server's list decides. */
+const DELETED_BOT_HIDDEN_MS = 60_000;
+
+/**
+ * Delete a Bot, by Bot id (its slug); needs `access.configure`. The Bot leaves
+ * every list at once. Several deletes in a row run side by side, and the
+ * server saves them together; a refused one puts back only its own Bot. A Bot
+ * that is gone already counts as deleted. The caller shows the refusal
+ * (`bot_is_default`, `bot_triggers_need_delete`, `bot_forbidden`).
+ */
+export function useDeleteBot(projectId: string) {
+  const queryClient = useQueryClient();
+  const lists = { queryKey: qk.project.botLists(projectId) };
+  return useMutation<BotDeleteResponse, unknown, string, Snapshot>({
+    mutationFn: async (botId) => {
+      try {
+        return await deleteBot(projectId, botId);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404 && error.code === 'bot_not_found') return { bot_id: botId, removed_triggers: [] };
+        throw error;
+      }
+    },
+    onMutate: async (botId) => {
+      deletedBots(projectId).set(botId, 'running');
+      const before = queryClient.getQueriesData<Bot[]>(lists);
+      queryClient.setQueriesData<Bot[]>(lists, (list) => list?.filter((bot) => bot.bot_id !== botId));
+      return before;
+    },
+    onError: (_error, botId, before) => {
+      deletedBots(projectId).delete(botId);
+      // Only this Bot returns, before the first Bot that followed it and is still listed: other deletes may still run.
+      for (const [key, list] of before ?? []) {
+        const old = list as Bot[] | undefined;
+        const at = old?.findIndex((bot) => bot.bot_id === botId) ?? -1;
+        if (!old || at < 0) continue;
+        queryClient.setQueryData<Bot[]>(key, (now) => {
+          if (!now || now.some((bot) => bot.bot_id === botId)) return now;
+          const next = old.slice(at + 1).map((bot) => now.findIndex((entry) => entry.bot_id === bot.bot_id)).find((i) => i >= 0) ?? now.length;
+          return [...now.slice(0, next), old[at]!, ...now.slice(next)];
+        });
+      }
+    },
+    onSuccess: (_answer, botId) => {
+      const deleted = deletedBots(projectId);
+      deleted.set(botId, 'gone');
+      setTimeout(() => {
+        if (deleted.get(botId) === 'gone') deleted.delete(botId);
+      }, DELETED_BOT_HIDDEN_MS);
+      queryClient.removeQueries({ queryKey: qk.project.bot(projectId, botId) });
+    },
+    onSettled: (): void => {
+      // The last delete of a burst reads the workspace again, once for all of them.
+      if ([...deletedBots(projectId).values()].includes('running')) return;
+      refresh(queryClient, qk.project.botLists(projectId));
+      void invalidateProject(queryClient, projectId);
     },
   });
 }
@@ -384,6 +495,50 @@ export function useUpdateBot(projectId: string) {
   });
 }
 
+/**
+ * The mutation of `useSetBotTabs` (not exported from `./react`). Optimistic: every
+ * cached copy of the Bot (its entry and its row in each list) shows the new
+ * tabs at once; a refusal puts the earlier ones back; the answer writes the
+ * tabs as stored. A read of the Bot already in flight is stopped first, so it
+ * cannot bring the old tabs back. Only the latest change to a Bot's tabs
+ * settles them: an older answer reads the Bot again instead.
+ */
+export function setBotTabsMutation(queryClient: QueryClient, projectId: string) {
+  return {
+    // One queue per workspace, shared by every hook: a later change waits for the earlier one,
+    // so an add then a remove can never land on the server in reverse order.
+    scope: { id: `bot-tabs:${projectId}` },
+    mutationFn: (args: { botId: string; tabs: BotTab[] }) => setBotTabs(projectId, args.botId, args.tabs),
+    onMutate: async (args: { botId: string; tabs: BotTab[] }) => {
+      const seq = nextEdit(projectId, `${args.botId}#tabs`);
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: qk.project.bot(projectId, args.botId) }),
+        queryClient.cancelQueries({ queryKey: qk.project.botLists(projectId) }),
+      ]);
+      return { seq, snapshot: patchBot(queryClient, projectId, args.botId, (bot) => ({ ...bot, tabs: args.tabs })) };
+    },
+    onError: (_error: unknown, args: { botId: string }, context: { seq: number; snapshot: Snapshot } | undefined) => {
+      if (context && isLatestEdit(projectId, `${args.botId}#tabs`, context.seq)) restore(queryClient, context.snapshot);
+      else refresh(queryClient, qk.project.bot(projectId, args.botId), qk.project.botLists(projectId));
+    },
+    onSuccess: (stored: BotTabsResponse, args: { botId: string }, context: { seq: number } | undefined) => {
+      if (!context || isLatestEdit(projectId, `${args.botId}#tabs`, context.seq)) patchBot(queryClient, projectId, args.botId, (bot) => ({ ...bot, tabs: stored.tabs }));
+      else refresh(queryClient, qk.project.bot(projectId, args.botId), qk.project.botLists(projectId));
+    },
+  };
+}
+
+/**
+ * Replace an Agent page's tabs after Chat, by Bot id (`setBotTabs`): every
+ * member who opens the agent sees the new list. Needs `access.configure`.
+ * Optimistic, with the earlier tabs put back on a refusal
+ * (`setBotTabsMutation`). The caller shows the refusal: no generic toast.
+ */
+export function useSetBotTabs(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation(setBotTabsMutation(queryClient, projectId));
+}
+
 /** The fields whose change can replace the chat's session or change who is in it. */
 const CHAT_FIELDS = ['visibility', 'name', 'instructions', 'model', 'drive_enabled'] as const satisfies readonly (keyof BotUpdateInput)[];
 
@@ -395,6 +550,26 @@ const nextEdit = (projectId: string, botId: string) => {
   return seq;
 };
 const isLatestEdit = (projectId: string, botId: string, seq: number) => editSeq.get(`${projectId}:${botId}`) === seq;
+
+/**
+ * Stop the turns that run for an Agent's chat: `mutate(sessionIds)`, the
+ * running workers of the chat (`BotChatWorker.session_id`). Each session's
+ * prompt inbox is held first, as Stop on a session does, so a message queued
+ * behind the turn does not start it again; then the turn is aborted. The chat,
+ * its runs and the Bot lists read again after.
+ */
+export function useStopBotWork(projectId: string, botId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionIds: readonly string[]) => stopSessions(projectId, sessionIds),
+    onError: callerShowsError,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.project.botChat(projectId, botId) });
+      void queryClient.invalidateQueries({ queryKey: qk.project.botRuns(projectId, botId) });
+      void queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) });
+    },
+  });
+}
 
 /**
  * Archive a Bot by id.

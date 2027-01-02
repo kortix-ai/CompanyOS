@@ -153,7 +153,7 @@ test('two consecutive image_gen calls render one grid of five, live and settled;
   for (const working of [false, true]) {
     const html = renderTurn(blocks, working);
     expect(html.match(/<figure/g)).toHaveLength(1);
-    expect(html).toContain('data-image-gen-grid="3+2"');
+    expect(html).toContain('data-image-gen-rows="5"');
     expect(html.match(/data-image-gen-tile=/g)).toHaveLength(5);
     expect(html).not.toContain('shuttle.png<');
   }

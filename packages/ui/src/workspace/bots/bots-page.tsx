@@ -3,9 +3,8 @@
 import type { Bot, BotRun } from '@kortix/sdk';
 import { useAllBotRuns, useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
 import { PlusIcon } from '@phosphor-icons/react';
-import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { projectAdminHref } from '../../customize/project-settings/project-admin-sections';
 import { CatalogNoMatch } from '../../customize/shared/catalog/catalog-empty-state';
 import { FeatureGateScreen } from '../../customize/shared/feature-gate-screen';
 import { useLocale, useTranslations } from '../../i18n';
@@ -19,6 +18,7 @@ import { CountBadge } from '../../primitives/count-badge';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import { ExpandableSearch } from '../../primitives/expandable-search';
+import { InlineMeta } from '../../primitives/inline-meta';
 import { useLoadReveal } from '../../primitives/load-reveal';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
@@ -26,33 +26,34 @@ import { UiLink as Link, useUiRouter } from '../../providers/ui-provider';
 import { SessionStatusMark } from '../../session/list/session-status-mark';
 import { BotHomeCard } from './bot-home-card';
 import { needsYouHref } from './bot-needs-you-section';
-import { BOTS_HOME_GRID, BOTS_HOME_PAGE as HOME_PAGE, BotsGridSkeleton } from './bots-home-skeleton';
-import { useTasksHref, useTasksNavCount } from '../sidebar/footer/project-tasks-nav';
+import { BOTS_HOME_GRID, BOTS_HOME_HEADER, BOTS_HOME_PAGE as HOME_PAGE, BotsGridSkeleton } from './bots-home-skeleton';
 import {
   botMatches,
   botsInTab,
   groupRunsByBot,
   sidebarListsBots,
+  botRowSignal,
 } from './bot-nav-model';
 import { BotRailActions, BotSidebarList } from './bot-sidebar-list';
-import { BotLoadingShell, BotView } from './bot-view';
+import { BotLoadingShell } from './bot-chat-skeleton';
 import { PixelMarkTile } from '../../internal/components/bot-mark';
 import { BOT_TEMPLATES, botTemplateMarkSlug } from './bot-templates';
+import { useWindowAtTop } from './use-window-at-top';
+
+const BotView = lazy(() => import('./bot-view').then((m) => ({ default: m.BotView })));
 
 const QuickAgentDialog = lazy(() =>
   import('../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
 );
 
 const EMPTY_RUNS: BotRun[] = [];
-/** The Tasks page (`/workspaces/<id>/tasks`), from the same entry point. */
-export { TasksPage } from './tasks/tasks-page';
 
 /**
- * `/workspaces/<id>/bot[/<botId>]` (flag `kortix_v2_ux`). A Bot is a primary
+ * `/workspaces/<id>/agent[/<botId>]` (flag `kortix_v2_ux`). A Bot is a primary
  * agent the person chats with one to one; it does the work in the
  * background and brings back the result.
  *
- * `/bot`: the Agents page, one grid of Agent cards. `/bot/<botId>`:
+ * `/agent`: the Agents page, one grid of Agent cards. `/agent/<botId>`:
  * the Bot's chat, alone: the sidebar lists the Bots (the plain sidebar under
  * its Bots row, the icon rail in its Bots panel). Only the agent rail, which
  * takes over the sidebar, leaves the page its own resizable Bots column, the
@@ -61,23 +62,28 @@ export { TasksPage } from './tasks/tasks-page';
 export function BotsPage({ projectId, botId = null }: { projectId: string; botId?: string | null }) {
   const t = useTranslations('botPage');
   const flag = useFeatureFlag(projectId, 'kortix_v2_ux');
-  const railFlag = useFeatureFlag(projectId, 'sidebar_rail').enabled;
   const agentRailFlag = useFeatureFlag(projectId, 'agent_rail').enabled;
   const isMobile = useIsMobile();
   // Archived Bots come too: the API adds only the ones the viewer can configure (and so unarchive).
   const bots = useBots(flag.enabled ? projectId : null, { archived: true });
-  const router = useUiRouter();
   const [creating, setCreating] = useState(false);
   const startCreating = useCallback(() => setCreating(true), []);
   const activeBots = useMemo(
     () => (bots.data ?? []).filter((bot) => !bot.archived_at),
     [bots.data],
   );
+  // With the flag off, an Agent's address (`/agent/<slug>`, also an old Customize link) opens its settings page.
+  useWindowAtTop();
+  const router = useUiRouter();
+  const settingsHref = !flag.isLoading && !flag.enabled && botId ? uiRoutes().admin(projectId, `agents/${encodeURIComponent(botId)}`) : null;
+  useEffect(() => {
+    if (settingsHref) router.replace(settingsHref);
+  }, [settingsHref, router]);
 
   // While the flag loads, the page's own shell: the header and the one spinner, never a blank page.
   if (flag.isLoading) {
     return (
-      <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 flex-col overflow-clip">
+      <div className="bg-background flex h-dvh max-h-dvh min-h-0 flex-1 flex-col overflow-clip">
         {botId ? (
           <BotLoadingShell />
         ) : (
@@ -94,27 +100,26 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
       </div>
     );
   }
+  if (settingsHref) {
+    return (
+      <div className="bg-background flex h-dvh max-h-dvh min-h-0 flex-1 flex-col overflow-clip">
+        <BotLoadingShell />
+      </div>
+    );
+  }
   if (!flag.enabled) {
     return <FeatureGateScreen featureKey="kortix_v2_ux" featureName={t('title')} description={t('description')} />;
   }
 
   const dialog = creating ? (
     <Suspense fallback={null}>
-      <QuickAgentDialog
-        projectId={projectId}
-        open={creating}
-        onOpenChange={setCreating}
-        onCreated={(bot) => {
-          const href = uiRoutes().bots?.(projectId, bot.bot_id);
-          if (href) router.push(href);
-        }}
-      />
+      <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
     </Suspense>
   ) : null;
 
   if (!botId) {
     return (
-      <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 flex-col overflow-clip">
+      <div className="bg-background flex h-dvh max-h-dvh min-h-0 flex-1 flex-col overflow-clip">
         <BotsHome
           projectId={projectId}
           live
@@ -129,22 +134,28 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
     );
   }
 
+  const chat = (
+    <Suspense fallback={<BotLoadingShell />}>
+      <BotView key={botId} projectId={projectId} botId={botId} />
+    </Suspense>
+  );
+
   // The sidebar lists the Bots (the plain sidebar or the icon rail's panel): no
   // second column here. Only with the agent rail, whose panel shows an agent,
   // do the Bots column and the chat share one resizable group; the width is
   // saved per browser (`autoSaveId`). Below `md` the chat stands alone, its header links back.
-  if (isMobile || sidebarListsBots({ sidebarRail: railFlag, agentRail: agentRailFlag, mobile: isMobile })) {
+  if (isMobile || sidebarListsBots({ agentRail: agentRailFlag, mobile: isMobile })) {
     return (
-      <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 overflow-clip">
+      <div className="bg-background flex h-dvh max-h-dvh min-h-0 flex-1 overflow-clip">
         <div className="flex min-w-0 flex-1 flex-col">
-          <BotView key={botId} projectId={projectId} botId={botId} />
+          {chat}
         </div>
         {dialog}
       </div>
     );
   }
   return (
-    <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 overflow-clip">
+    <div className="bg-background flex h-dvh max-h-dvh min-h-0 flex-1 overflow-clip">
       <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bots-column-split" className="min-h-0 flex-1">
         <ResizablePanel id="bots-column" order={1} minSize={15} maxSize={35} defaultSize={22} className="flex min-w-0 flex-col">
           <BotsColumnHeader projectId={projectId} onCreate={() => startCreating()} />
@@ -155,7 +166,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
         </ResizablePanel>
         <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />
         <ResizablePanel id="bots-chat" order={2} minSize={40} className="flex min-w-0 flex-col">
-          <BotView key={botId} projectId={projectId} botId={botId} />
+          {chat}
         </ResizablePanel>
       </ResizablePanelGroup>
       {dialog}
@@ -188,14 +199,12 @@ function BotsColumnHeader({ projectId, onCreate }: { projectId: string; onCreate
 }
 
 /**
- * `/bot` with no Bot open: the Agents page, in the shape of the Artifacts
- * page. No header bar: the title is the page heading, and the sidebar opener
- * floats in the top corner while the sidebar is hidden. Under the title one
- * row: on the left, while any of the caller's tasks needs them, "N tasks need
- * you · Open Tasks"; on the right, a quiet link to the full agent catalog
- * (subagents included) for a person who may configure an Agent, search and
- * New agent (the one filled button). Then one grid with every Agent the caller may use, My Kortix and
- * their own first (`botsInTab` order), with no Personal or Team split.
+ * `/agent` with no Bot open: the Agents page, in the shape of the Artifacts
+ * page. No header bar: the sidebar opener floats in the top corner while the
+ * sidebar is hidden. One row holds the page heading on the left, search and
+ * New agent (the one filled button) on the right. Then one grid with every
+ * Agent the caller may use, My Kortix and their own first (`botsInTab` order),
+ * with no Personal or Team split.
  * `live`: false while the flag loads, so no read starts before the flag says yes.
  */
 function BotsHome({
@@ -218,19 +227,14 @@ function BotsHome({
   const t = useTranslations('botPage');
   const tHome = useTranslations('bots.home');
   const ready = live && !loading && !error;
-  // What waits on the caller is task work: one line to the Tasks page, the sidebar Tasks row's count.
-  const tasksHref = useTasksHref(projectId);
-  const tasksWaiting = useTasksNavCount(projectId, ready && !!tasksHref);
   const runs = useAllBotRuns(ready ? projectId : null);
   const [query, setQuery] = useState('');
   const reveal = useLoadReveal(!live || loading);
 
-  const all = useMemo(() => [...botsInTab(bots, 'personal'), ...botsInTab(bots, 'team')], [bots]);
+  // Who needs the person first, then who works, then the rest in their usual order.
+  const all = useMemo(() => [...botsInTab(bots, 'personal'), ...botsInTab(bots, 'team')].sort((a, b) => homeRank(a) - homeRank(b)), [bots]);
   const needle = query.trim().toLowerCase();
   const shown = useMemo(() => (needle ? all.filter((bot) => botMatches(bot, needle)) : all), [all, needle]);
-  // The full agent catalog, subagents included: any query keeps `/admin/agents` from moving here.
-  const canConfigure = bots.some((bot) => bot.access.configure);
-  const catalogHref = projectAdminHref(projectId, 'agents', { all: '1' });
   const tasksByBot = useMemo(() => {
     const map = new Map<string, number>();
     for (const group of groupRunsByBot(runs.data ?? EMPTY_RUNS)) map.set(group.botId, group.runs.length);
@@ -275,31 +279,14 @@ function BotsHome({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {/* No header bar: the opener shows only while the sidebar is hidden. */}
-      <div className="absolute start-3 top-2 z-20">
+      <div className="absolute start-3.5 top-1.5 z-20">
         <SidebarToggle />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn(HOME_PAGE, 'pt-14 pb-1')}>
-          <h1 className="text-foreground text-2xl font-medium tracking-tight">{t('title')}</h1>
-        </div>
-        <div className={cn(HOME_PAGE, 'flex min-h-12 items-center gap-3 py-2')}>
-          {ready && tasksHref && tasksWaiting > 0 ? (
-            // One line, not a list: the Tasks page groups what needs the caller and what is ready.
-            <p className="text-muted-foreground min-w-0 truncate text-sm">
-              <span className="text-foreground tabular-nums">{tHome('tasksNeedYou', { count: tasksWaiting })}</span>
-              <span aria-hidden> · </span>
-              <Link href={tasksHref} prefetch className="text-foreground underline-offset-4 hover:underline">
-                {tHome('openTasks')}
-              </Link>
-            </p>
-          ) : null}
+        <div className={cn(HOME_PAGE, BOTS_HOME_HEADER)}>
+          <h1 className="text-foreground min-w-0 flex-1 truncate text-2xl font-medium tracking-tight">{t('title')}</h1>
           {/* While the list loads, Search and New agent hold their place (hidden), so the row does not move. */}
-          <div aria-hidden={!ready || undefined} className={cn('ms-auto flex min-w-0 items-center gap-1', !ready && 'invisible')}>
-            {canConfigure ? (
-              <Link href={catalogHref} className="text-muted-foreground hover:text-foreground me-2 truncate text-sm underline-offset-4 hover:underline">
-                {t('home.allAgents')}
-              </Link>
-            ) : null}
+          <div aria-hidden={!ready || undefined} className={cn('flex shrink-0 items-center gap-1', !ready && 'invisible')}>
             <ExpandableSearch value={query} onValueChange={setQuery} label={t('home.search')} size="sm" buttonVariant="ghost" className="w-40 sm:w-56" />
             <Button className="gap-1.5" disabled={!ready} onClick={() => onCreate()}>
               <PlusIcon />
@@ -317,6 +304,12 @@ function BotsHome({
     </div>
   );
 }
+
+/** The Agents page's order: needs you, working, everything else. */
+const homeRank = (bot: Bot) => {
+  const signal = botRowSignal(bot);
+  return signal === 'needs_you' ? 0 : (bot.working_count ?? 0) > 0 || bot.status === 'working' ? 1 : 2;
+};
 
 /** Needs you rows shown before "Show more". */
 const NEEDS_YOU_ROWS = 5;
@@ -352,9 +345,10 @@ function BotsNeedsYou({ projectId, bots }: { projectId: string; bots: Bot[] }) {
                 <SessionStatusMark status="needs-you" waitingOn={/^(review|cr):/.test(item.id) ? 'review' : 'answer'} />
               </span>
               <span className="text-foreground min-w-0 flex-1 truncate">{item.title}</span>
-              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                {[from, relativeTime(item.created_at, locale)].filter(Boolean).join(' · ')}
-              </span>
+              <InlineMeta className="shrink-0 flex-nowrap tabular-nums">
+                {from ? <span>{from}</span> : null}
+                <span>{relativeTime(item.created_at, locale)}</span>
+              </InlineMeta>
             </>
           );
           const row = 'flex h-9 items-center gap-2 rounded-lg px-2 text-sm';

@@ -1,6 +1,7 @@
 import { ApiError } from '../../http/api/errors';
 import { backendApi } from '../../http/api-client';
 import type { AgentCapabilityGrant } from './agent-capabilities';
+import type { BotAvatar } from './bots';
 import { canonicalizeRequiredConnectors } from './agent-connectors';
 import type { ConfigChangeHeld } from './config-versions';
 import type { ConnectorPolicyRule } from './connectors';
@@ -53,6 +54,7 @@ export interface RuntimeAgentConfig {
   hidden?: boolean;
   options?: Record<string, unknown>;
   color?: string;
+  avatar?: BotAvatar;
   steps?: number;
   /**
    * Tool permissions (`agents.<name>.tool_permissions`): which tool calls run
@@ -284,12 +286,15 @@ const AGENT_CONFIG_HELD_CODE = 'agent_config_held';
 /**
  * Save an agent's whole block. A save the API holds for a person (202) is
  * thrown as an `ApiError` (`status` 202, `code` `agent_config_held`), never
- * resolved as saved: read it with {@link agentConfigHeld}.
+ * resolved as saved: read it with {@link agentConfigHeld}. A caller that shows
+ * the failure itself passes `showErrors: false`, so it does not also reach the
+ * host's global `onError`.
  */
 export async function updateAgentConfig(
   projectId: string,
   agentName: string,
   block: AgentConfigBlock,
+  options?: { showErrors?: boolean },
 ) {
   const canonicalBlock = canonicalizeAgentBlock(block, true);
   const response = unwrap(
@@ -298,7 +303,7 @@ export async function updateAgentConfig(
       agent: string;
       schema_version: number;
       block: AgentConfigBlock | null;
-    }>(`/workspaces/${projectId}/agents/${encodeURIComponent(agentName)}/config`, canonicalBlock),
+    }>(`/workspaces/${projectId}/agents/${encodeURIComponent(agentName)}/config`, canonicalBlock, { showErrors: options?.showErrors }),
   );
   const held = heldAnswerOf(response);
   if (held) throw new ApiError(held.message, { status: 202, code: AGENT_CONFIG_HELD_CODE, details: held, data: held });

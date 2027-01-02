@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { bootClaimHoldEligible, convertPendingPromptToInboxRow } from './pending-prompt';
+import { bootClaimHoldEligible, convertPendingPromptToInboxRow, firstPromptPersonId } from './pending-prompt';
 
 const BASE = {
   projectId: 'proj-1',
@@ -117,5 +117,23 @@ describe('bootClaimHoldEligible: only a prompt the boot claim delivers as the dr
     expect(bootClaimHoldEligible({ ...ctx, forked: true, rowValues: row({ text: 'hi' }) })).toBe(false);
     expect(bootClaimHoldEligible({ ...ctx, callerSessionId: 'sess-parent', rowValues: row({ text: 'hi' }) })).toBe(false);
     expect(bootClaimHoldEligible({ ...ctx, rowValues: null })).toBe(false);
+  });
+});
+
+describe('firstPromptPersonId', () => {
+  const composed = (authorSessionId: string | null = null) => {
+    const { rowValues } = convertPendingPromptToInboxRow({ ...BASE, authorSessionId, pendingPrompt: { text: 'hello' } });
+    return { sessionId: BASE.sessionId, idempotencyKey: rowValues!.idempotencyKey ?? null, actorUserId: BASE.actorUserId, payload: rowValues!.payload };
+  };
+
+  test('the person who composed it; nobody when an agent created the session', () => {
+    expect(firstPromptPersonId(composed())).toBe('user-1');
+    expect(firstPromptPersonId(composed('agent-session'))).toBeNull();
+  });
+
+  test('a prompt sent to the session never passes as its first, whatever client id it names', () => {
+    for (const clientMessageId of ['pending-first', 'pending:sess-1', 'c-1']) {
+      expect(firstPromptPersonId({ ...composed(), idempotencyKey: `prompt:sess-1:${clientMessageId}`, payload: { clientMessageId } })).toBeNull();
+    }
   });
 });

@@ -1505,9 +1505,15 @@ flow(
       });
       const steward = await world.mintAgentSession({ agent: 'steward', launcher: ctx.P.OWNER });
 
-      await ctx.step('steward configures itself → 200; its config carries the change', async () => {
-        (await steward.client.put(`/v1/workspaces/${w}/agents/steward/config`, { title: 'steward v2' })).status(200);
+      await ctx.step('steward configures itself, still on "*" → 200; its config carries the change', async () => {
+        (await steward.client.put(`/v1/workspaces/${w}/agents/steward/config`, { title: 'steward v2', kortix_permissions: '*' })).status(200);
         if ((await title('steward')) !== 'steward v2') throw new Error('steward did not change its own config');
+      });
+
+      await ctx.step('steward saves itself without "*" (the PUT replaces the whole block) → 403 agent_grant_escalation; its config is unchanged', async () => {
+        (await steward.client.put(`/v1/workspaces/${w}/agents/steward/config`, { title: 'steward listed' }))
+          .status(403).body().has('$.code', 'agent_grant_escalation');
+        if ((await title('steward')) !== 'steward v2') throw new Error('steward moved its own permissions off "*"');
       });
 
       await ctx.step('steward configures `sales` → 403 agent_boundary (agents.config.set); sales is unchanged', async () => {
@@ -1533,7 +1539,7 @@ flow(
         await rules([{ match: 'kortix.@agents', action: 'block' }]);
         (await steward.client.put(`/v1/workspaces/${w}/agents/sales/config`, { title: 'sales v4' }))
           .status(403).body().has('$.code', 'agent_boundary').has('$.source', 'boundary').has('$.operation', 'agents.config.set');
-        (await steward.client.put(`/v1/workspaces/${w}/agents/steward/config`, { title: 'steward v3' })).status(200);
+        (await steward.client.put(`/v1/workspaces/${w}/agents/steward/config`, { title: 'steward v3', kortix_permissions: '*' })).status(200);
         if ((await title('sales')) !== 'sales v3') throw new Error('a blocked edit changed sales');
       });
 

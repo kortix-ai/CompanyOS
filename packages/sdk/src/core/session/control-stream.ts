@@ -35,6 +35,7 @@ import { platformConfig } from '../http/config';
 import type { SessionPrompt, SessionSentPrompt } from '../rest/projects-client/sessions';
 import type { RuntimeEvent } from '../stream/event-stream';
 import { platformEventTransport } from '../stream/platform-event-transport';
+import { onHostSignal } from './host-signals';
 import { isParkedRuntimeDownReason, type SessionControlFrameType } from '../wire-values';
 
 /** The payload of a `kortix.control.queue` frame: the whole inbox. */
@@ -102,6 +103,26 @@ export interface SessionStreamEnd {
   at: number;
 }
 
+/**
+ * The chat message the agent writes now (`kortix.chat.draft`): the text of a
+ * `kortix board post` while the model still writes it. An agent whose computer
+ * is older sends none, and its message shows when it is stored.
+ */
+export interface SessionChatDraft {
+  /** One id for the whole life of the draft. */
+  draftId: string;
+  /** `writing`; then `sent` once it is posted, or `failed` when it never was. */
+  state: 'writing' | 'sent' | 'failed';
+  /** The whole text so far, never a piece of it. */
+  text: string;
+}
+
+function chatDraftOf(payload: unknown): SessionChatDraft | null {
+  const { draft_id: draftId, state, text } = (payload ?? {}) as Record<string, unknown>;
+  if (typeof draftId !== 'string' || typeof text !== 'string') return null;
+  return state === 'writing' || state === 'sent' || state === 'failed' ? { draftId, state, text } : null;
+}
+
 export interface SessionControlStreamTiming {
   /** Reconnect delays in ms; the last one repeats. */
   backoffMs?: readonly number[];
@@ -142,6 +163,8 @@ export interface SessionControlStreamOptions {
   onControl?: (frame: SessionControlFrame) => void;
   /** Runtime events (`runtime: true` only), shaped as the runtime's own wire. */
   onRuntimeEvent?: (event: RuntimeEvent) => void;
+  /** The chat message the agent writes now (`runtime: true` only). */
+  onChatDraft?: (draft: SessionChatDraft) => void;
   onRuntimeStatus?: (status: SessionRuntimeStatus) => void;
   /** The box's `GET /kortix/health` document, pushed by the API on change. */
   onRuntimeHealth?: (health: Record<string, unknown>) => void;
@@ -423,6 +446,19 @@ async function run(options: SessionControlStreamOptions, shared: SharedStream): 
   let failures = 0;
   let unauthorized = 0;
   let ending: SessionStreamEnd | null = null;
+  // A host's Reconnect, or the app back from a while in the background,
+  // replaces the connection now at the same cursors: the socket may have died
+  // without an error yet. The network back only skips a backoff.
+  let skipBackoff: (() => void) | null = null;
+  const stopHostSignals = onHostSignal((signal) => {
+    if (skipBackoff) {
+      if (signal !== 'visible') skipBackoff();
+      return;
+    }
+    if (signal !== 'retry' || !shared.attempt) return;
+    shared.reconnectNow = true;
+    shared.attempt.abort();
+  });
 
   while (!stop.aborted && !ending) {
     const attempt = new AbortController();
@@ -511,6 +547,15 @@ async function run(options: SessionControlStreamOptions, shared: SharedStream): 
           }
           if (typeof frame.epoch === 'string') epoch = frame.epoch;
           if (typeof frame.seq === 'number') seq = frame.seq;
+          if (type === 'kortix.chat.draft') {
+            const draft = chatDraftOf(frame.payload);
+            if (draft) {
+              each(shared, (subscriber) => {
+                if (subscriber.runtime) subscriber.onChatDraft?.(draft);
+              });
+            }
+            continue;
+          }
           // Daemon bookkeeping (`kortix.hello`, `kortix.turn`, `kortix.heartbeat`,
           // `kortix.boot`) is the server's to read, not the reducer's.
           if (!type || type.startsWith('kortix.') || typeof frame.seq !== 'number') continue;
@@ -619,11 +664,14 @@ async function run(options: SessionControlStreamOptions, shared: SharedStream): 
       function done(): void {
         clearTimeout(timer);
         stop.removeEventListener('abort', done);
+        skipBackoff = null;
         resolve();
       }
       stop.addEventListener('abort', done);
+      skipBackoff = done;
     });
   }
+  stopHostSignals();
 }
 
 /** End a stream for good: tell every subscriber, forget the connection, keep the reason. */

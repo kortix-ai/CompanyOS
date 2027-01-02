@@ -60,6 +60,10 @@ const MANAGED_PI_ROUTES: Array<[string, string]> = [
 const allowFor = (routes: Array<[string, string]>, reason: string): AllowEntry[] =>
   routes.map(([method, path]) => ({ method, path, reason }));
 
+/** One reason for both cancel-create routes (KRTX-6067). */
+const CANCEL_CREATE_REASON =
+  "cancels a pending cloud-sandbox session create; no local flow reaches a pending create; covered by apps/api/src/projects/session-lifecycle/__tests__/cancel-create-command.test.ts and create-session-failures.test.ts";
+
 export const uncoveredAllow: AllowEntry[] = [
     ...allowFor(DRIVE_SYNC_ROUTES, DRIVE_SYNC_REASON),
     ...allowFor(MANAGED_PI_ROUTES, MANAGED_PI_REASON),
@@ -315,6 +319,16 @@ export const uncoveredAllow: AllowEntry[] = [
     reason: "the removed marketplace (2026-11-20): a 410 stub (apps/api/src/routes/retired.ts). No flow can declare ALL; RET-1 calls the catalog and sources paths and unit-retired-routes.test.ts covers every row",
   })),
 { method: "POST", path: "/v1/projects/:*/transfer", reason: "project transfer between accounts (KRTX-1747): an end-user settings action, not a browser journey — covered against the real route table by apps/api/src/projects/routes/project-transfer.test.ts (gate order, error mapping), by the real-PostgreSQL movement suite apps/api/src/projects/lib/project-transfer.integration.test.ts (movement, role re-pointing, real-engine non-member deny, classification completeness), and exercised live in the PR sandbox" },
+  {
+    method: "POST",
+    path: "/v1/projects/:*/session-create-commands/cancel",
+    reason: CANCEL_CREATE_REASON,
+  },
+  {
+    method: "POST",
+    path: "/v1/workspaces/:*/session-create-commands/cancel",
+    reason: CANCEL_CREATE_REASON,
+  },
 ];
 
 export const externalRoutes: AllowEntry[] = [

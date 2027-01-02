@@ -18,11 +18,12 @@
  * at once, as the turn the transcript will draw, while the computer boots.
  */
 
-import type { UseSessionResult } from '@kortix/sdk/react';
+import { useSessionPrompts, useSessionWorkingStore, type UseSessionResult } from '@kortix/sdk/react';
 import { useContext, useEffect, type ReactNode } from 'react';
 
 import { cn } from '../../lib/utils';
 import { ProjectScope } from '../../internal/project-scope';
+import { isFirstPromptRow, promptCanStart } from '../composer/queue-projection';
 import { useFirstPromptPreviewStore } from '../composer/stores/session-composer-handoff-store';
 import { ProviderPoolDraftBoundary } from '../overrides/provider-pool-draft-context';
 import { SessionPanelFallback } from '../panel/panel-fallback';
@@ -45,6 +46,8 @@ export interface SessionThreadProps {
   composerPlaceholder?: string;
   /** Drawn on the composer's top edge, joined to it: what the chat is about (an artifact's tab). */
   composerTop?: ReactNode;
+  /** The composer is the Agent chat's one-row box: no agent picker, settings or context ring. For a narrow panel. */
+  composerInline?: boolean;
   /**
    * A quote the host adds to the composer's reply quotes (the card above the
    * input), as a transcript selection's "Reply" does. Each new `id` adds its
@@ -53,12 +56,12 @@ export interface SessionThreadProps {
   quote?: { id: number; text: string } | null;
   /**
    * The first prompt of a session this host just created, as sent. Drawn at
-   * once (the prompt and the agent's Thinking row) while the computer boots,
+   * once while the computer boots,
    * then handed to the transcript without a jump. Pass it only for that
    * fresh session: the transcript draws its prompts from then on.
    */
   firstPrompt?: string;
-  /** `compact`: tighter gutters for a narrow column (a side sheet). Default: the session page's. */
+  /** `compact`: tighter gutters and no minimap, for a narrow column (a side panel). Default: the session page's. */
   density?: 'default' | 'compact';
   className?: string;
 }
@@ -69,6 +72,7 @@ export function SessionThread({
   readOnly = false,
   composerPlaceholder,
   composerTop,
+  composerInline = false,
   quote,
   firstPrompt,
   density = 'default',
@@ -79,6 +83,11 @@ export function SessionThread({
   // The same stand-in the instant session shell hands `SessionChat`: it draws
   // the prompt until its transcript has it, then forgets it.
   const bootPrompt = useFirstPromptPreviewStore((state) => state.previewBySession[sessionId]?.text ?? null) ?? (firstPrompt?.trim() || null);
+  const inbox = useSessionPrompts(projectId, sessionId, { enabled: !!bootPrompt && !runtimeSessionId && !rows && !readOnly });
+  const stoppedHere = useSessionWorkingStore((s) => !!s.aborts[sessionId]);
+  const starting = !readOnly && !stoppedHere && !session.isError && !session.hasPending &&
+    session.stage !== 'failed' && session.stage !== 'stopped' &&
+    promptCanStart(inbox.prompts.find(isFirstPromptRow));
   useEffect(() => {
     if (firstPrompt?.trim()) useFirstPromptPreviewStore.getState().setFirstPromptPreview(sessionId, firstPrompt, []);
   }, [sessionId, firstPrompt]);
@@ -98,9 +107,11 @@ export function SessionThread({
               projectId={projectId}
               sessionState={session}
               hideHeader={hideHeader}
+              hideMinimap={density === 'compact'}
               readOnly={readOnly}
               composerPlaceholder={composerPlaceholder}
               composerTop={composerTop}
+              composerInline={composerInline}
               hostQuote={quote}
             />
           ) : rows ? (
@@ -121,11 +132,12 @@ export function SessionThread({
               sessionId={sessionId}
               composerPlaceholder={composerPlaceholder}
               composerTop={composerTop}
+              composerInline={composerInline}
               readOnly={readOnly}
               transcript={
                 bootPrompt ? (
                   <div className={SESSION_TRANSCRIPT_CLASS}>
-                    <OptimisticTurn text={bootPrompt} deferPreview sessionId={sessionId} />
+                    <OptimisticTurn text={bootPrompt} starting={starting} deferPreview />
                   </div>
                 ) : (
                   <SessionStartingLoader projectId={projectId} sessionId={sessionId} />

@@ -240,3 +240,61 @@ describe('SessionAccessPrompt', () => {
     await act(async () => renderer.unmount());
   });
 });
+
+describe('standing access (kind grant)', () => {
+  const grantAsk = (id: string, title: string): SessionAsk =>
+    ({
+      ...accessAsk(id),
+      id: `grant:${id}`,
+      kind: 'grant',
+      title,
+      access: undefined,
+      grant: { requester_type: 'agent', agent_name: 'example-agent', resource_type: 'connector', resource_id: 'gmail', level: 'use', reason: 'To read the invoices' },
+    }) as SessionAsk;
+
+  test('shows what is asked and why, sends one decision, and the next one follows', () => {
+    const first = grantAsk('g1', 'Example agent asks to use Gmail');
+    const second = grantAsk('g2', 'Example agent asks to use Slack');
+    const docked: boolean[] = [];
+    const view = (asks: SessionAsk[]) => withQuery(<SessionAccessPrompt projectId="project" asks={asks} onDockedChange={(value) => docked.push(value)} />);
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(view([first, second]));
+    });
+    expect(docked.at(-1)).toBe(true);
+    const shown = () => renderer.root.findAllByType('p').map(text);
+    expect(shown()).toEqual(['Example agent asks to use Gmail', 'To read the invoices']);
+
+    act(() => button(renderer, 'Approve').props.onClick());
+    act(() => button(renderer, 'Deny').props.onClick());
+    expect(calls.map((call) => call.variables)).toEqual([{ askId: 'grant:g1', answer: { decision: 'allow' } }]);
+
+    // The list drops it at once; the card stays, buttons off, until the decision lands.
+    act(() => renderer.update(view([second])));
+    expect(shown()[0]).toBe('Example agent asks to use Gmail');
+    expect(button(renderer, 'Approve').props.disabled).toBe(true);
+    act(() => {
+      calls[0]!.callbacks.onSuccess?.();
+      calls[0]!.callbacks.onSettled?.();
+    });
+    expect(shown()[0]).toBe('Example agent asks to use Slack');
+    expect(toasts).toEqual([{ kind: 'success', message: 'Approved', description: undefined }]);
+    act(() => renderer.unmount());
+  });
+
+  test('a refusal says why and leaves the card', () => {
+    const ask = grantAsk('g1', 'Example agent asks to use Gmail');
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(withQuery(<SessionAccessPrompt projectId="project" asks={[ask]} />));
+    });
+    act(() => button(renderer, 'Approve').props.onClick());
+    act(() => {
+      calls[0]!.callbacks.onError?.(new Error('Only a workspace manager can allow it'));
+      calls[0]!.callbacks.onSettled?.();
+    });
+    expect(toasts).toEqual([{ kind: 'error', message: 'Only a workspace manager can allow it' }]);
+    expect(button(renderer, 'Approve').props.disabled).toBe(false);
+    act(() => renderer.unmount());
+  });
+});

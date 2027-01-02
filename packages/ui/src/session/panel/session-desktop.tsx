@@ -36,6 +36,7 @@
 
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
+import { Hint } from '../../primitives/hint';
 import { ButtonGroup } from '../../primitives/button-group';
 import Loading from '../../primitives/loading';
 import { useSandboxProxy } from '../../internal/hooks/use-sandbox-proxy';
@@ -76,6 +77,7 @@ export function SessionDesktop({
   onClose: () => void;
 }) {
   const t = useTranslations('sessionDesktop');
+  const tWhy = useTranslations('fileActions.why');
   const isMobile = useIsMobile();
   const { proxyUrl } = useSandboxProxy();
   const src = usePreviewFrameUrl(DESKTOP_URL, proxyUrl(DESKTOP_URL) ?? DESKTOP_URL, {
@@ -122,7 +124,7 @@ export function SessionDesktop({
     // narrow, so the header never wraps; the button alone still says it.
     <div className="bg-background @container/desktop flex h-full min-h-0 min-w-0 flex-col">
       <div className={cn(SESSION_BAR_CLASS, 'gap-1 px-2')}>
-        <DetailSidebarToggle />
+        <DetailSidebarToggle className="ml-1.5" />
         <MonitorIcon className="text-muted-foreground ml-1 size-3.5 shrink-0" />
         <span className="truncate text-sm font-medium">{t('title')}</span>
         <div className="flex-1" />
@@ -143,6 +145,7 @@ export function SessionDesktop({
           </div>
         )}
         <ButtonGroup className="shrink-0">
+          <Hint side="bottom" label={t('openTab')} disabledReason={live ? null : tWhy('nothingToOpen')}>
           <Button
             variant="secondary"
             size="icon"
@@ -152,6 +155,7 @@ export function SessionDesktop({
           >
             <ArrowSquareOutIcon className="size-3.5" />
           </Button>
+          </Hint>
           <PanelWidthButton isMobile={isMobile} />
           <CloseButton onClose={onClose} />
         </ButtonGroup>

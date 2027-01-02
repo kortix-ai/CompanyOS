@@ -2,13 +2,15 @@
  * Resolving a policy-gated connector call — the one implementation behind every
  * surface a human decides on (the web cards via POST /approvals/:executionId,
  * and the Slack approval card). Authorization is the CALLER's job: each surface
- * proves a human with `mayResolveApproval` / `humanMayResolveApproval` first.
+ * proves a human with `mayResolveApproval` / `humanMayResolveApproval` first, and
+ * for an approve that they hold the call's own permission (`approverMissingAction`).
  */
 import { hiddenSpaceIds, sessionsInSpaces } from '../../shared/space-access';
 import { connectorCalls, connectorHeldCalls, projectSessions, sessionLifecycleCommands } from '@kortix/db';
 import { and, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { APPROVAL_RERUN_WINDOW_MS, approvalNotExpired, isApprovalExpired } from '../../connectors/approval-expiry';
 import { approvalPreviewReviewable } from '../../connectors/args-preview';
+import { approvalRequestLine } from '../../connectors/approval-request-line';
 import { approvalExpiredAuditEvent, approvalResolvedAuditEvent } from '../../connectors/call-audit';
 import { HELD_CALL_QUEUE } from '../../connectors/held-call-store';
 import { enqueueJobs } from '../../shared/job-queue';
@@ -23,6 +25,8 @@ import {
   approvalTargetOf,
   mayResolveApproval,
 } from './approval-authority';
+import { approverMissingAction } from './approval-operation';
+import type { DecidingCaller } from './http-approval-caller';
 
 export type ApprovalDecision = 'approve' | 'deny';
 
@@ -37,6 +41,8 @@ export interface PendingApprovalRow {
   resolvedAt: Date | null;
   resultSummary: unknown;
   expiresAt: Date | null;
+  /** When the session asked: the resume text names it. */
+  createdAt: Date;
 }
 
 /** The one pending-approval column list: a new column cannot drift between
@@ -52,6 +58,7 @@ const PENDING_APPROVAL_COLUMNS = {
   resolvedAt: connectorCalls.resolvedAt,
   resultSummary: connectorCalls.resultSummary,
   expiresAt: connectorCalls.expiresAt,
+  createdAt: connectorCalls.createdAt,
 };
 
 export async function loadApprovalRow(
@@ -83,14 +90,25 @@ export async function approvalTargetSession(
   return approvalTargetOf(row, session);
 }
 
-/** The prompt that tells the agent what the human decided — and what they said. */
-export function approvalResumeText(actionPath: string, decision: ApprovalDecision, note: string): string {
+/**
+ * The prompt that tells the agent how a person decided its pending call. It
+ * names when the session asked and the redacted arguments, so an agent whose
+ * script made the call can tell which call it is.
+ */
+export function approvalResumeText(
+  row: Pick<PendingApprovalRow, 'actionPath' | 'createdAt' | 'resultSummary'>,
+  decision: ApprovalDecision,
+  note: string,
+): string {
+  const request = approvalRequestLine(row);
+  const asked = request ? `\n${request}` : '';
+  const fromApprover = note ? `\n\nMessage from the approver:\n${note}` : '';
   if (decision === 'approve') {
-    return `Your pending approval to run ${actionPath} was approved. It has not run yet: repeat the exact same call now (same arguments and account), and it runs once. The approval lapses ${APPROVAL_RERUN_WINDOW_MS / 60_000} minutes after the decision.${note ? `\n\nMessage from the approver:\n${note}` : ''}`;
+    return `Your pending approval to run ${row.actionPath} was approved. It has not run yet: repeat the exact same call now (same arguments and account), and it runs once. The approval lapses ${APPROVAL_RERUN_WINDOW_MS / 60_000} minutes after the decision.${asked}${fromApprover}`;
   }
   return note
-    ? `Your request to run ${actionPath} was denied. Message from the approver:\n${note}`
-    : `Your request to run ${actionPath} was denied — continue without it.`;
+    ? `Your request to run ${row.actionPath} was denied.${asked}${fromApprover}`
+    : `Your request to run ${row.actionPath} was denied — continue without it.${asked}`;
 }
 
 export function normalizeApprovalNote(value: unknown): string {
@@ -154,7 +172,7 @@ export async function decideConnectorApproval(input: {
           accountId: input.accountId,
           sessionId: row.sessionId,
           actorUserId: input.actorUserId,
-          text: approvalResumeText(row.actionPath, decision, note),
+          text: approvalResumeText(row, decision, note),
           executionId: row.executionId,
           availableAt: new Date(),
           idempotencyKey: `approval-resume:${row.executionId}`,
@@ -270,7 +288,8 @@ export async function decideConnectorApproval(input: {
 
 type ResolveApprovalResult =
   | { outcome: DecideOutcome | 'not_found' }
-  | { outcome: 'forbidden'; reason: ApprovalRefusal };
+  | { outcome: 'forbidden'; reason: ApprovalRefusal }
+  | { outcome: 'forbidden'; reason: 'approver_lacks_permission'; action: string };
 
 /**
  * Load, gate and decide one pending call for a human caller: the checks every
@@ -283,7 +302,7 @@ export async function resolveApprovalAs(input: {
   executionId: string;
   decision: ApprovalDecision;
   note: string;
-  caller: ApprovalCaller;
+  caller: DecidingCaller;
   auditSource: string;
   updateStaleCard?: (row: PendingApprovalRow) => Promise<void>;
 }): Promise<ResolveApprovalResult> {
@@ -304,6 +323,8 @@ export async function resolveApprovalAs(input: {
     targetSessionCreatedBy: target.createdBy,
   });
   if (!verdict.allowed) return { outcome: 'forbidden', reason: verdict.reason };
+  const missing = input.decision === 'approve' ? await approverMissingAction(input.caller.actor, input.projectId, row.actionPath) : null;
+  if (missing) return { outcome: 'forbidden', reason: 'approver_lacks_permission', action: missing };
   const outcome = await decideConnectorApproval({
     projectId: input.projectId,
     accountId: input.accountId,

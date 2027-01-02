@@ -113,13 +113,18 @@ export function requestedPromptManagedModelId(
 // `requestedPromptAgent`, it reads the body as JSON whatever its
 // `content-type` says.
 export function bodyWithoutPromptAgent(body: ArrayBuffer | undefined): ArrayBuffer | undefined {
+  return withPromptAgent(body, undefined);
+}
+
+/** The body naming `agent` (undefined: none). A body that is not JSON stays as it is. */
+export function withPromptAgent(body: ArrayBuffer | undefined, agent: string | undefined): ArrayBuffer | undefined {
   if (!body) return body;
   try {
     const parsed = JSON.parse(new TextDecoder().decode(body)) as {
       agent?: unknown;
     };
-    if (!('agent' in parsed)) return body;
-    parsed.agent = undefined;
+    if (!agent && !('agent' in parsed)) return body;
+    parsed.agent = agent;
     return new TextEncoder().encode(JSON.stringify(parsed)).buffer;
   } catch {
     return body;

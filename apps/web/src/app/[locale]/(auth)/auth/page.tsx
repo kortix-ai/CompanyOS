@@ -167,8 +167,8 @@ function AuthContent() {
       // Do not fall through to the web dashboard on that second pass: it can
       // cancel the native handoff before the OS claims the app link.
       if (hasStartedMobileHandoff.current) return;
-      // The tokens the app needs live in the HttpOnly cookie: the server
-      // reads them and redirects to the hand-off URL (`/api/auth/mobile-handoff`).
+      // The session lives in the HttpOnly cookie: the server reads it and
+      // redirects to the hand-off URL with a one-time code (`/api/auth/mobile-handoff`).
       hasStartedMobileHandoff.current = true;
       const handoff = new URL('/api/auth/mobile-handoff', window.location.origin);
       handoff.searchParams.set('state', mobileCallbackState);

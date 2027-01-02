@@ -12,6 +12,7 @@ const roster = (enabled: string[], defaultAgent: string | null): DeclaredAgentRo
 
 function deps(r: DeclaredAgentRoster, ownerMay = true) {
   return {
+    savedAgent: async (): Promise<string | null> => session.agentName,
     commitAt: async () => 'c'.repeat(40),
     loadRoster: async () => r,
     ownerMayUseAgent: mock(async () => ownerMay),
@@ -20,6 +21,12 @@ function deps(r: DeclaredAgentRoster, ownerMay = true) {
 }
 
 describe('agentForNewBox', () => {
+  test('a switch saved after the caller read the session decides the agent of the box', async () => {
+    const d = { ...deps(roster(['worker', 'analyst'], 'worker')), savedAgent: async () => 'analyst' };
+    expect(await agentForNewBox(project, session, d)).toBe('analyst');
+    expect(d.repoint).not.toHaveBeenCalled();
+  });
+
   test('re-points a dropped agent to the declared default before the box is built', async () => {
     const d = deps(roster(['analyst'], 'analyst'));
     expect(await agentForNewBox(project, session, d)).toBe('analyst');

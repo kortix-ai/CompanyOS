@@ -154,9 +154,19 @@ function Sidebar({
           duration. Docking is a one-frame layout change instead. */}
       {railed ? (
         // Fixed at the window's left edge, above the panel (z-50 over its z-40)
-        // so the panel slides out underneath it.
-        <div data-slot="sidebar-rail-column" className="bg-background border-border fixed inset-y-0 left-0 z-50 hidden w-(--sidebar-rail-width) border-r md:flex">
+        // so the panel slides out underneath it. Its hairline starts below the
+        // desktop window-control band (0 on the web): the macOS traffic lights
+        // straddle the rail's edge, so a full-height line cut between them.
+        <div
+          data-slot="sidebar-rail-column"
+          className="bg-background after:border-border fixed inset-y-0 left-0 z-50 hidden w-(--sidebar-rail-width) after:absolute after:top-(--kx-titlebar-inset,0px) after:right-0 after:bottom-0 after:w-0 after:border-r md:flex"
+        >
           {rail}
+          {/* The rounded top-left corner of the page beside the rail, under the desktop
+              window-control band. Desktop only: drawn by `.kx-rail-corner` in apps/web globals.css. */}
+          <span aria-hidden data-slot="sidebar-rail-corner" className="kx-rail-corner">
+            <span />
+          </span>
         </div>
       ) : null}
       <div

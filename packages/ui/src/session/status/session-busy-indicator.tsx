@@ -2,28 +2,12 @@
 
 import { AnimatePresence, m } from 'motion/react';
 import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
-import { useEffect, useState } from 'react';
 
 import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import { TextShimmer } from '../../primitives/text-shimmer';
 import { cn } from '../../lib/utils';
 
 const DEFAULT_STATUS = 'Thinking';
-
-const AMBIENT_MESSAGES = [
-  'Reading the context',
-  'Working through the problem',
-  'Tracing the logic',
-  'Checking the details',
-  'Weighing the options',
-  'Pulling it together',
-  'Verifying the approach',
-  'Mapping the next step',
-  'Drafting the response',
-  'Polishing the answer',
-] as const;
-
-const AMBIENT_HOLD_MS = 4000;
 
 const ROLL_SWAP = {
   initial: { transform: 'translateY(100%)', opacity: 0 },
@@ -43,7 +27,6 @@ export function SessionBusyIndicator({
   statusText,
   elapsedLabel,
   retryLabel,
-  ambient = false,
   sessionId,
   glyph,
   className,
@@ -57,7 +40,6 @@ export function SessionBusyIndicator({
    */
   elapsedLabel?: string;
   retryLabel?: string;
-  ambient?: boolean;
   /**
    * Keys the dot-matrix glyph: each session hashes to its own variant
    * (`SessionDotMatrix`), stable for that session's whole life. Session-less
@@ -74,33 +56,13 @@ export function SessionBusyIndicator({
   const status = statusText?.trim();
   const elapsed = elapsedLabel?.trim();
 
-  const [ambientIdx, setAmbientIdx] = useState(() =>
-    Math.floor(Math.random() * AMBIENT_MESSAGES.length),
-  );
-
-  const useAmbient = ambient && !isRetrying && !status;
-  useEffect(() => {
-    if (!useAmbient) return;
-    const id = setInterval(() => {
-      setAmbientIdx((i) => (i + 1) % AMBIENT_MESSAGES.length);
-    }, AMBIENT_HOLD_MS);
-    return () => clearInterval(id);
-  }, [useAmbient]);
-
-  const label =
-    retryText ||
-    status ||
-    (useAmbient ? AMBIENT_MESSAGES[ambientIdx % AMBIENT_MESSAGES.length] : DEFAULT_STATUS);
+  const label = retryText || status || DEFAULT_STATUS;
   const swap = reduceMotion ? FADE_SWAP : ROLL_SWAP;
 
   return (
     <m.div
       role="status"
-      // `role="status"` implies aria-live="polite". The ambient filler rotates
-      // on a 4s timer and carries no information, so it is muted — otherwise a
-      // screen reader re-reads a new phrase every 4 seconds for the whole turn.
-      // A real status or retry label still announces.
-      aria-live={useAmbient ? 'off' : 'polite'}
+      aria-live="polite"
       data-testid="session-busy-indicator"
       className={cn(
         'text-muted-foreground flex w-full min-w-0 items-center gap-1.5 py-0.5 text-xs',

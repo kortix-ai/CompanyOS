@@ -166,6 +166,12 @@ async function sessionBox(c: Context): Promise<{ loaded: Loaded; sessionId: stri
   return { loaded, sessionId };
 }
 
+/** The handoff a take-over or release names, or null. */
+async function handoffIdOf(c: Context): Promise<string | null> {
+  const { handoff_id } = await readJsonObject(c);
+  return typeof handoff_id === 'string' && handoff_id ? handoff_id.slice(0, 128) : null;
+}
+
 /** The project and the session, for a person, with the flag on. */
 async function personSession(
   c: Context,
@@ -398,7 +404,18 @@ export function registerSessionBrowserRoutes(): void {
       description:
         'The agent’s input, navigation and tab changes are held (it can still read the page) and you get a `drive` live link: tabs, an address bar, mouse and keyboard. Ends with release, or after 30 minutes. Session owner or workspace manager.',
       ...auth,
-      request: { params: sessionParams },
+      request: {
+        params: sessionParams,
+        body: {
+          content: {
+            'application/json': {
+              schema: lenientBody({
+                handoff_id: z.string().optional().openapi({ description: 'Take control only within this request of the agent (`request.id` of the status); 409 `session_browser_request_ended` once it no longer waits.' }),
+              }),
+            },
+          },
+        },
+      },
       responses: {
         200: json(z.object({ live_url: z.string(), expires_at: z.string(), handoff_id: z.string().nullable() }), 'You have control'),
         ...errors(403, 404, 409, 502),
@@ -407,9 +424,11 @@ export function registerSessionBrowserRoutes(): void {
     async (c) => {
       const person = await personSession(c as never, 'lifecycle');
       if ('refusal' in person) return person.refusal as never;
+      const handoffId = await handoffIdOf(c);
       c.header('Cache-Control', 'no-store');
       try {
-        return c.json(await takeOverSessionBrowser({ projectId: person.loaded.row.projectId, sessionId: person.sessionId, mayUseAccount: person.mayUseAccount }),
+        return c.json(
+          await takeOverSessionBrowser({ projectId: person.loaded.row.projectId, sessionId: person.sessionId, mayUseAccount: person.mayUseAccount, handoffId }),
           200,
         );
       } catch (error) {
@@ -439,8 +458,7 @@ export function registerSessionBrowserRoutes(): void {
     async (c) => {
       const person = await personSession(c as never, 'lifecycle');
       if ('refusal' in person) return person.refusal as never;
-      const body = await readJsonObject(c);
-      const handoffId = typeof body.handoff_id === 'string' && body.handoff_id ? body.handoff_id.slice(0, 128) : null;
+      const handoffId = await handoffIdOf(c);
       try {
         return c.json(
           await releaseSessionBrowser({

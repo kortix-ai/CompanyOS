@@ -6,12 +6,9 @@ import { DesktopChrome } from '@/components/desktop/desktop-chrome';
 import { ThemeProvider } from '@/components/home/theme-provider';
 import { I18nProvider } from '@/components/i18n-provider';
 import { KortixProjectScope } from '@/components/kortix-project-scope';
-import { LazyMotionProvider } from '@/components/lazy-motion-provider';
 import { RootClientHosts, RootQueryHosts } from '@/components/root-client-hosts';
 import { IconProvider } from '@kortix/ui/icon-provider';
-import { TooltipProvider } from '@kortix/ui/tooltip';
-import { MfaStepUpProvider } from '@/features/auth/mfa-step-up';
-import { SsoRequiredProvider } from '@/features/auth/sso-required';
+import { SecurityPromptHosts } from '@/features/auth/security-prompt-hosts';
 import { BrandingProvider } from '@kortix/ui/internal/branding/branding-provider';
 import { RequestDemoProvider } from '@/features/contact/request-demo-provider';
 import { AuthProvider } from '@/features/providers/auth-provider';
@@ -40,7 +37,6 @@ import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import { Toaster } from 'sonner';
 
-import { TurnAttentionBadge } from '@/components/turn-attention-badge';
 import { roobert } from '../(system)/fonts/roobert';
 import { roobertMono } from '../(system)/fonts/roobert-mono';
 import '../globals.css';
@@ -370,12 +366,16 @@ export default async function RootLayout({
 
       </head>
 
-      {/* suppressHydrationWarning silences Grammarly et al. injecting
+      {/* `min-h-dvh`, not `min-h-screen`: on a phone `100vh` is the window with
+          the address bar hidden, so a page as tall as the window could still
+          scroll away by the height of that bar.
+
+          suppressHydrationWarning silences Grammarly et al. injecting
           `data-gr-*` attributes onto <body> before React hydrates. The
           warning is purely cosmetic but pollutes the dev overlay. */}
       <body
         translate="no"
-        className="notranslate text-foreground bg-background min-h-screen w-full scroll-smooth font-sans font-medium tracking-normal antialiased"
+        className="notranslate text-foreground bg-background min-h-dvh w-full scroll-smooth font-sans font-medium tracking-normal antialiased"
         suppressHydrationWarning
       >
         <ThemeProvider
@@ -384,68 +384,57 @@ export default async function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <LazyMotionProvider>
-            <IconProvider>
-              <TooltipProvider>
-                <AuthProvider>
-                  <I18nProvider initialLocale={htmlLang}>
-                    {/* Publishes the App Router to packages/ui/src/internal/lib/navigation/router-bridge so
-                    stores and error handlers navigate softly instead of
-                    reloading the document. */}
-                    <RouterBridge />
-                    <BrowserNoiseGuard />
-                    {/* A file dropped outside every drop zone would replace the
-                    page with the file and lose unsent attachments. */}
-                    <FileDropGuard />
-                    <TurnAttentionBadge />
-                    <DesktopChrome />
-                    {/* The window's one Back: every screen gets an exit on the
-                    desktop shell unless its shell navigates already. */}
-                    <DesktopBackButton />
-                    {AgentationDev && <AgentationDev />}
-                    <ReactQueryProvider>
-                      <Toaster />
-                      {/* Global "Request a demo" qualifier modal — mounted once here
-                      so a public-site CTA can open it via useRequestDemo(). In
-                      the signed-in app, "Talk to sales" is one click
-                      (features/billing/use-enterprise-sales.ts). */}
-                      {/* Organization branding (Enterprise): the active
-                      account's own logo / icon / favicon / product name.
-                      Reads the shared account-list query, so it sits inside
-                      ReactQueryProvider and above everything that renders a
-                      KortixLogo. `instanceBranding` is the self-host
-                      instance's own, for signed-out pages and accounts
-                      without branding. */}
-                      <BrandingProvider instanceBranding={instanceBranding}>
-                        <RequestDemoProvider>
-                          {/* Account-wide MFA: catches the SDK's kortix:mfa-required
-                          event (coded 403) and walks the user through a TOTP
-                          step-up so the retried action passes the IAM gate. */}
-                          <MfaStepUpProvider>
-                            {/* SSO only: catches kortix:sso-required (coded 403)
-                            and offers to sign out and sign in through the IdP. */}
-                            <SsoRequiredProvider>
-                              <KortixProjectScope>{children}</KortixProjectScope>
-                            </SsoRequiredProvider>
-                          </MfaStepUpProvider>
-                        </RequestDemoProvider>
-                      </BrandingProvider>
-                      {/* Maintenance banner, fallback file preview, act-as
-                      banner: they read React Query, so they mount inside
-                      ReactQueryProvider. Each loads after hydration. */}
-                      <RootQueryHosts />
-                    </ReactQueryProvider>
-                    {process.env.NEXT_PUBLIC_GTM_ID && (
-                      <GoogleTagManager gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
-                    )}
-                    {/* Desktop URL prompt, analytics, trackers, localhost link
-                    interceptor — each a post-hydration dynamic chunk. */}
-                    <RootClientHosts vercel={process.env.VERCEL === '1'} />
-                  </I18nProvider>
-                </AuthProvider>
-              </TooltipProvider>
-            </IconProvider>
-          </LazyMotionProvider>
+          <IconProvider>
+            <AuthProvider>
+              <I18nProvider initialLocale={htmlLang}>
+                {/* Publishes the App Router to packages/ui/src/internal/lib/navigation/router-bridge so
+                stores and error handlers navigate softly instead of
+                reloading the document. */}
+                <RouterBridge />
+                <BrowserNoiseGuard />
+                {/* A file dropped outside every drop zone would replace the
+                page with the file and lose unsent attachments. */}
+                <FileDropGuard />
+                <DesktopChrome />
+                {/* The window's one Back: every screen gets an exit on the
+                desktop shell unless its shell navigates already. */}
+                <DesktopBackButton />
+                {AgentationDev && <AgentationDev />}
+                <ReactQueryProvider>
+                  <Toaster />
+                  {/* Global "Request a demo" qualifier modal — mounted once here
+                  so a public-site CTA can open it via useRequestDemo(). In
+                  the signed-in app, "Talk to sales" is one click
+                  (features/billing/use-enterprise-sales.ts). */}
+                  {/* Organization branding (Enterprise): the active
+                  account's own logo / icon / favicon / product name.
+                  Reads the shared account-list query, so it sits inside
+                  ReactQueryProvider and above everything that renders a
+                  KortixLogo. `instanceBranding` is the self-host
+                  instance's own, for signed-out pages and accounts
+                  without branding. */}
+                  <BrandingProvider instanceBranding={instanceBranding}>
+                    <RequestDemoProvider>
+                      <KortixProjectScope>{children}</KortixProjectScope>
+                      {/* Account-wide MFA and SSO: catch the SDK's coded 403
+                      events and load the prompt the account asks for. */}
+                      <SecurityPromptHosts />
+                    </RequestDemoProvider>
+                  </BrandingProvider>
+                  {/* Maintenance banner, fallback file preview, act-as
+                  banner: they read React Query, so they mount inside
+                  ReactQueryProvider. Each loads after hydration. */}
+                  <RootQueryHosts />
+                </ReactQueryProvider>
+                {process.env.NEXT_PUBLIC_GTM_ID && (
+                  <GoogleTagManager gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
+                )}
+                {/* Desktop URL prompt, analytics, trackers, localhost link
+                interceptor — each a post-hydration dynamic chunk. */}
+                <RootClientHosts vercel={process.env.VERCEL === '1'} />
+              </I18nProvider>
+            </AuthProvider>
+          </IconProvider>
         </ThemeProvider>
         <div id="portal" className="fixed top-0 left-0 z-40" />
       </body>

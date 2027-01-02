@@ -19,10 +19,10 @@
 
 import type { FileContent } from './types';
 import { attachmentMime } from '../lib/attachment-mime';
-import { readDriveFile, stripTrailingSlashes, type SessionDrive } from '@kortix/sdk';
+import { ApiError, readDriveFile, stripTrailingSlashes, type SessionDrive } from '@kortix/sdk';
 import { sessionDrivesQueryOptions } from '@kortix/sdk/react';
-import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { useLayoutEffect } from 'react';
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 
 export interface SessionDriveFile {
   driveId: string;
@@ -64,7 +64,16 @@ export function resolveSessionDriveFile(
   return { driveId: best.driveId, path: `${stripTrailingSlashes(best.subdir)}${rest}` || '/' };
 }
 
-interface DriveFilesScope {
+/** The path a session with these mounts reads the Drive file `path` at (`/drives/me/a.gif`), or null: it mounts no folder that holds it. Pure. */
+export function sessionPathOfDriveFile(path: string, mounts: readonly DriveMount[]): string | null {
+  for (const mount of mounts) {
+    const root = stripTrailingSlashes(mount.subdir);
+    if (path.startsWith(`${root}/`)) return `${stripTrailingSlashes(mount.mountPath)}${path.slice(root.length)}`;
+  }
+  return null;
+}
+
+export interface DriveFilesScope {
   projectId: string;
   /** The session whose mounts name the folders; null: none is open. */
   sessionId: string | null;
@@ -75,6 +84,45 @@ interface DriveFilesScope {
 
 let scope: DriveFilesScope | null = null;
 
+function hasSession(current: DriveFilesScope | null): current is DriveFilesScope & { sessionId: string } {
+  return !!current?.sessionId;
+}
+
+/** The open session the file client resolves its paths against, or null (none is open: no session page, an Agent chat). */
+export function sessionFilesScope(current: DriveFilesScope | null = scope): (DriveFilesScope & { sessionId: string }) | null {
+  return hasSession(current) ? current : null;
+}
+
+/**
+ * The scope the file client resolves paths against now. A file operation that
+ * awaits takes it once, at its start, and keeps it: the page can switch to
+ * another session while it awaits.
+ */
+export function currentFilesScope(): DriveFilesScope | null {
+  return scope;
+}
+
+/**
+ * The open session changed while a file operation awaited: what is left of it
+ * would reach the other session, so it stopped there. No status: the explorer
+ * reads a 409 as "already exists". A read retry never clears it (`shouldRetryFileRead`).
+ */
+export class FilesScopeChangedError extends Error {
+  constructor() {
+    super('You switched sessions before this finished, so it stopped. Nothing else was changed.');
+    this.name = 'FilesScopeChangedError';
+  }
+}
+
+/**
+ * Refuses ({@link FilesScopeChangedError}) once the page shows another session
+ * than `owner`. Before a step that resolves the active runtime (a box call),
+ * which belongs to the session the page shows now.
+ */
+export function assertFilesScope(owner: DriveFilesScope | null): void {
+  if (scope?.projectId !== owner?.projectId || scope?.sessionId !== owner?.sessionId) throw new FilesScopeChangedError();
+}
+
 /**
  * Make `next` the session drive paths resolve against; returns its undo. The
  * undo restores the scope it replaced: a review item's files open over a
@@ -83,9 +131,33 @@ let scope: DriveFilesScope | null = null;
 export function setSessionDriveFilesScope(next: DriveFilesScope): () => void {
   const previous = scope;
   scope = next;
+  notifyScope();
   return () => {
-    if (scope === next) scope = previous;
+    if (scope !== next) return;
+    scope = previous;
+    notifyScope();
   };
+}
+
+const scopeListeners = new Set<() => void>();
+function notifyScope() {
+  for (const listener of scopeListeners) listener();
+}
+function subscribeScope(listener: () => void) {
+  scopeListeners.add(listener);
+  return () => scopeListeners.delete(listener);
+}
+/** `<projectId>/<sessionId>` of the open session the file client reads, '' outside one. */
+export const filesScopeId = () => (hasSession(scope) ? `${scope.projectId}/${scope.sessionId}` : '');
+
+/** {@link currentFilesScope}, re-rendering when it changes. */
+export function useCurrentFilesScope(): DriveFilesScope | null {
+  return useSyncExternalStore(subscribeScope, currentFilesScope, currentFilesScope);
+}
+
+/** {@link filesScopeId}, re-rendering when it changes. */
+export function useSessionFilesScopeId(): string {
+  return useSyncExternalStore(subscribeScope, filesScopeId, filesScopeId);
 }
 
 /** Make the open session's mounts the ones drive paths resolve against. */
@@ -104,25 +176,49 @@ export function SessionDriveFilesScope({ projectId, sessionId, knownMounts }: Pi
 }
 
 /**
- * The drive file behind `filePath` in the open session, or null when the path
- * is not under one of its mounts (or no session is open). Only a path under
- * `/drives` costs a lookup, and that one is the cached mounts query.
+ * The drive file behind `filePath` in `current` (the scope the read took at its start; omitted: the open one),
+ * or null when the path is not a drive path (or no page scope is open). Only a path under `/drives` costs a
+ * lookup, and that one is the cached mounts query.
+ *
+ * `/drives/…` is only ever a mount, and the session's computer does not serve it: a lookup that fails, or a
+ * folder this session does not mount, throws. A null would send the read to the computer, which refuses it
+ * or, asleep, never answers. The relative `drives/…` can also be a workspace folder: null when no mount has it.
  */
-export async function sessionDriveFileFor(filePath: string): Promise<SessionDriveFile | null> {
-  const current = scope;
+export async function sessionDriveFileFor(filePath: string, current: DriveFilesScope | null = scope): Promise<SessionDriveFile | null> {
   if (!current || !sessionDriveMountPath(filePath)) return null;
+  let failure: unknown = null;
   if (current.knownMounts) {
-    const known = resolveSessionDriveFile(filePath, await current.knownMounts().catch(() => []));
-    if (known) return known;
+    try {
+      const known = resolveSessionDriveFile(filePath, await current.knownMounts());
+      if (known) return known;
+    } catch (error) {
+      failure = error;
+    }
   }
-  if (!current.sessionId) return null;
-  const { queryKey, queryFn, staleTime } = sessionDrivesQueryOptions(current.projectId, current.sessionId, true);
-  try {
+  if (current.sessionId) {
+    const { queryKey, queryFn, staleTime } = sessionDrivesQueryOptions(current.projectId, current.sessionId, true);
     const mounts = await current.queryClient.fetchQuery({ queryKey, queryFn, staleTime });
-    return resolveSessionDriveFile(filePath, mounts.drives);
-  } catch {
-    return null;
+    const file = resolveSessionDriveFile(filePath, mounts.drives);
+    if (file) return file;
   }
+  if (failure) throw failure;
+  if (!filePath.trim().startsWith('/')) return null;
+  throw new ApiError('This session does not have that Drive folder.', { status: 403, code: 'drive_not_mounted' });
+}
+
+/** {@link sessionDriveFileFor} as a query, in `owner`'s session, else the open one. Idle for a path that is not in Drive. */
+export function useSessionDriveFile(filePath: string | null, owner?: { projectId: string; sessionId: string }) {
+  const queryClient = useQueryClient();
+  const open = useCurrentFilesScope();
+  const current = owner ? { ...owner, queryClient } : open;
+  const query = useQuery({
+    queryKey: ['drive-file-link', current?.projectId, current?.sessionId, filePath],
+    queryFn: () => sessionDriveFileFor(filePath ?? '', current),
+    enabled: !!current && sessionDriveMountPath(filePath) !== null,
+    staleTime: Infinity,
+    retry: false,
+  });
+  return { ...query, projectId: current?.projectId };
 }
 
 /**
@@ -150,10 +246,10 @@ function typedAsText(type: string): boolean {
 /** Bytes as the viewer's content shape: UTF-8 text when they are, base64 otherwise. */
 export async function blobToFileContent(blob: Blob): Promise<FileContent> {
   const limit = typedAsText(blob.type) ? TYPED_TEXT_LIMIT : TEXT_LIMIT;
-  const head = new Uint8Array(await blob.slice(0, limit + 1).arrayBuffer());
-  if (head.length <= limit) {
+  // A PDF can be entirely ASCII, but the PDF viewer expects base64 bytes.
+  if (blob.type !== 'application/pdf' && blob.size <= limit) {
     try {
-      return { type: 'text', content: new TextDecoder('utf-8', { fatal: true }).decode(head) };
+      return { type: 'text', content: new TextDecoder('utf-8', { fatal: true }).decode(await blob.arrayBuffer()) };
     } catch {
       // Not text: fall through to base64.
     }

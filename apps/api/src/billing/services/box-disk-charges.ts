@@ -52,6 +52,7 @@ import { PLATINUM_LIST_PRICE_MICROS } from '../../platform/providers/compute-rat
 import { providerBoxBelongsToThisInstance } from '../../platform/providers/platinum';
 import { sandboxOwnershipMarker } from '../../platform/sandbox-ownership';
 import { db } from '../../shared/db';
+import { accountsView, projectsView } from '../../workspaces/rows';
 import { listPlatinumSandboxesInState } from '../../shared/platinum-list';
 import { STORAGE_ROW_COLUMNS, type StorageSettleDeps, chargeStorageRow, tally, toStoredRow } from './storage-charge-row';
 import type { StorageOwner } from './storage-owners';
@@ -514,6 +515,36 @@ export async function resolveBoxOwners(boxIds: string[]): Promise<Map<string, Bo
     for (const b of browserBoxes) {
       if (!b.externalId || owners.has(b.externalId)) continue;
       owners.set(b.externalId, { ...base, accountId: b.accountId, projectId: b.projectId, sessionId: b.sessionId, kortixSandboxId: b.runId });
+    }
+  }
+  return withLiveOwners(owners);
+}
+
+/**
+ * A box row keeps its account and workspace ids after either is deleted. Its
+ * disk is then Kortix's own cost (`owner_gone`), never a charge to a deleted
+ * owner. Before this, the charge row's foreign keys refused the insert on
+ * every tick, and the box was never metered.
+ */
+async function withLiveOwners(owners: Map<string, BoxOwner>): Promise<Map<string, BoxOwner>> {
+  const ids = (pick: (o: BoxOwner) => string | null) =>
+    [...new Set([...owners.values()].map(pick).filter((id): id is string => !!id))];
+  const accountIds = ids((o) => o.accountId);
+  const projectIds = ids((o) => o.projectId);
+  const liveAccounts = new Set<string>();
+  // Every project row has its workspace twin (same id): one read covers both foreign keys.
+  const liveProjects = new Set<string>();
+  for (const chunk of chunks(accountIds)) {
+    for (const r of await db.select({ id: accountsView.accountId }).from(accountsView).where(inArray(accountsView.accountId, chunk))) liveAccounts.add(r.id);
+  }
+  for (const chunk of chunks(projectIds)) {
+    for (const r of await db.select({ id: projectsView.projectId }).from(projectsView).where(inArray(projectsView.projectId, chunk))) liveProjects.add(r.id);
+  }
+  for (const [boxId, owner] of owners) {
+    if (!owner.accountId) continue;
+    const projectGone = owner.projectId !== null && !liveProjects.has(owner.projectId);
+    if (!liveAccounts.has(owner.accountId) || projectGone) {
+      owners.set(boxId, { ...UNATTRIBUTED_BOX, kortixSandboxId: owner.kortixSandboxId });
     }
   }
   return owners;

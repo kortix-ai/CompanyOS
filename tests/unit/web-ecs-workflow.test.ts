@@ -216,7 +216,7 @@ describe('web ECS migration', () => {
     expect(body).toMatch(/is not serving \/v1\/health/);
     expect(body).toMatch(/exit 1/);
     // And the re-point must still come after the probe, never before it.
-    expect(body.indexOf('/v1/health')).toBeLessThan(body.indexOf('wrangler@4 deploy'));
+    expect(body.indexOf('/v1/health')).toBeLessThan(body.indexOf('wrangler@4.34.0 deploy'));
   });
 
   it('keeps a preview environment alive until its branch is deleted', () => {
@@ -283,7 +283,7 @@ describe('web ECS migration', () => {
       // A direct `vercel deploy` would build on Vercel again.
       expect(workflow).not.toMatch(/vercel(@[\w.]+)? (deploy|build|redeploy)\b/);
     }
-    expect(workflows[0]).toContain('npx vercel alias set "$url" "$WEB_HOST"');
+    expect(workflows[0]).toContain('npx --yes vercel@65.14.0 alias set "$url" "$WEB_HOST"');
   });
 
   it('deploys the prod Vercel frontend only after the API serves the release', () => {
@@ -408,7 +408,7 @@ describe('web ECS migration', () => {
     expect(vercelJob).toContain('SOURCE_SHA: ${{ needs.preflight.outputs.sha }}');
     // The same job aliases the host the browser shards drive, so the SHA it
     // stamps is the SHA the gate reads back.
-    expect(vercelJob).toContain('vercel alias set "$url" "$WEB_HOST"');
+    expect(vercelJob).toContain('vercel@65.14.0 alias set "$url" "$WEB_HOST"');
   });
 
   /**

@@ -498,6 +498,26 @@ describe('asset saves', () => {
     expect(store.getState().html).not.toContain('assets/aa-big.png');
   });
 
+  test('full storage refuses an asset: the deck keeps the image, the saver gets the refusal, the next try sends it', async () => {
+    let full = true;
+    const FULL = { status: 403, code: 'storage_limit_exceeded', details: { limit: 'project_bytes', max: 50, used: 50, requested: 2 } };
+    const { store, uploads, puts, refused, write, entryHtml } = rig((files) =>
+      full && files.includes('assets/aa-img.png') ? FULL : null,
+    );
+    uploads.add('assets/aa-img.png', bytes('img'));
+    store.getState().insertElements(IMG('assets/aa-img.png'));
+    const html = store.getState().html;
+    // Not the image's fault: the doc saver holds the edit, shows the banner and tries again.
+    await expect(write(html, 'v1')).rejects.toBe(FULL);
+    expect(refused).toEqual([]);
+    expect(store.getState().html).toBe(html);
+    expect(uploads.pendingIn(html)).toEqual(['assets/aa-img.png']);
+    full = false;
+    expect(await write(html, 'v1')).toBe('v2');
+    expect(entryHtml(puts.at(-1)!)).toContain('assets/aa-img.png');
+    expect(uploads.pendingIn(html)).toEqual([]);
+  });
+
   test('refused → undo: no undo step shows the refused image; undo reaches the edit before the insert', async () => {
     const { store, uploads, write, entryHtml, puts } = rig((files) =>
       files.includes('assets/aa-big.png') ? TOO_LARGE : null,

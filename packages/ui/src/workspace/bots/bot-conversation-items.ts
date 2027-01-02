@@ -1,9 +1,13 @@
-import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotRun, type BotRunStep, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
+import type { OrbState } from 'thinking-orbs';
+import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotMessageOrigin, type BotRun, type BotRunStep, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
 import type { KortixSendError } from '@kortix/sdk/react';
-import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles } from '@kortix/shared';
+import { fileTagBlocks, isBotHandoff, parseApprovalNotice, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles, stripReferenceBlocks, type ApprovalNotice } from '@kortix/shared';
 
-import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
+import { stripKortixSystemTags, withoutReviewMark } from '../../internal/lib/utils/kortix-system-tags';
 import { separateGenuiClosers, splitGenui } from '../../markdown/code/genui-fence';
+import { fileParts, shownResults } from './bot-media';
+import type { ReplySession } from './reply-sessions';
+import { withFileNames } from './person-text';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
 
 /**
@@ -22,6 +26,8 @@ import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '.
  *           its goal, its status and how long it has run (`withTasks`)
  *   reminder a reminder that fired into the chat: its text, never drawn as
  *           something the person typed (`reminderMessage`)
+ *   approval a decided connector approval: approved, denied, or what the
+ *           approved call did (`parseApprovalNotice`)
  */
 export type ConversationItem =
   | {
@@ -33,6 +39,8 @@ export type ConversationItem =
       blocks?: readonly SessionLogBlock[];
       /** The session that works on this message's thread: the bubble's actions open it. Absent: none yet. */
       workSessionId?: string;
+      /** The session whose computer holds the `/workspace` files its text names with `@` (`chatTimeline`). */
+      filesFrom?: string;
       /** The message did not send: the typed send error, or null when the server gave up without one. */
       unsent?: KortixSendError | null;
       /** Why it did not send, in words, when the refusal has no typed error (the Agent's thread limit). */
@@ -50,14 +58,20 @@ export type ConversationItem =
       streaming: boolean;
       /** A row of the stored DM (`bot-conversation-dm.ts`): `stored`, a post; `live`, the reply the turn writes until a post carries it. Absent: a session-log reply. */
       post?: 'stored' | 'live';
+      /** The stored message behind the row, when its key is not that message's: it was drawn while it was written (`useBotChatDrafts`) and kept its place. */
+      messageId?: string;
       /** The files a post carries: paths in the Bot's workspace, drawn as result cards. */
       files?: readonly { path: string; kind: string }[];
       /** The session that wrote the post: "View work" opens it. Absent: no such session. */
       workSessionId?: string;
+      /** What the post came from, when not the message above it: drawn over its bubble. */
+      origin?: BotMessageOrigin;
       /** The Kortix artifacts the post shows under its text, as the URLs their cards open (`messageArtifactUrls`). */
       artifacts?: readonly string[];
       /** A threaded 1:1: the message it answers, when that one is not right above (`chatTimeline`). */
       answers?: AnswersMessage;
+      /** The sessions this post brings together, two or more (`replySessions`). */
+      sessions?: readonly ReplySession[];
     }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
   | {
@@ -71,6 +85,7 @@ export type ConversationItem =
     }
   | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport; subagents?: number }
   | { kind: 'reminder'; key: string; at: string; text: string; recurring: boolean }
+  | { kind: 'approval'; key: string; at: string; notice: ApprovalNotice }
   /** A reminder the Bot set on this chat (`kortix board remind`): what it says then, and its id in the Scheduled list. */
   | { kind: 'remind'; key: string; at: string; text: string; reminderId: string }
   /**
@@ -78,7 +93,7 @@ export type ConversationItem =
    * the column; `failure`: the notice is why a thread has no answer, so it stands where the answer would, on the
    * Agent's side, behind the failure glyph.
    */
-  | { kind: 'notice'; key: string; at: string; text: string; failure?: true }
+  | { kind: 'notice'; key: string; at: string; text: string; failure?: true; /** Work ended with no answer, by Stop or by itself: the row has its own words. */ stopped?: true }
   /**
    * A threaded 1:1: the ONE row of what the Agent works on now, however many
    * things work (`chatTimeline` picks the one it describes). It shows what the
@@ -93,11 +108,90 @@ export type ConversationItem =
       rootId: string | null;
       sessionId: string | null;
       about?: string;
+      /** The thread's worker goes on after it answered: `about` is the ask it works on. No typing dots then. */
+      answered?: true;
       /** The thread has no worker `START_GRACE_MS` after its last ask: the line says its start takes longer than usual. */
       slowStart?: true;
-      /** The plan of the session the Agent started (`BotRun.steps`), drawn under the line. Absent: it wrote none. */
+      /** No model works on the thread yet: it has no worker, or its worker's computer boots. */
+      starting?: true;
+      /** The plan of the work the line is about: the thread's worker, or the session the Agent started. Absent: it wrote none. */
       steps?: readonly BotRunStep[];
+      /** When that work began (ISO 8601): the person's last ask of the thread, or the start of the session. */
+      since?: string;
+      /** The other sessions the Agent started that run now, newest first: a line each (`OTHER_WORK_SHOWN`), then how many more. */
+      others?: readonly OtherWork[];
+      /** The session the Agent started, when the line is about one (`about`): a click on the line can open it. */
+      workSessionId?: string;
     };
+
+/** Work beside the one the working row describes. */
+export interface OtherWork {
+  runId: string;
+  title: string;
+  sessionId: string;
+  since: string;
+  steps: readonly BotRunStep[];
+}
+
+/** A step the person can picture, as the working row names it (`botPage.chat.step.<key>`). */
+export type WorkStep = keyof typeof WORK_STEPS;
+
+/** The SDK's English words for each step it reads from a session's log (`sessionLogActivityText`). */
+const WORK_STEPS = {
+  thinking: 'Thinking',
+  handoff: 'Handing off to an agent',
+  checkIn: 'Checking in with an agent',
+  newTask: 'Starting a new task',
+  progress: 'Updating progress',
+  taskList: 'Reviewing the task list',
+  planning: 'Planning',
+  readFiles: 'Reading files',
+  searchFiles: 'Searching files',
+  readPage: 'Reading a web page',
+  searchWeb: 'Searching the web',
+  searchImages: 'Searching for images',
+  makeImage: 'Creating an image',
+  makeVideo: 'Creating a video',
+  makeSlides: 'Creating a presentation',
+  share: 'Sharing the result',
+  change: 'Making changes',
+} as const;
+const WORK_STEP_OF = new Map<string, WorkStep>(Object.entries(WORK_STEPS).map(([step, words]) => [words, step as WorkStep]));
+
+/**
+ * The step an SDK activity line names, or null. The SDK also has filler for a
+ * turn whose log names no step ("Working on it...", "Figuring out what's
+ * next..."), and "Working on the computer" for any shell command: they say
+ * nothing about the work, so they are null and the row says it thinks. Pure.
+ */
+export function workStepOf(activity: string | null | undefined): WorkStep | null {
+  const words = (activity ?? '').replace(/(\.\.\.|…)$/, '').trim();
+  if (words.startsWith('Thinking about ')) return 'thinking';
+  return WORK_STEP_OF.get(words) ?? null;
+}
+
+/** The orb beside each step: it scans what the Agent reads, writes what it makes, links what it hands off. */
+const STEP_ORB: Record<WorkStep, OrbState> = {
+  // Not `working`: its first second is a lopsided scatter of dots that reads as broken.
+  thinking: 'solving',
+  handoff: 'connecting',
+  checkIn: 'connecting',
+  newTask: 'connecting',
+  progress: 'solving',
+  taskList: 'searching',
+  planning: 'solving',
+  readFiles: 'searching',
+  searchFiles: 'searching',
+  readPage: 'searching',
+  searchWeb: 'searching',
+  searchImages: 'searching',
+  makeImage: 'composing',
+  makeVideo: 'composing',
+  makeSlides: 'composing',
+  share: 'composing',
+  change: 'composing',
+};
+export const orbOf = (step: WorkStep | null | undefined): OrbState => STEP_ORB[step ?? 'thinking'];
 
 /** The message another one answers: its thread, and one plain line of its text. */
 export interface AnswersMessage {
@@ -182,7 +276,7 @@ export function personMessage(message: SessionLogMessage): { sender: BotSender |
   if (raw === null) return null;
   const visible = stripKortixSystemTags(raw);
   const { sender, body } = parseBotSender(removeSpans(visible, fileTagBlocks(visible)).trim());
-  const text = body.trim();
+  const text = withoutReviewMark(body.trim());
   const files = carriesFiles(message, visible);
   if (isBotHandoff(text) || text.startsWith(INBOX_ANSWER_PREFIX)) return null;
   if (!text && !files) return null;
@@ -343,6 +437,13 @@ export function conversationItems(messages: readonly SessionLogMessage[]): Conve
         items.push({ kind: 'reminder', key: message.message_id, at: messageTime(message.created_at), text: reminder.text, recurring: reminder.recurring });
         continue;
       }
+      const notice = parseApprovalNotice(personRaw(message));
+      if (notice) {
+        unanswered = true;
+        failedSince = null;
+        items.push({ kind: 'approval', key: message.message_id, at: messageTime(message.created_at), notice });
+        continue;
+      }
       const person = personMessage(message);
       if (person) {
         unanswered = true;
@@ -496,9 +597,9 @@ export function conversationRows(items: readonly ConversationItem[], viewerId?: 
     const side = sideOf(item, viewerId, shared);
     const last = rows[rows.length - 1];
     const lastItem = last?.type === 'group' ? last.items[last.items.length - 1] : undefined;
-    // A reminder that fired starts a run: the Bot's answer to it joins it, so the caption sits tight above that line.
+    // A reminder that fired, or an approval's outcome, starts a run: the Bot's answer to it joins it, so the caption sits tight above that line.
     // A notice stands alone: nothing joins it, and it joins nothing.
-    const joins = last?.type === 'group' && last.side === side && item.kind !== 'reminder' && item.kind !== 'notice' && lastItem?.kind !== 'notice';
+    const joins = last?.type === 'group' && last.side === side && item.kind !== 'reminder' && item.kind !== 'approval' && item.kind !== 'notice' && lastItem?.kind !== 'notice';
     if (joins && senderId(lastItem) === senderId(item)) last.items.push(item);
     else rows.push({ type: 'group', key: item.key, side, items: [item] });
     prev = item;
@@ -573,8 +674,8 @@ export function failedTurnPrompt(items: readonly ConversationItem[], failedKey: 
   if (items.slice(at + 1).some((item) => item.kind === 'person' || item.kind === 'failed')) return null;
   let prompt: ConversationItem | undefined;
   if (failed.prompt) prompt = items.slice(0, at).find((item) => item.kind === 'person' && item.key === failed.prompt);
-  // The nearest prompt above: a failed answer to a reminder retries nothing the person sent.
-  else prompt = items.slice(0, at).findLast((item) => item.kind === 'person' || item.kind === 'reminder');
+  // The nearest prompt above: a failed answer to a reminder or an approval's outcome retries nothing the person sent.
+  else prompt = items.slice(0, at).findLast((item) => item.kind === 'person' || item.kind === 'reminder' || item.kind === 'approval');
   if (!prompt || prompt.kind !== 'person' || sideOf(prompt, viewerId, shared) !== 'person' || prompt.unsent !== undefined) return null;
   return retryParts(prompt, target);
 }
@@ -683,9 +784,8 @@ export interface PostPart {
 }
 
 /**
- * A post cut where its ```openui blocks stand, in order: a block is drawn on
- * the page, between the bubbles that hold the words. A post without one is one
- * part. Pure.
+ * A post cut where its ```openui blocks stand, in order, so a quote can leave
+ * the blocks out. A post without one is one part. Pure.
  */
 export function postParts(text: string): PostPart[] {
   if (!text.trim()) return [];
@@ -738,13 +838,14 @@ export function withReply(quote: string, text: string): string {
  * A person message split into the message it replies to and the person's own
  * text. No `<reply_context>` block: `quote` is null and `text` is unchanged.
  * More than one block (a message sent from the session page) reads as one
- * quote, the blocks in order. Pure.
+ * quote, the blocks in order. The reference blocks of `@` mentions are for the
+ * agent, so the text leaves them out (`stripReferenceBlocks`). Pure.
  */
 export function parseReply(text: string): { quote: string | null; text: string } {
   const { quotes } = parseReplyContexts(text);
-  if (quotes.length === 0) return { quote: null, text };
+  if (quotes.length === 0) return { quote: null, text: stripReferenceBlocks(text) };
   const quote = quotes.filter(Boolean).join('\n');
-  return { quote: quote || null, text: stripReplyContexts(text) };
+  return { quote: quote || null, text: stripReferenceBlocks(stripReplyContexts(text)) };
 }
 
 /**
@@ -764,37 +865,40 @@ export function bubbleCorners(index: number, count: number, edge: 'start' | 'end
 }
 
 /** The kinds a Bot run draws as chips and captions, not bubbles or cards: they end a run of joined corners. */
-const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', 'reminder', 'remind', 'notice', 'working']);
+const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', 'reminder', 'approval', 'remind', 'notice', 'working']);
 
 /**
- * The parts an item stacks in a run, in order: a post's bubbles, each card
- * under it (artifacts, then files), and the blocks between them. `false`: a
- * block, drawn on the page, which no bubble joins.
+ * How many parts an item stacks in a run: a post's bubble and each card under
+ * it (artifacts, then files); what the Agent showed: one card each (the pictures one gallery), under one
+ * for the calls with nothing to open.
  */
-function stackedParts(item: ConversationItem): boolean[] {
-  if (item.kind !== 'bot') return UNJOINED_KINDS.has(item.kind) ? [] : [true];
-  const cards = (item.artifacts?.length ?? 0) + new Set(item.files?.map((file) => file.path)).size;
-  return [...postParts(item.text).map((part) => part.kind === 'words'), ...Array.from({ length: cards }, () => true)];
+function stackedParts(item: ConversationItem): number {
+  if (item.kind === 'result') {
+    const results = shownResults(item.calls, item.at);
+    const files = results.flatMap((result) => (result.kind === 'file' ? [result.path] : []));
+    const shown = fileParts(files) + results.length - files.length;
+    const inline = shown === 0 || item.calls.some((call) => shownResults([call], item.at).length === 0);
+    return shown + (inline ? 1 : 0);
+  }
+  if (item.kind !== 'bot') return UNJOINED_KINDS.has(item.kind) ? 0 : 1;
+  const cards = (item.artifacts?.length ?? 0) + fileParts(item.files?.map((file) => file.path) ?? []);
+  return (item.text.trim() ? 1 : 0) + cards;
 }
 
 /**
  * The corners of every part of one run (`bubbleCorners` on
  * `edge`): the text bubbles and the cards under them join as one stack. An
- * item that names what it answers (a line above its bubble) starts a new
- * stack, and so does what follows a chip, a caption or a drawn block (which
- * has no corners: ''). One list per item. Pure.
+ * item that names what it answers (a line above its bubble) or came from (the
+ * first line in its bubble) starts a new stack. A new stack also starts at
+ * what follows a chip or a caption. One list per item. Pure.
  */
 export function runPartCorners(items: readonly ConversationItem[], edge: 'start' | 'end'): string[][] {
   const stacks: number[] = [];
   let open = false;
   const places = items.map((item) => {
     const parts = stackedParts(item);
-    if (parts.length === 0 || ((item.kind === 'bot' || item.kind === 'person') && item.answers)) open = false;
-    const place = parts.map((joins) => {
-      if (!joins) {
-        open = false;
-        return null;
-      }
+    if (parts === 0 || ((item.kind === 'bot' || item.kind === 'person') && item.answers) || (item.kind === 'bot' && item.origin)) open = false;
+    const place = Array.from({ length: parts }, () => {
       if (!open) stacks.push(0);
       open = true;
       const stack = stacks.length - 1;
@@ -804,7 +908,13 @@ export function runPartCorners(items: readonly ConversationItem[], edge: 'start'
     if (item.kind === 'person' && item.unsent !== undefined) open = false;
     return place;
   });
-  return places.map((place) => place.map((part) => (part ? bubbleCorners(part.at, stacks[part.stack]!, edge) : '')));
+  return places.map((place) => place.map((part) => bubbleCorners(part.at, stacks[part.stack]!, edge)));
+}
+
+/** `items` of one run with each origin named once: a post from the same origin as the one above it needs no second label. Pure. */
+export function originsOnce(items: readonly ConversationItem[]): ConversationItem[] {
+  const originOf = (item: ConversationItem | undefined) => (item?.kind === 'bot' && item.origin ? `${item.origin.kind}:${item.origin.id ?? item.origin.label ?? ''}` : null);
+  return items.map((item, index) => (item.kind === 'bot' && item.origin && originOf(item) === originOf(items[index - 1]) ? { ...item, origin: undefined } : item));
 }
 
 // ── Tasks ───────────────────────────────────────────────────────────────────
@@ -860,12 +970,13 @@ export function withTasks(
 /**
  * A task's goal as a short title: the brief's first sentence (its first line,
  * up to the first ". "), without a leading "Task:" or "Goal:" label and
- * without a trailing "requested by <name>". Pure.
+ * without a trailing "requested by <name>". A file in it goes by its name. Pure.
  */
 export function taskTitle(brief: string): string {
   const first = brief.trim().split('\n')[0]!.trim();
   const unlabelled = first.replace(/^(?:task|goal)\s*:\s*/i, '');
-  const line = unlabelled ? unlabelled.charAt(0).toUpperCase() + unlabelled.slice(1) : first;
+  // After the capital: a file name keeps its own first letter.
+  const line = withFileNames(unlabelled ? unlabelled.charAt(0).toUpperCase() + unlabelled.slice(1) : first);
   const sentence = line.split(/(?<=[.!?])\s/)[0]!.trim();
   return sentence.replace(/\s+(?:as\s+)?requested by [^.!?]+([.!?]?)$/i, '$1').replace(/[.]$/, '') || line;
 }

@@ -180,6 +180,8 @@ export async function ensureSessionImage(
     budgetMs?: number;
     /** Injected in tests. */
     lastBooted?: typeof lastBootedImage;
+    /** Injected in tests; historical session records do not prove provider readiness. */
+    fallbackState?: SandboxProviderAdapter['getSnapshotState'];
     /** Injected in tests. */
     resolve?: typeof ensureSandboxImage;
   } = {},
@@ -211,6 +213,7 @@ export async function ensureSessionImage(
   ]).finally(() => clearTimeout(timer));
   if (first !== OVER_BUDGET) return first;
 
+  if (opts.verifyProvider) return resolution;
   const provider = opts.provider ?? 'platinum';
   const fallback = await (opts.lastBooted ?? lastBootedImage)(project.projectId, opts.slug, provider).catch(() => null);
   const context = {
@@ -220,7 +223,9 @@ export async function ensureSessionImage(
     waitingOn: current.state,
     elapsedMs: Date.now() - started,
   };
-  if (!fallback) {
+  const fallbackState = opts.fallbackState ?? ((name: string) => getSandboxProvider(provider).getSnapshotState(name));
+  const active = fallback && await fallbackState(fallback.snapshotName).then((state) => state === 'active').catch(() => false);
+  if (!active) {
     // Only past the budget: a project's first image build is not a slow step.
     if (!BUILD_WAIT_STATES.has(current.state)) {
       logger.warn('[snapshots] image resolution over budget; no earlier boot to fall back to', context);
@@ -366,6 +371,8 @@ export async function ensureSandboxImage(
     publish?: boolean;
     /** Internal: this call already waited once for another replica's build. */
     peerBuildAwaited?: boolean;
+    /** Recovery after a definitive missing-image create: do not trust recorded readiness. */
+    verifyProvider?: boolean;
     /** Each step a caller may be waiting on (`SessionStartImageState`), as it begins. */
     onStep?: (step: ImageStep) => void;
     /** How long each internal step took, for the caller's timeline. */
@@ -393,6 +400,7 @@ export async function ensureSandboxImage(
   // session-sandbox.ts (rebuild + retry once on "snapshot not found") covers the
   // rare race where the snapshot was dropped on the provider underneath us.
   if (
+    !opts.verifyProvider &&
     template.provider === buildProvider &&
     template.providerState === 'active' &&
     template.contentHash === identity.contentHash &&

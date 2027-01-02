@@ -39,16 +39,16 @@ Object.defineProperty(globalThis, 'document', { value: browser.document, configu
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 let mounted: ReactTestRenderer | undefined;
 
-function render(working = false): ReactTestInstance {
+function render(working = false, shown = turn): ReactTestInstance {
   act(() => {
     mounted = create(
     createElement(QueryClientProvider, { client: new QueryClient() },
       createElement(TranscriptTurnRow, {
-        turnId: turn.id,
+        turnId: shown.id,
         viewportClassName: '',
         suppressed: false,
         showBusyRow: false,
-        turn,
+        turn: shown,
         turnOutcome: {},
         isLast: true,
         ownsPlan: false,
@@ -115,6 +115,16 @@ describe('Fold finished work', () => {
     const controls = String(folds(root)[0]!.props['aria-controls'] ?? '').split(' ').filter(Boolean);
     expect(controls.length).toBeGreaterThan(0);
     for (const id of controls) expect(root.findAll((node) => node.props.id === id)).toHaveLength(1);
+  });
+
+  test('on, an answer with no steps keeps all its words in view', () => {
+    setFold(true);
+    const [ask, answer] = rows;
+    const words = answer!.parts.filter((part) => part.type === 'text');
+    const root = render(false, sessionLogTurns(sessionLogOfV1Rows('p', 'ws', [ask!, { ...answer!, parts: words }]).threads[0]!)[0]!);
+    expect(folds(root)).toHaveLength(0);
+    expect(textOf(root)).toContain('Running the synthetic check first.');
+    expect(hiddenText(root, 'Running the synthetic check first.')).toBe(false);
   });
 
   test('on, while the turn works: nothing folds', () => {

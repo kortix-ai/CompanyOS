@@ -24,7 +24,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { isProxiableLocalhostUrl, parseLocalhostUrl } from '@kortix/sdk';
+import { isProxiableLocalhostUrl, isSessionAttachmentRef, parseLocalhostUrl } from '@kortix/sdk';
 import { safeHttpUrl } from '@kortix/shared';
 import { FilePreviewSheet, type PreviewFile } from '@/components/files/FilePreviewSheet';
 import type { SheetRef } from '@/components/kortix/sheet';
@@ -45,11 +45,40 @@ import { openLink } from '@/lib/utils/open-link';
 /** `false` inside a surface where tool rows must not navigate (sub-agent lists). */
 export const ToolNavigationContext = createContext(true);
 
+/**
+ * Optional handler to open a Kortix `ProjectSession` (UUID) by id, switching
+ * sandboxes cleanly through the project connect loop instead of swapping only
+ * the tab store. Provided by `ProjectScreen` via `ToolNavigationProvider`.
+ */
+const ToolProjectSessionOpenerContext = createContext<((sessionId: string) => void) | undefined>(undefined);
+
+/** Matches standard UUID prefixes used for Kortix `ProjectSession` ids. */
+const PROJECT_SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
+
+export function ToolNavigationProvider({
+  enabled = true,
+  onOpenProjectSessionById,
+  children,
+}: {
+  enabled?: boolean;
+  onOpenProjectSessionById?: (sessionId: string) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <ToolNavigationContext.Provider value={enabled}>
+      <ToolProjectSessionOpenerContext.Provider value={onOpenProjectSessionById}>
+        {children}
+      </ToolProjectSessionOpenerContext.Provider>
+    </ToolNavigationContext.Provider>
+  );
+}
+
 // ─── File preview (web `useFilePreviewStore`) ───────────────────────────────
 
 // The store lives in `stores/` so markdown can open a preview without importing
 // this file (which imports the sheet, which imports markdown: a require cycle).
 export { useToolFilePreviewStore } from '@/stores/tool-file-preview-store';
+import { useOpenSessionFile, useSessionFileSource } from '@/components/session/SessionFileScope';
 import { type FileCaption, useToolFilePreviewStore } from '@/stores/tool-file-preview-store';
 
 /**
@@ -65,29 +94,39 @@ import { type FileCaption, useToolFilePreviewStore } from '@/stores/tool-file-pr
  */
 export function ToolFilePreviewHost() {
   const path = useToolFilePreviewStore((s) => s.path);
+  const owner = useToolFilePreviewStore((s) => s.owner);
+  const name = useToolFilePreviewStore((s) => s.name);
+  const source = useSessionFileSource();
   const caption = useToolFilePreviewStore((s) => s.caption);
+  const gallery = useToolFilePreviewStore((s) => s.gallery);
   const closePreview = useToolFilePreviewStore((s) => s.closePreview);
   const addToChat = useToolFilePreviewStore((s) => s.addToChat);
   const { sandboxUrl } = useSandboxContext();
   const sheetRef = useRef<SheetRef>(null);
   const file = useMemo<PreviewFile | null>(() => {
-    if (!path) return null;
-    const fullPath = path.startsWith('/') ? path : `/workspace/${path}`;
-    return { name: fullPath.split('/').pop() || fullPath, path: fullPath, ...(caption ? { caption } : {}) };
-  }, [path, caption]);
+    if (!path || owner !== (source?.key ?? null)) return null;
+    // A direct link has no path in the session's files.
+    const link = gallery?.find((item) => item.uri === path);
+    if (link) return { name: link.name, path: '', uri: path };
+    const fullPath = path.startsWith('/') || isSessionAttachmentRef(path) ? path : `/workspace/${path}`;
+    return { name: name || fullPath.split('/').pop() || fullPath, path: fullPath, ...(caption ? { caption } : {}) };
+  }, [path, caption, gallery, owner, name, source?.key]);
 
   // The store is the source of truth: a row's tap sets the path, which opens
   // the sheet; the sheet's close clears it.
   useEffect(() => {
     if (file) sheetRef.current?.open();
   }, [file]);
+  // A screen left with its preview open must not open it again on return.
+  useEffect(() => closePreview, [closePreview]);
 
   return (
     <FilePreviewSheet
       ref={sheetRef}
       file={file}
+      gallery={gallery}
       sandboxUrl={sandboxUrl}
-      onAdd={addToChat ? (picked) => addToChat(picked.path) : undefined}
+      onAdd={addToChat && file && !isSessionAttachmentRef(file.path) ? (picked) => addToChat(picked.path) : undefined}
       onDismiss={closePreview}
     />
   );
@@ -104,21 +143,33 @@ function openBrowserTab(url: string, display: string) {
 
 export function useToolNavigation() {
   const enabled = useContext(ToolNavigationContext);
+  const onOpenProjectSessionById = useContext(ToolProjectSessionOpenerContext);
+  const openSessionFile = useOpenSessionFile();
 
   const openFile = useCallback(
     (path: string, line?: number, caption?: FileCaption) => {
       if (!enabled || !path) return;
-      useToolFilePreviewStore.getState().openPreview(path, line, caption);
+      openSessionFile(path, line, caption);
     },
-    [enabled],
+    [enabled, openSessionFile],
   );
 
   const openSession = useCallback(
     (sessionId: string) => {
       if (!enabled || !sessionId) return;
+      // Project sessions (UUIDs or any non-in-process id outside `ses_`) run
+      // on their own sandbox. Switch through `onOpenProjectSessionById` so
+      // SandboxContext & SessionRuntime re-bind cleanly instead of rendering
+      // a blank screen against the previous sandbox.
+      const isProjectSession =
+        PROJECT_SESSION_ID_RE.test(sessionId) || !sessionId.startsWith('ses_');
+      if (isProjectSession && onOpenProjectSessionById) {
+        onOpenProjectSessionById(sessionId);
+        return;
+      }
       useTabStore.getState().navigateToSession(sessionId);
     },
-    [enabled],
+    [enabled, onOpenProjectSessionById],
   );
 
   const openExternal = useCallback(

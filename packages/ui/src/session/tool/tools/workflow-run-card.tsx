@@ -362,6 +362,7 @@ function CappedAgentList({
           <button
             type="button"
             data-workflow-row
+            aria-expanded={false}
             onClick={() => setAll(true)}
             className="text-muted-foreground hover:text-foreground flex h-9 w-full cursor-pointer items-center rounded-lg px-2.5 text-left"
           >

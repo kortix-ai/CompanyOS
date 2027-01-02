@@ -3,9 +3,21 @@
 import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, usePrefetchBot } from '@kortix/sdk/react';
-import { MagnifyingGlassIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
+import {
+  AppWindowIcon,
+  DotsThreeIcon,
+  LinkIcon,
+  MagnifyingGlassIcon,
+  PlusIcon,
+  PushPinIcon,
+  PushPinSlashIcon,
+  SlidersHorizontalIcon,
+  SquaresFourIcon,
+} from '@phosphor-icons/react';
 import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 
+import { useRightClickMenu } from '../../internal/hooks/use-right-click-menu';
+import { desktopHasFiles, openDesktopWindow } from '../../internal/lib/desktop';
 import { useTranslations } from '../../i18n';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import { uiRoutes } from '../../lib/routes';
@@ -15,16 +27,29 @@ import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import Hint from '../../primitives/hint';
 import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
 import { Skeleton } from '../../primitives/skeleton';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../primitives/dropdown-menu';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } from '../../primitives/sidebar';
-import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
+import { CopyMenuItem } from '../../internal/components/copy-menu-item';
+import type { AgentEditorRow } from '../../customize/agents/agent-tabs';
+import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { createSessionOpenIntent } from '../sidebar/session-open-intent';
 import { AgentSectionRows } from './agent-section-nav';
-import { agentSectionFromPath } from './agent-sections';
 import { botMatches } from './bot-nav-model';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { isMyKortixBot } from '../../lib/bot-identity';
 import { BotRowState, useBotRowPreview } from './bot-status';
 import { MyKortixHoverCard } from './my-kortix-hover-card';
+import { pinnedFirst, useBotPins } from './bot-pins';
+import { RailPinIcon } from './rail-pin-icon';
+
+const AgentEditorDialog = lazy(() =>
+  import('../../customize/agents/agent-editor-dialog').then((m) => ({ default: m.AgentEditorDialog })),
+);
 
 const QuickAgentDialog = lazy(() =>
   import('../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
@@ -39,7 +64,7 @@ const BOT_LIST_SKELETON_ROWS = [
 /** Above this many Bots the list gets a search field (the rail panel lists' threshold). */
 const SEARCH_THRESHOLD = 10;
 
-/** The Bot a `/bot/<botId>` route opens, or null on any other route. */
+/** The Bot an `/agent/<botId>` route opens, or null on any other route. */
 export function botIdFromPath(projectId: string, pathname: string | null | undefined): string | null {
   const base = uiRoutes().bots?.(projectId);
   if (!base || !pathname?.startsWith(`${base}/`)) return null;
@@ -84,7 +109,7 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
  * else the description), and a fixed trailing lane (the unread dot, else the
  * working ring; never a count). Above 10 Bots a search field sits on top.
  * What waits on the person (asks, results to review, what closed today) lives
- * on the Tasks page and in Review, not here.
+ * in Review, not here.
  *
  * One column, two hosts: the sidebar panel beside the rail, and the Bots
  * page's own column under the agent rail. The plain sidebar draws the same
@@ -105,10 +130,13 @@ export function BotSidebarList({
   const bots = useBots(flag.enabled ? projectId : null, { archived: true });
   const pathname = useUiPathname();
   const openBotId = botIdFromPath(projectId, pathname);
-  const openSection = agentSectionFromPath(projectId, pathname);
   const [query, setQuery] = useState('');
+  const pins = useBotPins(projectId);
 
-  const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
+  const all = pinnedFirst(
+    (bots.data ?? []).filter((bot) => !bot.archived_at),
+    pins.top,
+  );
   const needle = query.trim().toLowerCase();
   const shown = all.filter((bot) => botMatches(bot, needle));
 
@@ -153,7 +181,7 @@ export function BotSidebarList({
     body = shown.map((bot) =>
       bot.bot_id === openBotId ? (
         <Fragment key={bot.bot_id}>
-          <BotSidebarRow projectId={projectId} bot={bot} open={openSection === null} />
+          <BotSidebarRow projectId={projectId} bot={bot} open />
           <AgentSectionRows projectId={projectId} bot={bot} />
         </Fragment>
       ) : (
@@ -204,7 +232,7 @@ export function BotSidebarList({
  * trailing lane. No second line.
  */
 /** A row's preview as plain words: the markdown marks of a reply (`**`, backticks, `#`, `>`, list dashes) are not text to read. */
-function plainPreview(text: string): string {
+export function plainPreview(text: string): string {
   return text
     .replace(/```[\s\S]*?(```|$)/g, ' ')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -276,7 +304,7 @@ export function BotSidebarRow({
         {/* A lane at the row's end, at least 22px, so every name ends on one x whether or not it has a
             state. It grows for a wide count ("99+"): the menu button truncates its last child, and a
             fixed lane clipped the count's left edge. */}
-        <span className="flex min-w-6 shrink-0 items-center justify-end">
+        <span className="flex min-w-6 shrink-0 items-center justify-end group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0 group-has-[[aria-expanded=true]]/menu-item:opacity-0">
           <BotRowState projectId={projectId} bot={bot} />
         </span>
       </HoverPrefetchLink>
@@ -291,7 +319,108 @@ export function BotSidebarRow({
       ) : (
         button
       )}
+      <BotRowMenu projectId={projectId} bot={bot} href={href} compact={compact} />
     </SidebarMenuItem>
+  );
+}
+
+/**
+ * The row's ⋯ menu, on hover or focus: Copy link, Pin to top, Pin to left
+ * rail (only with the icon rail, `sidebar_rail`) and Chat settings (the agent editor on General). The
+ * pins are this person's own (`bot-pins.ts`). The settings
+ * rows open the agent editor here, for a viewer who may configure the Agent.
+ */
+export function BotRowMenu({
+  projectId,
+  bot,
+  href,
+  compact = false,
+  extra,
+}: {
+  projectId: string;
+  bot: Bot;
+  href: string;
+  compact?: boolean;
+  /** A host's own rows after the pins (the sidebar's Move to section). */
+  extra?: ReactNode;
+}) {
+  const t = useTranslations('botPage.sidebar');
+  const tFile = useTranslations('fileActions');
+  const pins = useBotPins(projectId);
+  const railOn = useFeatureFlag(projectId, 'sidebar_rail').enabled === true;
+  const [editorRow, setEditorRow] = useState<AgentEditorRow | null>(null);
+  const editorMounted = useMountAfterOpen(editorRow !== null);
+  const pinnedTop = pins.top.includes(bot.bot_id);
+  const pinnedRail = pins.rail.includes(bot.bot_id);
+  const canConfigure = bot.access.configure;
+
+  const rightClick = useRightClickMenu('.group\\/menu-item');
+
+  const copyLink = () => {
+    const url = typeof window === 'undefined' ? href : new URL(href, window.location.origin).toString();
+    return navigator.clipboard.writeText(url);
+  };
+
+  return (
+    <>
+      <DropdownMenu open={rightClick.open} onOpenChange={rightClick.onOpenChange}>
+        <DropdownMenuTrigger asChild>
+          {/* A plain <button> child: the trigger's native-button check sees it on the first render. */}
+          <button
+            ref={rightClick.ref}
+            type="button"
+            aria-label={`${bot.name} options`}
+            className={cn(
+              'text-muted-foreground hover:text-foreground aria-expanded:text-foreground focus-visible:ring-sidebar-ring absolute right-1.5 flex',
+              // A one-line compact row centres the button; a two-line row keeps it on the name's line.
+              compact ? 'top-1/2 -translate-y-1/2' : 'top-1.5',
+              ' size-6 items-center justify-center rounded-lg outline-hidden transition-[opacity,color] duration-fast focus-visible:ring-2 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 aria-expanded:opacity-100 md:opacity-0 [&>svg]:size-4',
+            )}
+          >
+            <DotsThreeIcon weight="bold" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="right" align="start" className="min-w-52" anchor={rightClick.anchor}>
+          {desktopHasFiles() ? (
+            <DropdownMenuItem onSelect={() => void openDesktopWindow(href)}>
+              <AppWindowIcon />
+              {tFile('openInNewWindow')}
+            </DropdownMenuItem>
+          ) : null}
+          <CopyMenuItem Item={DropdownMenuItem} icon={<LinkIcon />} copy={copyLink}>
+            {t('copyLink')}
+          </CopyMenuItem>
+          <DropdownMenuItem onSelect={() => pins.toggle('top', bot.bot_id)}>
+            {pinnedTop ? <PushPinSlashIcon /> : <PushPinIcon />}
+            {pinnedTop ? t('unpinTop') : t('pinTop')}
+          </DropdownMenuItem>
+          {railOn ? (
+            <DropdownMenuItem onSelect={() => pins.toggle('rail', bot.bot_id)}>
+              <RailPinIcon />
+              {pinnedRail ? t('unpinRail') : t('pinRail')}
+            </DropdownMenuItem>
+          ) : null}
+          {extra}
+          {canConfigure ? (
+            <DropdownMenuItem onSelect={() => setEditorRow('general')}>
+              <SlidersHorizontalIcon />
+              {t('chatSettings')}
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {canConfigure && editorMounted ? (
+        <Suspense fallback={null}>
+          <AgentEditorDialog
+            projectId={projectId}
+            bot={bot}
+            row={editorRow}
+            onRowChange={setEditorRow}
+            onOpenChange={(open) => setEditorRow(open ? (editorRow ?? 'general') : null)}
+          />
+        </Suspense>
+      ) : null}
+    </>
   );
 }
 
@@ -317,7 +446,6 @@ export function BotRailActions({
   allAgents?: boolean;
 }) {
   const t = useTranslations('botPage');
-  const router = useUiRouter();
   const [creating, setCreating] = useState(false);
   const createMounted = useMountAfterOpen(creating);
   const href = uiRoutes().bots?.(projectId);
@@ -351,15 +479,7 @@ export function BotRailActions({
       ) : null}
       {onCreate || !createMounted ? null : (
         <Suspense fallback={null}>
-          <QuickAgentDialog
-            projectId={projectId}
-            open={creating}
-            onOpenChange={setCreating}
-            onCreated={(bot) => {
-              const to = uiRoutes().bots?.(projectId, bot.bot_id);
-              if (to) router.push(to);
-            }}
-          />
+          <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
         </Suspense>
       )}
     </div>

@@ -1,22 +1,26 @@
 import type { SessionControlStreamOptions } from '../session/control-stream';
 import type { SavedCopyStore } from '../session-sync/saved-copy-store';
 import { readSessionLog, SESSION_LOG_FIRST_PAGE_LIMIT, SESSION_LOG_OLDER_PAGE_LIMIT, type LoadSessionLogPage, type ScheduleSessionLogRead, type SessionLogRead, type SessionLogPage } from './source';
-import { isStaleSessionLogPage, type SessionLogState, type SessionLogEventInput } from './store';
+import { isStaleSessionLogPage, SESSION_LOG_QUEUED_SEQ_FLOOR, type SessionLogState, type SessionLogEventInput } from './store';
 
 interface LogSyncStore {
   sessionLogs: Record<string, SessionLogState>;
   applySessionLogPage(sessionId: string, page: SessionLogPage, beforeSeq?: number, options?: { box?: boolean }): void;
   applySessionLogEvent(sessionId: string, event: SessionLogEventInput): void;
+  dropSessionLogBefore(sessionId: string, threadId: string, seq: number): void;
   dropSessionLog(sessionId: string): void;
 }
 
-// Readers share a store entry; only its last reader may discard the transcript.
-const readers = new WeakMap<() => LogSyncStore, Map<string, { count: number; coveredThrough: Map<string, number>; firstSeen: Map<string, number>; pageRevision: number; appliedPageRevision: number }>>();
+type SessionLogOwnership = { count: number; coveredThrough: Map<string, number>; firstSeen: Map<string, number>; pageRevision: number; appliedPageRevision: number };
 
-// Hot in-memory LRU cache of stored pages scoped to the active SavedCopyStore
-// instance (automatically drops on sign-out / user change). Lets switching back
-// to a recently visited session paint synchronously on frame 0 without waiting
-// for async IndexedDB reads, while still allowing `dropSessionLog` on unmount.
+// Readers share a store entry; only its last reader may discard the transcript.
+const readers = new WeakMap<() => LogSyncStore, Map<string, SessionLogOwnership>>();
+
+// Hot in-memory LRU cache of stored pages, and of each log as its reader left
+// it, scoped to the active SavedCopyStore instance (automatically drops on
+// sign-out / user change). Lets switching back to a recently visited session
+// paint synchronously on frame 0 without waiting for async IndexedDB reads,
+// while still allowing `dropSessionLog` on unmount.
 const MAX_HOT_STORED_PAGES = 16;
 const hotStoredPages = new WeakMap<SavedCopyStore, Map<string, SessionLogPage>>();
 
@@ -48,12 +52,74 @@ function writeHotStoredPage(copies: SavedCopyStore | null, scope: string, page: 
   }
 }
 
+/**
+ * The root thread as its reader leaves it, as a newest page. A stored page lags a running turn, so a
+ * session reopened mid-turn painted the live reply without its prompt until the next page landed
+ * (KRTX-6064). Finished records only: the stream puts a streaming reply again when it joins, and a
+ * queued prompt holds no real seq. Null before a page: the held messages may miss their start.
+ */
+function heldPage(state: SessionLogState | undefined): SessionLogPage | null {
+  const root = Object.values(state?.threads ?? {}).find((thread) => thread.parent_thread_id === null)?.thread_id;
+  if (!state || !root || state.older[root] === undefined) return null;
+  const held = (state.messages[root] ?? []).filter((m) => m.status !== 'streaming' && m.seq < SESSION_LOG_QUEUED_SEQ_FLOOR);
+  const messages = held.slice(-SESSION_LOG_FIRST_PAGE_LIMIT);
+  return {
+    session: state.session,
+    generation: state.pageGenerations?.[root] ?? state.generation,
+    threads: Object.values(state.threads),
+    thread_id: root,
+    messages,
+    has_more: state.older[root] || messages.length < held.length,
+  };
+}
+
 function dropHotStoredPage(copies: SavedCopyStore | null, scope: string): void {
   if (!copies) return;
   hotStoredPages.get(copies)?.delete(scope);
 }
 
 const DELTA_COALESCE_WINDOW_MS = 16;
+
+/** The most older pages one re-read fetches to close a gap: past it, the pages the reader asks for do. */
+const MAX_BRIDGE_PAGES = 20;
+
+function claimSessionLog(store: () => LogSyncStore, sessionId: string): SessionLogOwnership {
+  let owners = readers.get(store);
+  if (!owners) {
+    owners = new Map();
+    readers.set(store, owners);
+  }
+  let ownership = owners.get(sessionId);
+  if (!ownership) {
+    ownership = { count: 0, coveredThrough: new Map(), firstSeen: new Map(), pageRevision: 0, appliedPageRevision: 0 };
+    owners.set(sessionId, ownership);
+  }
+  ownership.count += 1;
+  return ownership;
+}
+
+function releaseSessionLog(store: () => LogSyncStore, sessionId: string, ownership: SessionLogOwnership): void {
+  ownership.count -= 1;
+  if (ownership.count > 0) return;
+  readers.get(store)?.delete(sessionId);
+  store().dropSessionLog(sessionId);
+}
+
+/**
+ * Keeps a session's log, with every page read so far, while none of its readers runs: a
+ * session view kept hidden stops its reads and stream, and shown again finds the transcript
+ * where the reader left it (KRTX-5860). The returned release drops the log when nothing else
+ * holds it.
+ */
+export function retainSessionLog(store: () => LogSyncStore, sessionId: string): () => void {
+  const ownership = claimSessionLog(store, sessionId);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    releaseSessionLog(store, sessionId, ownership);
+  };
+}
 
 /** Owns one session log's reads and stream until its host disposes it. */
 export function startSessionLogSync({ projectId, sessionId, loader, store, copies, joinStream, schedule, readSchedule, onTabVisible, boxReady, onRead, setMissing, reloadRef }: {
@@ -69,17 +135,7 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
   setMissing: (missing: boolean) => void;
   reloadRef?: { current: (() => void) | null };
 }) {
-    let owners = readers.get(store);
-    if (!owners) {
-      owners = new Map();
-      readers.set(store, owners);
-    }
-    let ownership = owners.get(sessionId);
-    if (!ownership) {
-      ownership = { count: 0, coveredThrough: new Map(), firstSeen: new Map(), pageRevision: 0, appliedPageRevision: 0 };
-      owners.set(sessionId, ownership);
-    }
-    ownership.count += 1;
+    const ownership = claimSessionLog(store, sessionId);
     const controller = new AbortController();
     let stream: { close: () => void } | null = null;
     let stopped = false;
@@ -132,7 +188,7 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
           : undefined;
         let oldest = answer.messages[0]?.seq;
         let more = answer.has_more;
-        while (!box && !stopped && answer.thread_id && previousLast !== undefined && oldest !== undefined && oldest > previousLast && more) {
+        while (!box && !stopped && answer.thread_id && previousLast !== undefined && oldest !== undefined && oldest > previousLast && more && bridge.length < MAX_BRIDGE_PAGES) {
           const before = oldest;
           const older = await readSessionLog(loader, projectId, sessionId, {
             thread: answer.thread_id, before_seq: before, limit: SESSION_LOG_OLDER_PAGE_LIMIT,
@@ -150,6 +206,11 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
         ownership.appliedPageRevision = revision;
         store().applySessionLogPage(sessionId, answer, undefined, box ? { box } : undefined);
         for (const entry of bridge) store().applySessionLogPage(sessionId, entry.page, entry.before);
+        // The gap is longer than the pages read: what lies below them is unknown. The older messages
+        // leave, and "load older" reads down from the oldest page here, so no hole stays unread.
+        if (bridge.length === MAX_BRIDGE_PAGES && more && answer.thread_id && previousLast !== undefined && oldest !== undefined && oldest > previousLast) {
+          store().dropSessionLogBefore(sessionId, answer.thread_id, oldest);
+        }
         if (!box && answer.thread_id && answer.messages.length) {
           coveredThrough.set(answer.thread_id, answer.messages.at(-1)!.seq);
         }
@@ -448,11 +509,9 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
       cancelCoverageRetry?.();
       controller.abort();
       stream?.close();
-      ownership.count -= 1;
-      if (ownership.count === 0) {
-        owners.delete(sessionId);
-        store().dropSessionLog(sessionId);
-      }
+      const left = heldPage(store().sessionLogs[sessionId]);
+      if (left) writeHotStoredPage(copies, scope, left);
+      releaseSessionLog(store, sessionId, ownership);
     };
     return { readLive, dispose };
 }

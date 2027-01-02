@@ -80,6 +80,7 @@ import {
   type SubscriptionKind,
   useSubscriptionSignIn,
 } from '../sections/llm-provider/chatgpt-subscription-connect';
+import { GoogleUltraSignIn, useGoogleUltraSignIn } from '../sections/llm-provider/google-ultra-sign-in';
 import { useConnectedProviders } from '../sections/llm-provider/use-connected-providers';
 import {
   envVarPlaceholder,
@@ -93,7 +94,7 @@ import { useTranslations } from '../../i18n';
 import { LLM_PROVIDER_BY_ID, type LlmProviderEntry, type LlmProviderModel } from '../../internal/lib/llm-providers';
 import { cn } from '../../internal/lib/utils';
 import { deleteProjectProviderOAuth, deleteProjectSecret, upsertProjectSecret } from '@kortix/sdk';
-import { qk, refreshProjectProviderState, useModelAccess } from '@kortix/sdk/react';
+import { qk, refreshProjectProviderState, useFeatureFlag, useModelAccess } from '@kortix/sdk/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 /** The subscription each two-way provider signs in with, and how it is named. */
@@ -943,6 +944,8 @@ export function ProviderSheet({
   const pooled = usePooledProviderIds(projectId, enabled);
   const canShare = useCanShareProviderAccounts(projectId);
   const { connectedProviders } = useConnectedProviders(projectId, enabled);
+  const googleUltra = useFeatureFlag(enabled ? projectId : null, 'google_ai_ultra').enabled;
+  const googleSignIn = useGoogleUltraSignIn(projectId);
 
   const entry = providerId === 'kortix' ? managed : LLM_PROVIDER_BY_ID.get(providerId);
   if (!entry) return null;
@@ -1071,6 +1074,8 @@ export function ProviderSheet({
   } else if (pooled.accountId && supportsPooledProviderKey(entry)) {
     content = (
       <SplitSheetBody className="space-y-7">
+        {/* A Google AI Ultra plan login is one more Google connection: it lists with the keys below. */}
+        {entry.id === 'google' && googleUltra ? <GoogleUltraSignIn signIn={googleSignIn} /> : null}
         <AccountSecretResourcesPanel
           accountId={pooled.accountId}
           projectId={projectId}
@@ -1078,6 +1083,7 @@ export function ProviderSheet({
           providerName={entry.label}
           envVar={entry.envVars[0]!}
           canWrite
+          reconnectLogin={entry.id === 'google' && googleUltra ? (secret) => void googleSignIn.start(secret) : undefined}
         />
         {models}
       </SplitSheetBody>

@@ -109,11 +109,12 @@ export interface UserPreferences {
    */
   desktopTabs?: boolean;
   /**
-   * show the chat memory ring next to the composer. Off by
-   * default.
+   * The person turned the composer's context window ring off. The ring shows
+   * by default. It replaces the opt-in `showContextRing`, whose saved `false`
+   * was the default rather than a choice, so that key is ignored.
    * Legacy persisted preferences predate this key: read sites use `=== true`.
    */
-  showContextRing?: boolean;
+  hideContextRing?: boolean;
 }
 
 // ============================================================================
@@ -172,7 +173,7 @@ interface UserPreferencesState {
   /** Turn the desktop app's title-bar tabs on or off on this device */
   setDesktopTabs: (enabled: boolean) => void;
 
-  /** Show or hide the chat memory ring */
+  /** Show or hide the context window ring */
   setShowContextRing: (show: boolean) => void;
 
   /** Get the label for the current tab switch modifier (e.g. "Cmd" or "Ctrl") */
@@ -190,7 +191,6 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   reduceMotion: false,
   foldFinishedWork: false,
   desktopTabs: true,
-  showContextRing: false,
 };
 
 export const useUserPreferencesStore = create<UserPreferencesState>()(
@@ -238,7 +238,7 @@ export const useUserPreferencesStore = create<UserPreferencesState>()(
 
       setDesktopTabs: (enabled) => get().patchPreferences({ desktopTabs: enabled }),
 
-      setShowContextRing: (show) => get().patchPreferences({ showContextRing: show }),
+      setShowContextRing: (show) => get().patchPreferences({ hideContextRing: !show }),
 
       getModifierLabel: () => {
         const mod = get().preferences.keyboard.tabSwitchModifier;

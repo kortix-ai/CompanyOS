@@ -1,5 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
+import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import { config } from '../config';
 import { makeOpenApiApp } from '../openapi';
 import { reconcileChannelConnectors } from '../connectors/sync';
@@ -210,7 +211,7 @@ export const teamsOauthApp = makeOpenApiApp();
  * Connectors), where the Teams row renders the persisted publish state.
  */
 function channelsUrl(projectId: string, status: TeamsInstallRedirectStatus): string {
-  return `${frontendBase()}/workspaces/${projectId}/admin/connectors?scope=channels&teams=${status}`;
+  return `${frontendBase()}${workspaceSettingsPath(projectId, 'connectors', { scope: 'channels', teams: status })}`;
 }
 
 // The registered redirect URI. It installs nothing: see install-completion.ts.

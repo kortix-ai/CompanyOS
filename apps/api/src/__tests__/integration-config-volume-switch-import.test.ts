@@ -1,10 +1,10 @@
 /**
  * Integration test (real Postgres, a real local git repository, Platinum
  * faked at `fetch`): turning `config_volume` on imports first
- * (feature-flags/write.ts, projects/config-volume/import.ts
- * `importConfigForSwitch` and `settleConfigImportAfterSwitch`). A change
- * merged into git before the switch, or while it ran, is on the volume when
- * the volume becomes the truth; an import that refuses keeps the flag off.
+ * (feature-flags/write.ts, projects/config-switch/). A change merged into git
+ * before the switch is on the volume when the volume becomes the truth; an
+ * import that refuses keeps the flag off. A commit that lands while it runs:
+ * integration-config-switch-race.test.ts.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
@@ -14,10 +14,12 @@ const { eq } = await import('drizzle-orm');
 const { config } = await import('../config');
 const { logger } = await import('../lib/logger');
 const { explicitOverride, resolveFeatureFlag } = await import('../feature-flags/registry');
+const configSwitch = await import('../projects/config-switch/switch');
+const { toggleEffectsSettled } = await import('../feature-flags/toggle-effects');
 const { writeProjectFeatureFlag } = await import('../feature-flags/write');
 const { findConfigVolume, saveConfigVersionBytes } = await import('../projects/config-volume');
 const { versionRecords } = await import('../projects/config-volume/paths');
-const { importConfigForSwitch, importWorkspaceConfigFromGit, settleConfigImportAfterSwitch } = await import('../projects/config-volume/import');
+const { importWorkspaceConfigFromGit } = await import('../projects/config-volume/import');
 const { cleanupFixtures, installFakePlatinum, platinum, refusalOf, removeFakePlatinum, workspace } = await import('./helpers/config-import');
 
 // The kill switch of Drive-style access: config_volume on would switch it too (the fold, A8.5), and this fake names
@@ -69,18 +71,6 @@ describe('turning config_volume on imports first', () => {
     expect(await findConfigVolume(projectId)).toBeNull();
   });
 
-  test('git moved between the switch\'s import and the flag write: the settle step imports the new tip; with git unmoved it imports nothing', async () => {
-    const { projectId, repo } = await workspace('switch-settle', { ...CONFIG_FILES });
-    const imported = await importConfigForSwitch(projectId, { wasOn: false, actorUserId: null });
-    expect(imported?.gitSha).toMatch(/^[0-9a-f]{40}$/);
-    const moved = await repo.push({ 'agents/worker.md': 'The worker, merged in git during the switch.\n' });
-    await settleConfigImportAfterSwitch(projectId, imported!, { actorUserId: null });
-    expect(await headMessage(projectId)).toBe(`Import from git ${moved}`);
-    platinum.reset();
-    await settleConfigImportAfterSwitch(projectId, { gitSha: moved }, { actorUserId: null });
-    expect(platinum.writes()).toEqual([]);
-  });
-
   test('a volume head git does not have yet (the switch to off ended before the export): the switch keeps it, imports nothing, and turns the flag on', async () => {
     const { projectId, repo } = await workspace('switch-unexported', { ...CONFIG_FILES });
     await writeProjectFeatureFlag(projectId, 'config_volume', true, { operatorChecked: true });
@@ -112,18 +102,23 @@ describe('turning config_volume on imports first', () => {
     expect(await headMessage(projectId)).toBe(`Import from git ${tip}`);
   });
 
-  test('after the flag write, a git tip that cannot be read or an import that fails is logged and never thrown: the switch stands', async () => {
+  test('after the flag write, a repository that cannot be read is logged and never thrown: the switch stands', async () => {
     const { projectId } = await workspace('switch-settle-fails', { ...CONFIG_FILES });
-    const imported = await importConfigForSwitch(projectId, { wasOn: false, actorUserId: null });
-    const down = { tip: async () => { throw new Error('git is down'); } } as unknown as Parameters<typeof settleConfigImportAfterSwitch>[2]['reader'];
     const errors: string[] = [];
     const spy = spyOn(logger, 'error').mockImplementation(((message: string) => void errors.push(message)) as typeof logger.error);
+    const look = spyOn(configSwitch, 'gitMovedSince').mockImplementationOnce(async () => {
+      await db.update(projects).set({ repoUrl: 'file:///missing.git' }).where(eq(projects.projectId, projectId));
+      return false;
+    });
     try {
-      await settleConfigImportAfterSwitch(projectId, imported!, { actorUserId: null, reader: down });
+      await writeProjectFeatureFlag(projectId, 'config_volume', true, { operatorChecked: true });
+      await toggleEffectsSettled();
     } finally {
+      look.mockRestore();
       spy.mockRestore();
     }
-    expect(errors).toEqual([`[config-import] project ${projectId}: after the switch, git's tip could not be read or imported (unexpected); compare git with the volume`]);
+    expect(errors.filter((message) => message.startsWith('[config-switch]')).length).toBeGreaterThan(0);
+    expect(await flagOn(projectId)).toBe(true);
     expect((await findConfigVolume(projectId))?.head).toMatch(/^vc_/);
   });
 
@@ -148,6 +143,5 @@ describe('turning config_volume on imports first', () => {
     platinum.reset();
     await writeProjectFeatureFlag(projectId, 'config_volume', true, { operatorChecked: true });
     expect(platinum.writes()).toEqual([]);
-    expect(await importConfigForSwitch(projectId, { wasOn: true, actorUserId: null })).toBeNull();
   });
 });

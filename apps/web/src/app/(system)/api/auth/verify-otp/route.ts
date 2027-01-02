@@ -1,7 +1,7 @@
 import { getTranslations } from '@/i18n/get-translations';
 import { NextRequest, NextResponse } from 'next/server';
 
-import { buildMobileSessionHandoffUrl } from '@/lib/auth/mobile-handoff';
+import { createMobileHandoffUrl } from '@/lib/auth/mobile-handoff-server';
 import { markSessionCookiesHttpOnly, toPublicSession } from '@/lib/auth/server-session';
 import { sameOriginRequest } from '@/lib/auth/submit-auth';
 import { createClient } from '@/lib/supabase/server';
@@ -65,19 +65,24 @@ export async function POST(request: NextRequest) {
   await markSessionCookiesHttpOnly();
   const session = verified.data.session;
   const mobileCallbackState = text(body.mobileCallbackState);
+  const mobileHandoffUrl = mobileCallbackState
+    ? await createMobileHandoffUrl({
+        origin: request.headers.get('origin') ?? request.nextUrl.origin,
+        state: mobileCallbackState,
+        accessToken: session.access_token,
+        refreshToken: session.refresh_token,
+        forwardedFor: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip'),
+      })
+    : null;
+  if (mobileCallbackState && !mobileHandoffUrl) {
+    return NextResponse.json({ error: { message: t('mobileHandoffFailed') } }, { status: 503, headers: NO_STORE });
+  }
   return NextResponse.json(
     {
       session: toPublicSession(session, verified.data.user),
-      // The app signs in with the same session it would have read from the
-      // cookie. Built here: the refresh token never reaches page scripts.
-      mobileHandoffUrl: mobileCallbackState
-        ? buildMobileSessionHandoffUrl({
-            origin: request.headers.get('origin') ?? request.nextUrl.origin,
-            state: mobileCallbackState,
-            accessToken: session.access_token,
-            refreshToken: session.refresh_token,
-          })
-        : null,
+      // The app exchanges the one-time code for the session; no session token
+      // is ever placed in the handoff URL (KRTX-6025).
+      mobileHandoffUrl,
     },
     { headers: NO_STORE },
   );

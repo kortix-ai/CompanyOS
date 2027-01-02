@@ -16,7 +16,6 @@ import {
   InfoIcon as Info,
   XIcon as X,
 } from '@phosphor-icons/react';
-import { m } from 'motion/react';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
@@ -165,12 +164,7 @@ export function MaintenanceBanner({ config }: MaintenanceBannerProps) {
   const title = config.title || lc.defaultTitle;
 
   return (
-    <m.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.25, ease: 'easeOut' }}
-      className="fixed right-4 bottom-4 z-[110] w-[360px] max-w-[calc(100vw-2rem)]"
-    >
+    <div className="animate-in fade-in fixed right-4 bottom-4 z-[110] w-[360px] max-w-[calc(100vw-2rem)] duration-slow ease-out">
       <div
         className={cn(
           'bg-background relative flex items-start gap-3 rounded-xl border p-4 shadow-md',
@@ -224,6 +218,6 @@ export function MaintenanceBanner({ config }: MaintenanceBannerProps) {
           </button>
         )}
       </div>
-    </m.div>
+    </div>
   );
 }

@@ -30,8 +30,12 @@ const Pass = ({ children }: any) => children ?? null;
 let composer: any;
 let composerRenders = 0;
 const submitted: any[] = [];
+let acceptSubmission = true;
 const NO_FILES: any[] = [];
 const attachments = { files: NO_FILES, uploads: {}, add() {}, remove() {}, takeForSend: async () => ({ files: [], fileParts: [] }), clearAfterSend() {}, reclaim() {} };
+const noopConfirm = () => {};
+const noopPickSource = () => {};
+const confirmDialogState = { confirm: noopConfirm, dialog: null };
 const toasts: string[] = [];
 const toast = { error: (message: string) => toasts.push(message) };
 // Keys come back as keys, with the title: what a toast names is checkable.
@@ -41,29 +45,47 @@ let refetches = 0;
 const read = (overrides: Record<string, unknown>) => ({ data: undefined, isError: false, refetch: async () => refetches++, ...overrides });
 let artifactRead = read({});
 const artifactReads: Array<[unknown, unknown]> = [];
-const models = { providers: undefined, models: [{ providerID: 'kortix', providerName: 'Kortix', modelID: 'kimi-k3', modelName: 'Kimi K3' }], modelDefaults: undefined, isLoading: false, refetchModelCount() {} };
+const DEFAULT_MODELS = [{ providerID: 'kortix', providerName: 'Kortix', modelID: 'kimi-k3', modelName: 'Kimi K3' }];
+const models = { providers: undefined, models: DEFAULT_MODELS, modelDefaults: undefined, isLoading: false, refetchModelCount() {} };
 let screenFocused = true;
-const store = { selectedAgent: null, setAgent() {}, globalDefault: null, agentModels: {}, setModelForAgent() {}, modelVariants: {}, setVariant() {} };
+const NO_PICKS: Record<string, { providerID: string; modelID: string }> = {};
+const store = { selectedAgent: null, setAgent() {}, globalDefault: null, agentModels: NO_PICKS, setModelForAgent() {}, modelVariants: {}, setVariant() {} };
+
+const CONNECTOR_ROWS = [{ id: 'connector:gmail', title: 'Summarize my unread emails', prompt: 'p', name: 'Gmail', iconUrl: null }];
+/** What `useHomeSuggestions` answers (null: still loading), and the rows drawn. */
+let suggestions: unknown[] | null = CONNECTOR_ROWS;
+let suggestionRows: unknown[] | null = null;
 
 const moduleMocks: Record<string, Record<string, any>> = {
-  'react-native': { View: Pass, Pressable: Empty, Keyboard: { dismiss() {} } },
+  'react-native': { View: Pass, Pressable: Empty, Keyboard: { dismiss() {} }, Linking: { openSettings() {} } },
   'react-native-keyboard-controller': { KeyboardAvoidingView: Pass, useReanimatedKeyboardAnimation: () => ({ progress: { value: 0 } }) },
-  'react-native-reanimated': { default: { View: Pass }, useAnimatedStyle: () => ({}) },
+  'react-native-reanimated': {
+    default: { View: Pass },
+    useAnimatedStyle: () => ({}),
+    useSharedValue: (value: unknown) => ({ value }),
+    withTiming: (value: unknown) => value,
+  },
+  '@/components/session/HomeSuggestions': {
+    HomeSuggestions: ({ rows }: { rows: unknown[] }) => (suggestionRows = rows, null),
+    useHomeSuggestions: () => suggestions,
+  },
   'expo-router': { useIsFocused: () => screenFocused },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
   '@/components/kortix/composer': {
     Composer: (props: any) => {
       composerRenders++;
       composer = props;
-      return null;
+      return props.attachControl ?? null;
     },
   },
+  '@/components/kortix/confirm-dialog': { useConfirmDialog: () => confirmDialogState },
   '@/components/kortix/toast-provider': { useToast: () => toast },
   '@/components/session/FloatingMenuButton': { FloatingMenuButton: counted('FloatingMenuButton') },
   '@/components/session/ConnectProviderSheet': { ConnectProviderSheet: counted('ConnectProviderSheet') },
   '@/components/session/ModelPickerSheet': { ModelPickerSheet: counted('ModelPickerSheet') },
   '@/components/session/ProjectHero': { ProjectHero: counted('ProjectHero') },
-  '@/components/session/AttachSheet': { AttachSheet: counted('AttachSheet') },
+  '@/components/session/ComposerAttachMenu': { ComposerAttachMenu: React.memo(counted('ComposerAttachMenu')) },
+  '@/components/session/useAttachmentPicker': { useAttachmentPicker: () => noopPickSource },
   '@/components/session/useComposerAttachments': { useComposerAttachments: () => attachments },
   '@/components/session/useRecoverPendingPick': { useRecoverPendingPick() {} },
   '@/lib/projects/hooks': { useComposerModels: () => models, useProjectDetail: () => ({ data: undefined }) },
@@ -112,7 +134,7 @@ let ProjectHome: typeof import('./ProjectHome').ProjectHome;
 let tree: ReactTestRenderer | undefined;
 const onSubmitNewSession = async (input: any) => {
   submitted.push(input);
-  return true;
+  return acceptSubmission;
 };
 const onOpenDrawer = () => {};
 
@@ -124,6 +146,11 @@ beforeEach(() => {
   for (const key of Object.keys(renders)) delete renders[key];
   composerRenders = 0;
   submitted.length = 0;
+  suggestions = CONNECTOR_ROWS;
+  suggestionRows = null;
+  acceptSubmission = true;
+  models.models = DEFAULT_MODELS;
+  store.agentModels = NO_PICKS;
   screenFocused = true;
   toasts.length = 0;
   refetches = 0;
@@ -152,17 +179,41 @@ async function mount(initialDraft?: { text: string; files: any[] }) {
   });
 }
 
-test('a keystroke re-renders the composer only: not the hero, the sheets or the menu button', async () => {
+test('no connector suggestion shows the logo; while they load, neither', async () => {
+  suggestions = null;
+  await mount();
+  expect(renders.ProjectHero).toBeUndefined();
+  expect(suggestionRows).toBeNull();
+
+  suggestions = [];
+  await act(async () => tree?.update(home()));
+  expect(renders.ProjectHero).toBe(1);
+  expect(suggestionRows).toBeNull();
+});
+
+test('connector suggestions show in the logo’s place', async () => {
+  await mount();
+  expect(suggestionRows).toEqual(suggestions);
+  expect(renders.ProjectHero).toBeUndefined();
+});
+
+test('a keystroke re-renders the composer only: not the hero, the sheets, the attach menu or the menu button', async () => {
   await mount();
   const mounted = { ...renders };
-  expect(Object.keys(mounted).sort()).toEqual(['AttachSheet', 'ConnectProviderSheet', 'FloatingMenuButton', 'ModelPickerSheet', 'ProjectHero']);
+  // Empty draft with connector suggestions shows those rows, so ProjectHero (Skia + 25Hz IMU) is not mounted on boot.
+  expect(Object.keys(mounted).sort()).toEqual(['ComposerAttachMenu', 'ConnectProviderSheet', 'FloatingMenuButton', 'ModelPickerSheet']);
   const composerBefore = composerRenders;
 
-  for (const text of ['h', 'he', 'hel', 'hello']) {
+  // First keystroke hides suggestions and mounts ProjectHero once without re-rendering ProjectHome chrome.
+  await act(async () => composer.onChangeText('h'));
+  expect(composer.value).toBe('h');
+  expect(renders).toEqual({ ...mounted, ProjectHero: 1 });
+
+  for (const text of ['he', 'hel', 'hello']) {
     await act(async () => composer.onChangeText(text));
     expect(composer.value).toBe(text);
   }
-  expect(renders).toEqual(mounted);
+  expect(renders).toEqual({ ...mounted, ProjectHero: 1 });
   expect(composerRenders).toBe(composerBefore + 4);
 });
 
@@ -177,6 +228,36 @@ test('Send sends the typed text once per tap burst; the draft stays', async () =
   expect(submitted[0]).toMatchObject({ text: 'build a site', files: [], fileParts: [], agent: null });
   // Nothing is cleared on send: the parent remounts the screen once covered.
   expect(composer.value).toBe('  build a site  ');
+});
+
+test.each([
+  ['claude-agent', 'opus', 'claude-agent/opus'],
+  ['claude-agent', 'sonnet', 'claude-agent/sonnet'],
+  ['kortix', 'anthropic/claude-sonnet-5', 'anthropic/claude-sonnet-5'],
+  ['kortix', 'codex/gpt-5.6-sol', 'codex/gpt-5.6-sol'],
+  ['kortix', 'glm-5.3-flash', 'glm-5.3-flash'],
+])('a picked %s model %s creates the session on %s', async (providerID, modelID, wire) => {
+  models.models = [...DEFAULT_MODELS, { providerID, providerName: providerID, modelID, modelName: modelID }];
+  store.agentModels = { _default: { providerID, modelID } };
+  await mount();
+  await act(async () => composer.onChangeText('hello'));
+  await act(async () => composer.onSubmit());
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0].model).toBe(wire);
+});
+
+test('a refused first submission preserves the typed draft and permits a retry', async () => {
+  acceptSubmission = false;
+  await mount();
+  await act(async () => composer.onChangeText('Synthetic retry draft'));
+  await act(async () => composer.onSubmit());
+  expect(composer.value).toBe('Synthetic retry draft');
+  expect(submitted).toHaveLength(1);
+  acceptSubmission = true;
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  await act(async () => composer.onSubmit());
+  expect(submitted).toHaveLength(2);
+  expect(submitted[1].text).toBe('Synthetic retry draft');
 });
 
 test('a handed-back draft seeds the composer', async () => {

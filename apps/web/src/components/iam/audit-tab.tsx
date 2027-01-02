@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 import {
   BuildingsIcon,
   CalendarBlankIcon,
@@ -28,13 +28,11 @@ import Link from 'next/link';
 import { type ReactNode, useMemo, useState } from 'react';
 import type { DateRange } from 'react-day-picker';
 
-import { getSupabaseAccessTokenWithRetry } from '@/lib/auth-token';
-import { getEnv } from '@/lib/env-config';
 import { type IamAuditEvent, type ListAuditFilter, listAuditEvents } from '@/lib/iam-client';
-import { downloadAccountAudit, listProjectsForAccount } from '@kortix/sdk';
+import { AuthError, downloadCompleteAccountAudit, listProjectsForAccount } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
 import { cn, uiRoutes } from '@kortix/ui';
-import { formatRelative } from '@kortix/ui/access/access/index';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { Calendar } from '@kortix/ui/calendar';
@@ -59,7 +57,7 @@ import { PRODUCT_CATALOG_TRANSLATION_KEYS } from '@kortix/ui/i18n/ui-catalog/pro
 import { Input } from '@kortix/ui/input';
 import { useAccountMembers } from '@kortix/ui/internal/account-hub/use-account-members';
 import { AgentMark } from '@kortix/ui/internal/components/agent-mark';
-import { Download } from '@kortix/ui/internal/icons/download';
+import { DownloadIcon } from '@kortix/ui/icons';
 import Loading from '@kortix/ui/loading';
 import { CopyButton, CopyOverlay, HighlightedCode } from '@kortix/ui/markdown';
 import { Modal, ModalBody, ModalContent, ModalHeader, ModalTitle } from '@kortix/ui/modal';
@@ -105,8 +103,7 @@ const EMPTY_FILTER: AuditFilterState = {
 
 /** The filter state as the audit wire type: a blank UI field drops out, a set
  *  one maps to its wire key. The one projection for both callers — the list
- *  query adds its `cursor`/`limit` and the paginated export its `format`/
- *  `cursor` on top. */
+ *  query adds its `cursor`/`limit` and the export its `format` on top. */
 export function auditFilterWire(filter: AuditFilterState): ListAuditFilter {
   return {
     action: filter.action || undefined,
@@ -202,6 +199,7 @@ export function AuditTab({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tEvents = useTranslations('workspaceEvents');
+  const locale = useLocale();
   const [filter, setFilter] = useState<AuditFilterState>(EMPTY_FILTER);
   const [datePreset, setDatePreset] = useState<DatePreset>('all');
   const [qInput, setQInput] = useState('');
@@ -245,49 +243,25 @@ export function AuditTab({
   async function exportEvents(format: 'csv' | 'jsonl') {
     setExporting(true);
     try {
-      const token = await getSupabaseAccessTokenWithRetry();
-      if (!token) {
-        errorToast(tI18nComplete.raw('textfd518bfaee70'));
-        return;
-      }
-      const chunks: string[] = [];
-      let cursor: string | undefined;
-      let rowCount = 0;
-      let firstPage = true;
-      let filename: string | null = null;
-      for (;;) {
-        const result = await downloadAccountAudit(
-          accountId,
-          { format, ...auditFilterWire(filter), cursor },
-          { backendUrl: getEnv().BACKEND_URL ?? '', accessToken: token },
-        );
-        filename ??= result.filename;
-        rowCount += Number(result.rowCount ?? 0);
-        let chunk = await result.blob.text();
-        if (format === 'csv' && !firstPage) chunk = chunk.replace(/^[^\r\n]*(?:\r?\n|$)/, '');
-        if (chunk) chunks.push(chunk.replace(/\s+$/, ''));
-        firstPage = false;
-        if (result.complete) break;
-        if (!result.nextCursor || result.nextCursor === cursor) {
-          throw new Error('Export returned an invalid continuation cursor');
-        }
-        cursor = result.nextCursor;
-      }
-
-      const blob = new Blob([chunks.join('\n')], {
-        type: format === 'csv' ? 'text/csv' : 'application/x-ndjson',
+      const { blob, filename, rowCount } = await downloadCompleteAccountAudit(accountId, {
+        format,
+        ...auditFilterWire(filter),
       });
       const downloadUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = downloadUrl;
-      link.download = filename ?? `audit-${new Date().toISOString().slice(0, 10)}.${format}`;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(downloadUrl);
       successToast(tI18nComplete('text7c994b5261dc', { value0: rowCount }));
     } catch (error) {
-      errorToast((error as Error).message || tI18nComplete.raw('texte94d3ee06ecf'));
+      errorToast(
+        error instanceof AuthError
+          ? tI18nComplete.raw('textfd518bfaee70')
+          : (error as Error).message || tI18nComplete.raw('texte94d3ee06ecf'),
+      );
     } finally {
       setExporting(false);
     }
@@ -334,7 +308,7 @@ export function AuditTab({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="secondary" disabled={exporting}>
-          {exporting ? <Loading /> : <Download />}
+          {exporting ? <Loading /> : <DownloadIcon />}
           {tI18nComplete.raw('text3664895579f0')}
         </Button>
       </DropdownMenuTrigger>
@@ -428,7 +402,7 @@ export function AuditTab({
             >
               <TableHeader className="bg-transparent">
                 <TableRow className="border-border/60 hover:bg-transparent">
-                  <TableHead className="w-24">{tI18nComplete.raw('textcf9c7aa24a26')}</TableHead>
+                  <TableHead className="w-32">{tI18nComplete.raw('textcf9c7aa24a26')}</TableHead>
                   <TableHead className="w-[28%]">{tEvents('factActor')}</TableHead>
                   <TableHead>{tI18nComplete.raw('text64cff1319d2f')}</TableHead>
                   <TableHead className={cn('w-[28%]', selected && 'hidden xl:table-cell')}>
@@ -465,7 +439,7 @@ export function AuditTab({
                         className="text-muted-foreground text-sm tabular-nums"
                         title={occurred.toLocaleString()}
                       >
-                        {formatRelative(occurred)}
+                        {timeAgo(event.occurred_at, locale)}
                       </TableCell>
                       <TableCell>
                         <ActorChip actor={actorFor(event)} />

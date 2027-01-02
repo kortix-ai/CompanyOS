@@ -65,16 +65,18 @@
  * A dry run reads git, the config volume and the Drive and writes nothing: no
  * drive row, no project metadata, no Platinum write, no audit event. A real
  * run records the project metadata `project_folder` before its first file
- * (from then on Kortix owns the folder: sessions mount it, nobody shares it)
- * and one audit event.
+ * (from then on Kortix owns the folder: sessions mount it, nobody shares it),
+ * marked `copying` until its last one, and one audit event.
  */
+import { failureText } from '../../shared/error-cause';
 import { createHash } from 'node:crypto';
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
 import { drivePathOverLimit, normalizeDrivePath } from '../../drives/access';
 import { noteDriveWrite } from '../../drives/conflicts';
 import { FOLDER_MARKER, pathWithinFolder } from '../../drives/folders';
 import { assertDriveWriteFits, driveLimitsFor, forgetDriveUsage } from '../../drives/limits';
-import { markProjectFolderMade, projectFolderMade } from '../../drives/project-folder';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { finishProjectFolderCopy, projectFolderMade, startProjectFolderCopy } from '../../drives/project-folder';
 import { type DriveRow, ensureProjectDrive, findProjectDrive, listFolderGrants, readDriveVolume, writeDriveVolume } from '../../drives/service';
 import { DriveStorageError, type DriveVolume, listVolumeFilesPage, readVolumeFile, writeVolumeFiles } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
@@ -90,6 +92,9 @@ import { withProjectGitAuth } from '../lib/git';
 import { loadProjectRow } from '../lib/project-access';
 import { configImportFailure, configTreeHash } from './import';
 import { findConfigVolume, readConfigFileBytes, whileIndexPending, type ConfigVolume } from './index';
+import { projectFolderPath, type ProjectFolderArea } from './project-folder-paths';
+
+export { projectFolderPath, type ProjectFolderArea };
 
 const ROOT = PROJECT_FOLDER_DIR;
 
@@ -105,6 +110,8 @@ export interface ProjectFolderImportLimits {
   bytes: number;
   code: 'project_folder_import_use_script' | 'project_folder_import_too_large';
   fetchTimeoutMs: number;
+  /** What the 413 of a request names to run instead. */
+  script?: string;
 }
 
 /**
@@ -118,6 +125,7 @@ export const PROJECT_FOLDER_IMPORT_ROUTE_LIMITS: ProjectFolderImportLimits = {
   files: 500,
   bytes: 25 * 1024 * 1024,
   code: 'project_folder_import_use_script',
+  script: PROJECT_FOLDER_IMPORT_SCRIPT,
   // The git store's default for one fetch.
   fetchTimeoutMs: 120_000,
 };
@@ -160,6 +168,7 @@ export type ProjectFolderImportRefusal =
   | 'config_import_no_repository'
   | 'config_volume_missing'
   | 'config_import_stale'
+  | 'project_folder_one_tree'
   | 'project_folder_taken'
   | 'project_folder_collision'
   | 'project_folder_import_use_script'
@@ -222,9 +231,6 @@ export interface ProjectFolderProof {
   neither_paths: Array<{ path: string; why: NeitherReason }>;
 }
 
-/** The three parts of the project folder. */
-export type ProjectFolderArea = 'memory' | 'apps' | 'other';
-
 interface Count {
   files: number;
   bytes: number;
@@ -279,30 +285,21 @@ const capped = <T>(items: T[]) => items.slice(0, PROJECT_FOLDER_ANSWER_PATHS);
 const refused = (...args: ConstructorParameters<typeof ProjectFolderImportRefusedError>) => new ProjectFolderImportRefusedError(...args);
 const sortedPaths = (paths: Iterable<string>) => [...paths].sort();
 
-/** Where a git path lands in the project folder: its part and its Drive path. */
-export function projectFolderPath(path: string): { area: ProjectFolderArea; drivePath: string } {
-  const [first, ...rest] = path.split('/');
-  if (first === 'memory' && rest.length >= 1) return { area: 'memory', drivePath: `${ROOT}/${PROJECT_FOLDER_MEMORY_DIR}/${rest.join('/')}` };
-  // A file directly in `apps/` is no app's (config-paths.ts `isContentPath`): it keeps its path.
-  if (first === 'apps' && rest.length >= 2) return { area: 'apps', drivePath: `${ROOT}/${PROJECT_FOLDER_APPS_DIR}/${rest.join('/')}` };
-  return { area: 'other', drivePath: `${ROOT}/${path}` };
-}
-
 /** One path of the commit's tree: a file (`100644`, `100755`), a symlink (`120000`) or a submodule (`160000`). */
-interface GitTreePath {
+export interface GitTreePath {
   path: string;
   mode: string;
   oid: string;
 }
 
 /** A file of the commit headed for the Drive. */
-interface Placed extends GitTreePath {
+export interface Placed extends GitTreePath {
   area: ProjectFolderArea;
   drivePath: string;
 }
 
 /** Every path of the tree of `sha`: blobs and submodules. */
-async function commitPaths(repoPath: string, sha: string): Promise<GitTreePath[]> {
+export async function commitPaths(repoPath: string, sha: string): Promise<GitTreePath[]> {
   await ensureCommitTrees(repoPath, [sha]);
   const { stdout } = await runGitBuffer(['ls-tree', '-r', '-z', '--full-tree', sha], repoPath, false, undefined, undefined, undefined, undefined, undefined, TREE_LISTING_MAX_BYTES);
   const paths: GitTreePath[] = [];
@@ -314,7 +311,7 @@ async function commitPaths(repoPath: string, sha: string): Promise<GitTreePath[]
 }
 
 /** The exact bytes of one blob the store holds. */
-async function gitBlob(repoPath: string, oid: string, size: number): Promise<Uint8Array<ArrayBuffer>> {
+export async function gitBlob(repoPath: string, oid: string, size: number): Promise<Uint8Array<ArrayBuffer>> {
   const { stdout } = await runGitBuffer(['cat-file', 'blob', oid], repoPath, false, undefined, undefined, undefined, undefined, undefined, size + 1);
   if (stdout.byteLength !== size) throw new Error(`git read ${stdout.byteLength} bytes of blob ${oid}, not the ${size} it listed`);
   return new Uint8Array(stdout);
@@ -325,7 +322,7 @@ async function gitBlob(repoPath: string, oid: string, size: number): Promise<Uin
  * and any path outside `memory/` and `apps/<name>/` that lands in `Memory`
  * or `Apps` (a root `Memory` or `Apps` file or folder in git).
  */
-function collidingPaths(placed: readonly Placed[]): Set<string> {
+export function collidingPaths(placed: readonly Placed[]): Set<string> {
   const byDrivePath = new Map<string, string[]>();
   for (const p of placed) byDrivePath.set(p.drivePath, [...(byDrivePath.get(p.drivePath) ?? []), p.path]);
   const out = new Set<string>();
@@ -335,6 +332,66 @@ function collidingPaths(placed: readonly Placed[]): Set<string> {
     if (p.area === 'other' && (first === PROJECT_FOLDER_MEMORY_DIR || first === PROJECT_FOLDER_APPS_DIR)) out.add(p.path);
   }
   return out;
+}
+
+/** The tree's paths that are not config, each at its Drive path; and those the Drive cannot hold, with why. */
+export function placeOnDrive(tree: readonly GitTreePath[], config: ReadonlySet<string>): { candidates: Placed[]; uncopyable: Map<string, { reason: UncopyableReason; bytes: number }> } {
+  const uncopyable = new Map<string, { reason: UncopyableReason; bytes: number }>();
+  const candidates: Placed[] = [];
+  for (const entry of tree) {
+    if (config.has(entry.path)) continue;
+    if (entry.mode === '160000') uncopyable.set(entry.path, { reason: 'submodule', bytes: 0 });
+    else if (entry.mode === '120000') uncopyable.set(entry.path, { reason: 'symlink', bytes: 0 });
+    else {
+      const place = projectFolderPath(entry.path);
+      // Before any batch: a path storage refuses would fail its whole batch, on every run.
+      const refusal = normalizeDrivePath(place.drivePath) !== place.drivePath ? 'path_rejected' : drivePathOverLimit(place.drivePath);
+      if (refusal) uncopyable.set(entry.path, { reason: refusal, bytes: 0 });
+      else candidates.push({ ...entry, ...place });
+    }
+  }
+  return { candidates, uncopyable };
+}
+
+/** Fetch the content of `planned` at `sha` within `limits`, and answer its size by blob. Refuses past the limits, before any write. */
+export async function loadPlanned(repoPath: string, projectId: string, sha: string, planned: readonly Placed[], limits: ProjectFolderImportLimits): Promise<Map<string, number>> {
+  const elsewhere = limits.script ? ` Run the batch script: bun run ${limits.script} ${projectId}` : ' Split the workspace by hand.';
+  if (planned.length > limits.files) {
+    throw refused(
+      limits.code,
+      413,
+      `${planned.length} files at ${sha} go to the project folder, over the ${limits.files} files one run copies.${elsewhere}`,
+      { git_sha: sha, limit_files: limits.files },
+    );
+  }
+  const oids = [...new Set(planned.map((p) => p.oid))];
+  try {
+    // The fetch stops past the bound; blobs the store already holds are counted below.
+    await ensureStoreObjects(repoPath, oids, { maxBytes: limits.bytes, timeoutMs: limits.fetchTimeoutMs });
+  } catch (err) {
+    if (isObjectFetchTooLarge(err)) {
+      throw refused(limits.code, 413, `The files at ${sha} for the project folder are over the ${limits.bytes} bytes one run copies.${elsewhere}`, { git_sha: sha, limit_bytes: limits.bytes });
+    }
+    logger.warn(`[project-folder-import] fetching ${oids.length} blobs of project ${projectId} at ${sha} failed`, { error: failureText(err) });
+    throw refused('project_folder_fetch_failed', 502, `The git store could not fetch the ${oids.length} files at ${sha}; run the import again.`, { git_sha: sha });
+  }
+  const sizes = await blobSizes(repoPath, oids);
+  const unfetched = planned.filter((p) => !sizes.has(p.oid)).map((p) => p.path);
+  if (unfetched.length) {
+    throw refused('project_folder_fetch_failed', 502, `The git store holds no content for ${unfetched.length} file(s) at ${sha} after the fetch; run the import again.`, {
+      git_sha: sha,
+      paths: capped(sortedPaths(unfetched)),
+      total: unfetched.length,
+    });
+  }
+  const plannedBytes = planned.reduce((n, p) => n + sizes.get(p.oid)!, 0);
+  if (plannedBytes > limits.bytes) {
+    throw refused(limits.code, 413, `The files at ${sha} for the project folder hold ${plannedBytes} bytes, over the ${limits.bytes} bytes one run copies.${elsewhere}`, {
+      git_sha: sha,
+      limit_bytes: limits.bytes,
+    });
+  }
+  return sizes;
 }
 
 /** One config file as the volume listing names it; `mode` null when the listing names none (an older Platinum host). */
@@ -482,7 +539,7 @@ function blockedOnDrive(drivePath: string, entries: ReadonlyMap<string, DriveEnt
 }
 
 /** Batches of at most {@link WRITE_BATCH} files and bytes; a file larger than a batch is a batch of its own. */
-function batches<T>(items: readonly T[], size: (item: T) => number): T[][] {
+export function batches<T>(items: readonly T[], size: (item: T) => number): T[][] {
   const out: T[][] = [];
   let batch: T[] = [];
   let bytes = 0;
@@ -514,6 +571,7 @@ export async function importProjectFolderFromGit(
   let start = performance.now();
   const row = await loadProjectRow(projectId);
   if (!row) throw refused('project_not_found', 404, 'Project not found');
+  if (resolveFeatureFlag(row.metadata, 'config_one_tree')) throw refused('project_folder_one_tree', 409, `The workspace has one tree (config_one_tree): its files are on the config volume, and it has no ${ROOT}.`);
   if (!row.repoUrl) throw refused('config_import_no_repository', 409, 'The project has no git repository to import from');
   const cv = await findConfigVolume(projectId);
   if (!cv?.head) {
@@ -555,21 +613,7 @@ export async function importProjectFolderFromGit(
   start = performance.now();
   const repoPath = await refreshMirror(await lazyGitProject(row, withProjectGitAuth)(), false, { freshRef: tip.sha });
   const tree = await commitPaths(repoPath, tip.sha);
-  const onVolume = new Set(tip.files.map((f) => f.path));
-  const uncopyable = new Map<string, { reason: UncopyableReason; bytes: number }>();
-  const candidates: Placed[] = [];
-  for (const entry of tree) {
-    if (onVolume.has(entry.path)) continue;
-    if (entry.mode === '160000') uncopyable.set(entry.path, { reason: 'submodule', bytes: 0 });
-    else if (entry.mode === '120000') uncopyable.set(entry.path, { reason: 'symlink', bytes: 0 });
-    else {
-      const place = projectFolderPath(entry.path);
-      // Before any batch: a path storage refuses would fail its whole batch, on every run.
-      const refusal = normalizeDrivePath(place.drivePath) !== place.drivePath ? 'path_rejected' : drivePathOverLimit(place.drivePath);
-      if (refusal) uncopyable.set(entry.path, { reason: refusal, bytes: 0 });
-      else candidates.push({ ...entry, ...place });
-    }
-  }
+  const { candidates, uncopyable } = placeOnDrive(tree, new Set(tip.files.map((f) => f.path)));
   const colliding = collidingPaths(candidates);
   if (colliding.size && !dryRun) {
     const paths = sortedPaths(colliding);
@@ -582,42 +626,8 @@ export async function importProjectFolderFromGit(
   }
   for (const path of colliding) uncopyable.set(path, { reason: 'collision', bytes: 0 });
   let planned = candidates.filter((c) => !colliding.has(c.path));
-  if (planned.length > limits.files) {
-    throw refused(
-      limits.code,
-      413,
-      `${planned.length} files at ${tip.sha} go to the project folder, over the ${limits.files} files one run copies.${limits.code === 'project_folder_import_use_script' ? ` Run the batch script: bun run ${PROJECT_FOLDER_IMPORT_SCRIPT} ${projectId}` : ' Split the workspace by hand.'}`,
-      { git_sha: tip.sha, limit_files: limits.files },
-    );
-  }
-  const oids = [...new Set(planned.map((p) => p.oid))];
-  try {
-    // The fetch stops past the bound; blobs the store already holds are counted below.
-    await ensureStoreObjects(repoPath, oids, { maxBytes: limits.bytes, timeoutMs: limits.fetchTimeoutMs });
-  } catch (err) {
-    if (isObjectFetchTooLarge(err)) {
-      throw refused(limits.code, 413, `The files at ${tip.sha} for the project folder are over the ${limits.bytes} bytes one run copies.`, { git_sha: tip.sha, limit_bytes: limits.bytes });
-    }
-    logger.warn(`[project-folder-import] fetching ${oids.length} blobs of project ${projectId} at ${tip.sha} failed`, { error: err instanceof Error ? err.message : String(err) });
-    throw refused('project_folder_fetch_failed', 502, `The git store could not fetch the ${oids.length} files at ${tip.sha}; run the import again.`, { git_sha: tip.sha });
-  }
-  const sizes = await blobSizes(repoPath, oids);
-  const unfetched = planned.filter((p) => !sizes.has(p.oid)).map((p) => p.path);
-  if (unfetched.length) {
-    throw refused('project_folder_fetch_failed', 502, `The git store holds no content for ${unfetched.length} file(s) at ${tip.sha} after the fetch; run the import again.`, {
-      git_sha: tip.sha,
-      paths: capped(sortedPaths(unfetched)),
-      total: unfetched.length,
-    });
-  }
+  const sizes = await loadPlanned(repoPath, projectId, tip.sha, planned, limits);
   const sizeOf = (p: Placed) => sizes.get(p.oid)!;
-  const plannedBytes = planned.reduce((n, p) => n + sizeOf(p), 0);
-  if (plannedBytes > limits.bytes) {
-    throw refused(limits.code, 413, `The files at ${tip.sha} for the project folder hold ${plannedBytes} bytes, over the ${limits.bytes} bytes one run copies.`, {
-      git_sha: tip.sha,
-      limit_bytes: limits.bytes,
-    });
-  }
   const { fileBytes } = await driveLimitsFor(row.accountId);
   for (const p of planned) if (sizeOf(p) > fileBytes) uncopyable.set(p.path, { reason: 'file_too_large', bytes: sizeOf(p) });
   planned = planned.filter((p) => sizeOf(p) <= fileBytes).sort((a, b) => (a.drivePath < b.drivePath ? -1 : a.drivePath > b.drivePath ? 1 : 0));
@@ -714,7 +724,7 @@ export async function importProjectFolderFromGit(
     let after = onDrive;
     if (absent.length) {
       // Before the first file: from here the folder is Kortix's (sessions mount it, nobody shares it).
-      await markProjectFolderMade(projectId, tip.sha);
+      await startProjectFolderCopy(projectId, tip.sha);
       const target = (drive ??= await ensureProjectDrive(row.accountId, projectId));
       for (const batch of batches(absent, sizeOf)) {
         const files = await mapWithConcurrency(batch, READ_CONCURRENCY, async (p) => ({
@@ -732,6 +742,8 @@ export async function importProjectFolderFromGit(
       const wrong = copied.filter((p) => listed.get(p.drivePath)?.type !== 'file' || listed.get(p.drivePath)!.size !== sizeOf(p)).map((p) => p.path);
       if (wrong.length) throw new ProjectFolderVerifyError(sortedPaths(wrong));
     }
+    // Every path is there, or is listed as skipped or uncopyable: the copy is whole.
+    await finishProjectFolderCopy(projectId, null);
     // A run that wrote nothing proves from the listing it started with.
     proof = await proofFrom(after);
   } catch (err) {
@@ -782,7 +794,7 @@ async function recordRun(
     metadata: { via: actor.via },
   }).catch((err) => {
     // Audit is best effort, as on the other admin writes; the files are written.
-    logger.warn(`[project-folder-import] the audit event of project ${row.projectId} was not recorded`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[project-folder-import] the audit event of project ${row.projectId} was not recorded`, { error: failureText(err) });
   });
 }
 

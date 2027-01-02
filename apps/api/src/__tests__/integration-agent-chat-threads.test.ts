@@ -38,9 +38,10 @@
  * - Jobs of one thread run in send order; another thread is not held.
  * - A plain message with `continue_thread` joins the chat's last thread: one
  *   that has no worker yet, one whose box boots, an idle one, or a young first
- *   turn. A new thread when that thread's newest message is a notice or older
- *   than 15 min, or its running worker answered since the person's last message,
- *   or has an open turn and that message is older than 30 s. A retry returns
+ *   turn. A new thread when that thread's newest message is a notice, or its
+ *   running worker answered since the person's last message, or has an open turn
+ *   and that message is older than 30 s. After 15 min only a thread the agent
+ *   answered and finished takes it, for a day. A retry returns
  *   the stored row; while its worker is still created, the message looks
  *   again every few seconds.
  *
@@ -94,7 +95,8 @@ const { and, asc, eq, inArray, sql } = await import('drizzle-orm');
 const { app } = await import('../index');
 const { grantBotToPerson } = await import('../projects/lib/agent-bots/grants');
 const { agentChatOwnerOfSession, recordAgentChatChildRun, recordAgentChatSessionRun } = await import('../projects/lib/agent-bots/runs');
-const { agentChatOfSession, autoPostMessageId, noteStoppedTurns, settleTurnReply } = await import('../projects/lib/agent-bots/messages');
+const { loadChatMessageTails } = await import('../projects/lib/agent-bots/last-message');
+const { agentChatOfSession, autoPostMessageId, listChatMessages, noteStoppedTurns, settleTurnReply } = await import('../projects/lib/agent-bots/messages');
 const { AGENT_CHAT_BUSY_THREADS_MAX, AGENT_CHAT_QUEUE, AGENT_CHAT_RUNNING_THREADS_MAX, routeAgentChatMessage, settleThreadWorkerTurn } = await import('../projects/lib/agent-bots/threads');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { claimJobs, JobDeferred } = await import('../shared/job-queue');
@@ -472,6 +474,27 @@ describe('routing', () => {
   });
 });
 
+describe("a prompt typed in the worker's own session", () => {
+  test("is in the history the Agent reads, and not in the person's view of the chat", async () => {
+    const words = 'Only typed in this session.';
+    const sent = await req('POST', `/sessions/${workerA}/prompts`, keys[A]!, { client_message_id: crypto.randomUUID(), parts: [{ type: 'text', text: words }] });
+    expect(sent.status).toBe(202);
+    const row = (await messagesOf()).find((message) => message.messageId === sent.body.prompt_id);
+    expect(row).toMatchObject({ author: 'person', sessionId: workerA, text: words });
+    expect(row!.threadRootId).not.toBeNull();
+
+    const textsOf = (page: { messages: { text: string }[] }) => page.messages.map((message) => message.text);
+    // What `GET /sessions/:id/chat-messages` (`kortix board history`) returns to a session of the Agent.
+    expect(textsOf(await listChatMessages(chatId, PROJECT, { limit: 200 }))).toContain(words);
+    const personSees = await req('GET', '/bots/ledger/messages?limit=200', keys[A]!);
+    expect(personSees.status).toBe(200);
+    expect(textsOf(personSees.body).length).toBeGreaterThan(0);
+    expect(textsOf(personSees.body)).not.toContain(words);
+    expect((await loadChatMessageTails([chatId])).get(chatId)?.lastMessage?.text).not.toBe(words);
+    await db.delete(agentChatMessages).where(eq(agentChatMessages.messageId, sent.body.prompt_id));
+  });
+});
+
 describe('the worker answers in its thread', () => {
   test('`kortix board post` from a worker carries its thread, whatever the body says', async () => {
     const token = await sessionKey(workerA);
@@ -506,8 +529,10 @@ describe('the worker answers in its thread', () => {
     const before = await messagesOf();
     const turnMessageId = await startTurn(workerA);
     const turn = { token: 'tok_stop', state: 'active', runtimeSessionId: 'ses_stop', messageId: turnMessageId, startedAtMs: 1 };
-    await noteStoppedTurns(workerA, { activeTurns: { tok_stop: turn, tok_none: { ...turn, token: 'tok_none', messageId: undefined } } });
-    await noteStoppedTurns(workerA, { activeTurns: { tok_stop: turn } });
+    const stoppedAt = new Date();
+    await db.update(sessionSandboxes).set({ status: 'stopped', metadata: { stoppedAt: stoppedAt.toISOString() } }).where(eq(sessionSandboxes.sessionId, workerA));
+    await noteStoppedTurns(workerA, { activeTurns: { tok_stop: turn, tok_none: { ...turn, token: 'tok_none', messageId: undefined } } }, stoppedAt);
+    await noteStoppedTurns(workerA, { activeTurns: { tok_stop: turn } }, stoppedAt);
     expect(await settleTurnReply({ sessionId: workerA, status: 'error', finalText: '1. North Haul\n2. Blue', turnMessageId })).toBeNull();
     const added = (await messagesOf()).slice(before.length);
     expect(added.map((row) => [row.author, row.source, row.threadRootId, row.text])).toEqual([
@@ -516,6 +541,9 @@ describe('the worker answers in its thread', () => {
   });
 
   test('settleThreadWorkerTurn: a queued prompt runs next → nothing; else the run is done or failed; a settled run is not settled again', async () => {
+    // A resumed worker accepts session credentials again and reopens its run.
+    await db.update(sessionSandboxes).set({ status: 'active', metadata: {} }).where(eq(sessionSandboxes.sessionId, workerA));
+    await db.update(agentChatRuns).set({ status: 'running', finishedAt: null }).where(eq(agentChatRuns.sessionId, workerA));
     expect(await settleThreadWorkerTurn(workerA, { promoted: true, failed: false, reply: 'x' })).toBeNull();
     expect((await workerOf(rootA)).status).toBe('running');
     // A reply's continue command still queued (or being delivered): its turn runs next, the run stays working.
@@ -567,6 +595,8 @@ describe('the worker answers in its thread', () => {
 describe('artifacts on replies', () => {
   test("a worker's reply carries the artifacts its session made and the ones its text links, each once per chat; a named one that is unknown, foreign or malformed is one 400", async () => {
     const { artifacts, drives } = await import('@kortix/db');
+    const { config } = await import('../config');
+    const platinumKey = config.PLATINUM_API_KEY;
     const driveId = crypto.randomUUID();
     await db.insert(drives).values({ driveId, accountId: ACCOUNT, projectId: PROJECT, kind: 'project', name: 'Chat threads drive', platinumVolumeName: `chat-threads-${driveId.slice(0, 8)}` });
     const artifact = async (title: string, projectId: string, sessionId: string | null) =>
@@ -621,10 +651,122 @@ describe('artifacts on replies', () => {
         expect([res.status, res.body.code]).toEqual([400, 'bot_invalid']);
         expect(res.body.error.replace(refs[i]!, '<ref>')).toBe(refusals[0]!.body.error.replace(refs[0]!, '<ref>'));
       });
+      // A page posted as a lone .html file: refused, also beside its artifact.
+      for (const named of [[], [notes.artifactId]]) {
+        const page = await req('POST', `/sessions/${workerA}/chat-messages`, token, { text: 'The site.', files: [{ path: '/workspace/site/index.html' }], artifacts: named });
+        expect([page.status, page.body.code]).toEqual([400, 'bot_invalid']);
+        expect(page.body.error).toContain('kortix artifacts publish');
+      }
       expect((await messagesOf()).length).toBe(before);
+
+      // The agent adds an artifact to its page's tabs. An `@` mention names it by its path: stored as its id.
+      // Artifacts are readable only where a Drive is stored; no request leaves the test.
+      config.PLATINUM_API_KEY = 'not-a-real-platinum-key-agent-tabs';
+      const shared = `/Users/a/Artifacts/${crypto.randomUUID()}`;
+      const [factory] = await db
+        .insert(artifacts)
+        .values({ projectId: PROJECT, accountId: ACCOUNT, driveId, root: shared, entry: 'index.html', folder: true, title: 'Factory', type: 'html', createdByUserId: A })
+        .returning();
+      const tab = (ref: string, id = 'factory') => ({ id, title: 'Factory', kind: 'artifact', ref });
+      const put = (tabs: unknown[]) => req('PUT', '/bots/ledger/tabs', token, { tabs });
+      for (const ref of [shared, `${shared}/index.html`, url(factory!.artifactId), factory!.artifactId, 'factory']) {
+        expect((await put([])).status).toBe(200);
+        const added = await put([tab(ref)]);
+        expect([added.status, added.body.tabs ?? added.body.error]).toEqual([200, [tab(factory!.artifactId)]]);
+      }
+      const twice = await put([tab(factory!.artifactId), tab(shared, 'again')]);
+      expect([twice.status, twice.body.error]).toEqual([400, 'This page already has that artifact as the tab "Factory".']);
+      for (const ref of ['/Users/a/Artifacts/none', foreign.artifactId, 'Elsewhere']) expect((await put([tab(ref)])).status).toBe(400);
+      // A tab whose artifact is gone stays, and never blocks the others.
+      await db.delete(artifacts).where(eq(artifacts.artifactId, factory!.artifactId));
+      expect((await put([tab(factory!.artifactId), { id: 'drive', title: 'Drive', kind: 'page', ref: 'drive' }])).status).toBe(200);
+      expect((await put([])).status).toBe(200);
     } finally {
+      config.PLATINUM_API_KEY = platinumKey;
       await db.delete(artifacts).where(eq(artifacts.driveId, driveId));
       await db.delete(drives).where(eq(drives.driveId, driveId));
+    }
+  });
+});
+
+describe("the agent adds an App, a goal and a workspace page to its page's tabs", () => {
+  test('by name, link, slug or id, stored as its id; hidden, foreign, unknown and ambiguous ones are one 400', async () => {
+    const { apps, projectGoals } = await import('@kortix/db');
+    const { config } = await import('../config');
+    const platinumKey = config.PLATINUM_API_KEY;
+    const token = (await createAccountToken({ accountId: ACCOUNT, userId: A, projectId: PROJECT, sessionId: workerA, name: 'chat-threads-tabs' })).secretKey;
+    const put = (tabs: unknown[]) => req('PUT', '/bots/ledger/tabs', token, { tabs });
+    const tab = (kind: string, ref: string, id = 'one') => ({ id, title: 'One', kind, ref });
+    const app = async (name: string, slug: string, over: Record<string, unknown> = {}) =>
+      (await db.insert(apps).values({ projectId: PROJECT, accountId: ACCOUNT, name, slug, routeKey: crypto.randomUUID().replaceAll('-', '').slice(0, 16), accessMode: 'project', createdBy: OWNER, ...over }).returning())[0]!;
+    const goal = async (title: string, by: string, projectId = PROJECT) => {
+      const slug = crypto.randomUUID();
+      return (await db.insert(projectGoals).values({ goalId: crypto.randomUUID(), projectId, accountId: ACCOUNT, title, createdByUserId: by, driveId: crypto.randomUUID(), folder: `/Users/a/Goals/${slug}`, boxFolder: `/drives/me/Goals/${slug}`, slug }).returning())[0]!;
+    };
+    try {
+      const board = await app('Status Board', 'status-board');
+      const site = await app('Docs site', 'docs-site', { externalUrl: 'https://docs.example.test/start' });
+      const secret = await app('Payroll', 'payroll', { accessMode: 'private' });
+      await app('Twin', 'twin-a');
+      await app('Twin', 'twin-b');
+      // An agent that may not read Apps is told what to ask for.
+      const narrow = (await createAccountToken({ accountId: ACCOUNT, userId: A, projectId: PROJECT, sessionId: workerA, name: 'chat-threads-tabs-narrow', agentGrant: { agent: 'ledger', connectors: [], permissions: ['project.read'] } })).secretKey;
+      const unread = await req('PUT', '/bots/ledger/tabs', narrow, { tabs: [tab('app', 'Status Board')] });
+      expect([unread.status, unread.body.code, String(unread.body.error).includes('kortix access ask permission project.app.read')]).toEqual([400, 'bot_invalid', true]);
+
+      // Goals live in Files, so they need a Drive on this Kortix.
+      config.PLATINUM_API_KEY = 'not-a-real-platinum-key-agent-tabs';
+      const launch = await goal('Launch the site', A);
+      const others = await goal('Private plan', OWNER);
+      const foreign = await goal('Elsewhere', A, FLAG_OFF_PROJECT);
+
+      const off = await put([tab('goal', launch.goalId)]);
+      expect([off.status, off.body.error]).toEqual([400, 'Goals are off in this workspace, so a tab cannot open one.']);
+      await db.update(projects).set({ metadata: { experimental: { ...FLAGS.experimental, goals: true } } }).where(eq(projects.projectId, PROJECT));
+
+      const { appPublicUrl } = await import('../apps/hostnames');
+      const named: Array<[string, string, string]> = [
+        ...[board.appId, 'status-board', 'status board', appPublicUrl(board), `${appPublicUrl(board)}/today?x=1`, `/workspaces/${PROJECT}/apps?app=${board.appId}`].map((ref): [string, string, string] => ['app', ref, board.appId]),
+        ['app', 'https://docs.example.test/start', site.appId],
+        ...[launch.goalId, 'launch the site', `/workspaces/${PROJECT}/goals/${launch.goalId}`].map((ref): [string, string, string] => ['goal', ref, launch.goalId]),
+        ...['drive', 'review', 'skills', 'triggers', 'connectors', 'artifacts', 'apps', 'goals'].map((ref): [string, string, string] => ['page', ref, ref]),
+      ];
+      for (const [kind, ref, stored] of named) {
+        expect((await put([])).status).toBe(200);
+        const added = await put([tab(kind, ref)]);
+        expect([ref, added.status, added.body.tabs ?? added.body.error]).toEqual([ref, 200, [tab(kind, stored)]]);
+      }
+
+      // A goal tab follows the goal routes: a token of an agent with no session reaches no goal, by title or id.
+      const sessionless = (await createAccountToken({ accountId: ACCOUNT, userId: OWNER, projectId: PROJECT, name: 'chat-threads-tabs-sessionless', agentGrant: { agent: 'ledger', connectors: [], permissions: 'all' } as never })).secretKey;
+      expect((await req('GET', `/goals/${launch.goalId}`, sessionless)).status).toBe(404);
+      expect((await put([])).status).toBe(200);
+      for (const ref of ['launch the site', launch.goalId]) {
+        const refused = await req('PUT', '/bots/ledger/tabs', sessionless, { tabs: [tab('goal', ref)] });
+        expect([refused.status, String(refused.body.error).startsWith('No goal ')]).toEqual([400, true]);
+      }
+
+      expect((await put([])).status).toBe(200);
+      for (const [kind, ref] of [['app', 'Payroll'], ['app', secret.appId], ['app', 'nope'], ['goal', 'Private plan'], ['goal', others.goalId], ['goal', foreign.goalId], ['goal', 'nope'], ['page', 'settings']] as const) {
+        const refused = await put([tab(kind, ref)]);
+        expect([ref, refused.status, refused.body.code]).toEqual([ref, 400, 'bot_invalid']);
+      }
+      expect((await put([tab('app', 'Twin')])).body.error).toStartWith('2 Apps are named "Twin". Pass the id of one: ');
+      const twice = await put([tab('app', board.appId), tab('app', 'Status Board', 'two')]);
+      expect([twice.status, twice.body.error]).toEqual([400, 'This page already has that app as the tab "One".']);
+
+      // A tab whose App and goal are gone stays, and never blocks the others.
+      const both = [tab('app', board.appId), tab('goal', launch.goalId, 'two')];
+      expect((await put(both)).status).toBe(200);
+      await db.delete(apps).where(eq(apps.appId, board.appId));
+      await db.delete(projectGoals).where(eq(projectGoals.goalId, launch.goalId));
+      expect((await put([...both, tab('page', 'drive', 'three')])).status).toBe(200);
+      expect((await put([])).status).toBe(200);
+    } finally {
+      config.PLATINUM_API_KEY = platinumKey;
+      await db.update(projects).set({ metadata: FLAGS }).where(eq(projects.projectId, PROJECT));
+      await db.delete(apps).where(eq(apps.projectId, PROJECT));
+      await db.delete(projectGoals).where(inArray(projectGoals.projectId, [PROJECT, FLAG_OFF_PROJECT]));
     }
   });
 });
@@ -1093,19 +1235,77 @@ describe('a plain message continues the last thread (`continue_thread`)', () => 
     expect([late.status, late.body.message.thread_root_id]).toEqual([201, null]);
   });
 
-  test("the thread's newest message is older than 15 min: a new thread; at 14 min it still joins", async () => {
+  test('the agent answered and the thread is quiet: the same prompt 16 min and 20 h later goes to the same session; after a day it starts a new thread', async () => {
     await quietChat();
     const root = (await post('Plan the offsite.')).body.message.message_id as string;
     await route(root);
-    // Idle: the worker answered and its run is done.
+    const worker = (await workerOf(root)).sessionId;
+    const token = await sessionKey(worker);
+    const answer = async (text: string) => {
+      expect((await req('POST', `/sessions/${worker}/chat-messages`, token, { text })).status).toBe(201);
+      await quietChat();
+    };
+    await answer('Planned: two days, one venue.');
+
+    for (const minutes of [16, 20 * 60]) {
+      await ageChat(minutes * 60);
+      const before = createCalls.length;
+      const again = await post('Plan the offsite.', { continueThread: true });
+      expect([again.status, again.body.message.thread_root_id]).toEqual([201, root]);
+      const againId = again.body.message.message_id as string;
+      await route(againId);
+      expect(createCalls.length).toBe(before);
+      expect(await deliveriesOf(againId)).toMatchObject([{ sessionId: worker, commandType: 'continue_session' }]);
+      await answer('Still two days, one venue.');
+    }
+
+    await ageChat(25 * 3_600);
+    const fresh = await post('Plan the offsite.', { continueThread: true });
+    expect([fresh.status, fresh.body.message.thread_root_id]).toEqual([201, null]);
+  });
+
+  test('after 15 min only a thread the agent answered and finished takes the message: not one unanswered, at work, failed or opened by the agent itself', async () => {
+    // Unanswered: no worker post after the person's message. 14 min joins (the burst rule), 16 min does not.
+    await quietChat();
+    const silent = (await post('Sort the receipts.')).body.message.message_id as string;
+    await route(silent);
     await quietChat();
     await ageChat(14 * 60);
-    const joined = await post('Any update?', { continueThread: true });
-    expect(joined.body.message.thread_root_id).toBe(root);
+    expect((await post('Any update?', { continueThread: true })).body.message.thread_root_id).toBe(silent);
     await quietChat();
     await ageChat(16 * 60);
-    const fresh = await post('New topic: the budget.', { continueThread: true });
-    expect([fresh.status, fresh.body.message.thread_root_id]).toEqual([201, null]);
+    expect((await post('New topic: the budget.', { continueThread: true })).body.message.thread_root_id).toBeNull();
+
+    // At work: it answered, and its run still runs.
+    await quietChat();
+    const busy = (await post('Audit the ledger.')).body.message.message_id as string;
+    await route(busy);
+    const busyWorker = (await workerOf(busy)).sessionId;
+    const busyToken = await sessionKey(busyWorker);
+    expect((await req('POST', `/sessions/${busyWorker}/chat-messages`, busyToken, { text: 'Started. This takes an hour.' })).status).toBe(201);
+    await ageChat(16 * 60);
+    expect((await post('What is 2 + 2?', { continueThread: true })).body.message.thread_root_id).toBeNull();
+
+    // Failed: the worker answered once, then failed for good.
+    await quietChat();
+    const broken = (await post('Export the year.')).body.message.message_id as string;
+    await route(broken);
+    const brokenWorker = (await workerOf(broken)).sessionId;
+    const brokenToken = await sessionKey(brokenWorker);
+    expect((await req('POST', `/sessions/${brokenWorker}/chat-messages`, brokenToken, { text: 'Exporting.' })).status).toBe(201);
+    await quietChat();
+    await db.update(agentChatRuns).set({ status: 'failed' }).where(eq(agentChatRuns.sessionId, brokenWorker));
+    await ageChat(16 * 60);
+    expect((await post('Export the year.', { continueThread: true })).body.message.thread_root_id).toBeNull();
+
+    // The agent's own post: the person never wrote there.
+    await quietChat();
+    await db.execute(sql`
+      with bumped as (update kortix.agent_chats set last_message_seq = last_message_seq + 1 where chat_id = ${chatId}::uuid returning last_message_seq as seq)
+      insert into kortix.agent_chat_messages (message_id, chat_id, seq, author, source, text)
+      select ${crypto.randomUUID()}::uuid, ${chatId}::uuid, seq, 'agent', 'cli', 'Morning report: all green.' from bumped`);
+    await ageChat(16 * 60);
+    expect((await post('Plan the offsite again.', { continueThread: true })).body.message.thread_root_id).toBeNull();
   });
 
   test("the thread's newest message is a notice: a new thread", async () => {

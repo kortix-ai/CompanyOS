@@ -101,15 +101,25 @@ const LAYER: Record<string, number> = {
 };
 
 const KNOWN_UPWARD: string[] = [
+  // The agent access preview names connectors with the connector page's display-name hook.
+  'access/access/agent-inherits-preview.tsx -> customize/connectors/connector-filter.ts',
   // Migrate repository (KRTX-5409) is one dialog for General › Compliance › Data boundary
   // and Workspace settings › Git; it composes the workspace repository picker.
   'access/iam/data-boundary-card.tsx -> workspace/git/migrate-git-dialog.tsx',
+  // A request card links to its row on the Review page by the row's own id (#15071).
+  'access/requests-in-review.tsx -> customize/sections/view/access-request-rows.ts',
+  // The agent editor embeds the agent's review settings (#14721, flag `review_outcome`).
+  'customize/agents/agent-editor.tsx -> workspace/bots/review-settings.tsx',
+  // An agent's settings show its memory with the workspace memory page's own view.
+  'customize/agents/agent-memory.tsx -> workspace/memory/memory-split-view.tsx',
+  // My Kortix › General links to the settings section it explains (#14744).
+  'customize/agents/my-kortix-general-info.tsx -> workspace/admin/simple-settings.ts',
   'customize/connectors/connectors-page.tsx -> workspace/projects/policies-panel.tsx',
   'customize/sections/view/git-view.tsx -> workspace/git/git-destination-fields.tsx',
   'customize/sections/view/git-view.tsx -> workspace/git/git-destination.ts',
   'customize/sections/view/git-view.tsx -> workspace/git/github-app-repository-fields.tsx',
   'customize/sections/view/git-view.tsx -> workspace/git/migrate-git-dialog.tsx',
-  'customize/sections/view/review-center-connected.tsx -> workspace/review/hooks/use-review-items.ts',
+  'customize/sections/view/review-center-connected.tsx -> workspace/review/auto-dismiss-row.tsx',
   'customize/sections/view/review-center-connected.tsx -> workspace/review/map.ts',
   'customize/sections/view/review-center-connected.tsx -> workspace/review/review-actions.ts',
   'customize/sections/view/review-center-connected.tsx -> workspace/review/review-center.tsx',
@@ -121,6 +131,10 @@ const KNOWN_UPWARD: string[] = [
   'customize/settings/tabs/general-tab.tsx -> workspace/settings/use-leave-workspace.tsx',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-alert-state.ts',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-health.ts',
+  // A settings page's skeleton takes its shape from the page it stands for: the settings
+  // target rules, and the Code page's own skeleton (#14915).
+  'customize/shared/capability-skeleton.tsx -> workspace/admin/simple-settings.ts',
+  'customize/shared/capability-skeleton.tsx -> workspace/layout/project-files-skeleton.tsx',
   // The `simple_workspace` and `kortix_v2_ux` flags (#14703, #14705) decide which
   // Customize tabs and schedule links show. The decision lives beside the workspace
   // admin routes it rewrites, which read `workspace/bots`, so it cannot move down.
@@ -128,6 +142,9 @@ const KNOWN_UPWARD: string[] = [
   'customize/shared/customize-tab-bar.tsx -> workspace/admin/v2-admin-sections.ts',
   'customize/triggers/schedule-view.tsx -> workspace/admin/simple-settings.ts',
   'customize/triggers/schedule/use-event-app-connect.ts -> workspace/projects/onboarding/connect-app.ts',
+  // The file menu and its copy action share the chat's context boxes and image clipboard (#15247, #15286).
+  'files/actions/file-menu.tsx -> session/composer/image-context.ts',
+  'files/actions/file-operations.ts -> session/media/image-actions.ts',
   // The workspace settings route resolves the admin sections it opens.
   'internal/account-hub/workspace-settings-route.ts -> customize/project-settings/project-admin-sections.ts',
   'internal/auth/auth-consent.tsx -> markdown/copy-button.tsx',
@@ -140,9 +157,25 @@ const KNOWN_UPWARD: string[] = [
   'internal/hooks/connectors/use-add-managed-account.ts -> customize/sections/view/connector-connections.ts',
   'internal/hooks/connectors/use-tool-connect.ts -> customize/sections/connector-connection-form.ts',
   'internal/hooks/projects/use-new-project-session.ts -> session/scope/create-scoped-session.ts',
+  // A file opens over the page or in the panel, by the place that asked (#15296).
+  'internal/stores/file-preview-store.ts -> files/viewer/over-page.tsx',
   'internal/stores/session-filter-store.ts -> workspace/sidebar/session-grouping.ts',
   'internal/stores/settings-panel-store.ts -> customize/settings/settings-tabs.ts',
+  // A connect card in a reply opens the connector page and the session's model gate (#15116).
+  'markdown/genui/components/connect-apps.tsx -> customize/connectors/connector-routes.ts',
+  'markdown/genui/components/connect-apps.tsx -> session/models/model-availability.ts',
+  'markdown/genui/components/connect-apps.tsx -> session/models/use-model-connection-gate.tsx',
+  // A session link in a reply shows the live status mark of the session list (#15071).
+  // A link's card uses the words, glyphs and path rules of the page the link opens.
+  'markdown/kortix-link.tsx -> files/drives/drive-link.ts',
+  'markdown/kortix-link.tsx -> workspace/review/map.ts',
+  'markdown/kortix-link.tsx -> workspace/review/review-meta.ts',
+  'markdown/session-link.tsx -> session/actions/session-label.ts',
+  'markdown/session-link.tsx -> session/list/session-status-mark.tsx',
+  'markdown/session-link.tsx -> session/reference/linked-session.ts',
   'markdown/setup-links/approval-decision.tsx -> session/prompts/approval-request.tsx',
+  // A session's header links back to the agent chat that started it (#15252).
+  'session/header/session-site-header.tsx -> workspace/bots/agent-sections.ts',
 ];
 
 describe('module layers', () => {

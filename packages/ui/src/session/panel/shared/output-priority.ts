@@ -104,8 +104,8 @@ export function sortOutputs(outputs: OutputItem[]): OutputItem[] {
 }
 
 /**
- * A file opens by its path. A published artifact (a deck, a doc) opens by its link, only where
- * the project has `artifact_feature_flag` on (`artifactLinks`): off, the run's payoff stays as before.
+ * A file opens by its path. A published artifact (a deck, a doc) opens by its link when the
+ * caller passes `artifactLinks` (the session panel always does).
  */
 const isOpenable = (output: OutputItem, artifactLinks: boolean): boolean =>
   Boolean(output.path) || (artifactLinks && output.kind === 'artifact' && Boolean(output.url));

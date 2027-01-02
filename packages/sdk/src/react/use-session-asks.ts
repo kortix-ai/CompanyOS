@@ -59,14 +59,15 @@ export function asksAfterDecision(
  * serves the Review deck, the badge and each session's "Needs you". Polled every
  * 30 s; an open session's stream refetches it on each ask event.
  */
-export function useSessionAsks(projectId: string, options?: { enabled?: boolean }) {
+export function useSessionAsks(projectId: string, options?: { enabled?: boolean; poll?: boolean }) {
   const enabled = Boolean(projectId) && options?.enabled !== false;
+  const poll = options?.poll !== false;
   return useQuery({
     queryKey: qk.project.asks(projectId),
     queryFn: () => listSessionAsks(projectId),
     enabled,
     ...contract('volatile'),
-    refetchInterval: enabled ? 30_000 : false,
+    refetchInterval: enabled && poll ? 30_000 : false,
     refetchOnWindowFocus: true,
   });
 }
@@ -108,6 +109,7 @@ export function useAnswerSessionAsk(projectId: string) {
       void queryClient.invalidateQueries({ queryKey: qk.project.asks(projectId) });
       void queryClient.invalidateQueries({ queryKey: qk.project.needsInput(projectId) });
       void queryClient.invalidateQueries({ queryKey: qk.project.reviewSummary(projectId) });
+      void queryClient.invalidateQueries({ queryKey: qk.project.needsYou(projectId) });
     },
   });
 }

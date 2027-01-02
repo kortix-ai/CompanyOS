@@ -214,6 +214,23 @@ export function safeReturnTo(value: string | null | undefined): string {
   }
 }
 
+/**
+ * True when the browser marks the request as coming from another site. A
+ * request without Origin or Sec-Fetch-Site (a server client) is accepted;
+ * browsers always send one of them on a cross-site request.
+ */
+function crossSiteRequest(request: Request): boolean {
+  const site = request.headers.get('sec-fetch-site');
+  if (site && site !== 'same-origin' && site !== 'none') return true;
+  const origin = request.headers.get('origin');
+  if (origin === null) return false;
+  try {
+    return origin !== new URL(request.url).origin;
+  } catch {
+    return true;
+  }
+}
+
 // ─── payloads ────────────────────────────────────────────────────────────────
 
 interface TxnPayload {
@@ -281,6 +298,8 @@ export function createKortixAuth(options: KortixAuthOptions): KortixAuth {
     for (const c of cookies) headers.append('set-cookie', c);
     return new Response(JSON.stringify(body), { status, headers });
   };
+  const crossSiteResponse = (): Response =>
+    jsonResponse({ error: 'cross_site_request', error_description: 'Cross-site requests are not accepted.' }, 403);
 
   const pathOf = (request: Request) => {
     const url = new URL(request.url);
@@ -450,6 +469,7 @@ export function createKortixAuth(options: KortixAuthOptions): KortixAuth {
   }
 
   async function handleRefresh(request: Request): Promise<Response> {
+    if (crossSiteRequest(request)) return crossSiteResponse();
     const returnTo = safeReturnTo(new URL(request.url).searchParams.get('return_to'));
     const live = await liveSession(request);
     if (!live) return redirectTo(signInUrl(returnTo), [clearLine(sessionCookie)]);
@@ -457,6 +477,7 @@ export function createKortixAuth(options: KortixAuthOptions): KortixAuth {
   }
 
   async function handleSignOut(request: Request): Promise<Response> {
+    if (crossSiteRequest(request)) return crossSiteResponse();
     const url = new URL(request.url);
     const returnTo = safeReturnTo(url.searchParams.get('return_to'));
     const session = await readSession(request);
@@ -478,6 +499,7 @@ export function createKortixAuth(options: KortixAuthOptions): KortixAuth {
   }
 
   async function handleProxy(request: Request, rest: string): Promise<Response> {
+    if (crossSiteRequest(request)) return crossSiteResponse();
     const live = await liveSession(request);
     if (!live) return jsonResponse({ error: 'unauthenticated', error_description: 'Sign in with Kortix first.' }, 401);
     const url = new URL(request.url);

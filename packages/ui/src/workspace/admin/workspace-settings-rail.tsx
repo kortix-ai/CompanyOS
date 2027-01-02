@@ -5,14 +5,17 @@ import { getProject } from '@kortix/sdk';
 import { contract, qk, useCaptureWorkspace, useFeatureFlag } from '@kortix/sdk/react';
 import {
   AppWindowIcon,
+  CodeIcon,
   CoinsIcon,
   CpuIcon,
   CreditCardIcon,
   CubeIcon,
   FingerprintIcon,
+  FoldersIcon,
   GearSixIcon,
   GitBranchIcon,
   KeyIcon,
+  LockKeyIcon,
   MonitorPlayIcon,
   NetworkIcon,
   PaintBrushIcon,
@@ -22,6 +25,7 @@ import {
   ShieldIcon,
   SquaresFourIcon,
   UserIcon,
+  TerminalWindowIcon,
   UsersIcon,
   UsersThreeIcon,
   type Icon,
@@ -57,6 +61,8 @@ import { useWorkspaceSettingsRailStore, type WorkspaceSettingsRail } from '../..
 import { useUiPathname } from '../../providers/ui-provider';
 import {
   isWorkspaceSettingsPath,
+  GIT_LOCAL_SECTION,
+  GIT_PEOPLE_SECTION,
   OAUTH_SECTION,
   PERSONAL_SECTION_TAB,
   PERSONAL_SETTINGS_SECTIONS,
@@ -330,6 +336,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     const sectionGroups: RailGroupRows[] = WORKSPACE_SETTINGS_GROUPS.map((group) => ({
       id: group.id,
       rows: group.sections
+        // The Agents are the sidebar's own list, and the agent-level rows live on each Agent.
         .filter((key) => !(v2On && isV2HiddenAdminSection(key)))
         .map(rowFor)
         .filter((row): row is RailRow => row !== null),
@@ -363,7 +370,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
             account: true,
           }
         : null;
-    // Keys and secrets › OAuth apps: API keys' "Sign in
+    // API keys › OAuth apps: API keys' "Sign in
     // with Kortix" clients as their own tab, for a caller who may manage them
     // (`token.create`, the rule API keys applies to them).
     const oauth: RailRow | null =
@@ -388,6 +395,26 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
             account: true,
           }
         : null;
+    // Git › Invite people and Git › Work locally: for a caller who may open Git.
+    const git = personalOn ? rowFor('git') : null;
+    const gitParts: RailRow[] = git?.project
+      ? [
+          {
+            key: GIT_PEOPLE_SECTION,
+            label: tSettings('tabs.gitPeople'),
+            icon: UsersIcon,
+            project: true,
+            account: false,
+          },
+          {
+            key: GIT_LOCAL_SECTION,
+            label: tSettings('tabs.gitLocal'),
+            icon: TerminalWindowIcon,
+            project: true,
+            account: false,
+          },
+        ]
+      : [];
     // `kortix_v2_ux` lists no agent-level row, but a page below one (a
     // subagent's editor, `/admin/agents/<name>`) still opens in its pane: the
     // row, by the same permission rule, without a place in the rail.
@@ -401,14 +428,17 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
       switch (key) {
         case 'account':
         case 'connect':
-        case 'keys':
         case 'security':
           return tSettings(`pages.${key}`);
+        case 'keys':
+          return label('api-keys');
+        case 'folders':
+          return tSettings('tabs.folders');
         case 'people':
         case 'billing':
         case 'evals':
           return tSettings(`groups.${key}`);
-        case 'repository':
+        case 'code':
           return label('repo');
         // A page of one Personal row is named like the row (Appearance, Notifications).
         case 'appearance':
@@ -425,10 +455,10 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     // reads as jargon takes a plainer word; the search still finds the old one.
     const TAB_WORDS: Partial<Record<SettingsSectionKey, string>> = {
       general: 'tabs.workspace',
-      sandbox: 'tabs.templates',
+      'api-keys': 'tabs.keys',
       drives: 'tabs.folders',
-      repo: 'tabs.files',
       'personal-keys': 'tabs.keys',
+      git: 'tabs.repository',
     };
     const tabLabel = (row: RailRow): RailRow => {
       const word = TAB_WORDS[row.key];
@@ -441,6 +471,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
         ? buildRailPages(
             [
               ...listedGroups.flatMap((group) => group.rows),
+              ...gitParts,
               ...[signIn, oauth, workspaces].filter((row): row is RailRow => row !== null),
             ],
             pageLabel,
@@ -496,8 +527,11 @@ const PAGE_ICONS: Partial<Record<SettingsPageKey, Icon>> = {
   general: GearSixIcon,
   models: CpuIcon,
   keys: KeyIcon,
+  secrets: LockKeyIcon,
   sandbox: CubeIcon,
-  repository: GitBranchIcon,
+  folders: FoldersIcon,
+  code: CodeIcon,
+  git: GitBranchIcon,
   people: UsersThreeIcon,
   security: ShieldCheckIcon,
   billing: CreditCardIcon,
@@ -515,6 +549,8 @@ export function buildRailPages(
 ): RailPageGroup[] {
   const byKey = new Map(rows.map((row) => [row.key, row]));
   const groups: RailPageGroup[] = [];
+  // Skills alone is no Agents group: it joins Workspace.
+  const onlySkills = !SETTINGS_PAGES.some((page) => page.group === 'agents' && page.key !== 'skills' && page.tabs.some((key) => byKey.has(key)));
   for (const page of SETTINGS_PAGES) {
     const tabs = (page.tabs as readonly SettingsSectionKey[])
       .map((key) => byKey.get(key))
@@ -529,9 +565,10 @@ export function buildRailPages(
       ...(link ? { href: link } : {}),
       tabs,
     };
-    const group = groups.find((g) => g.id === page.group);
+    const groupId = onlySkills && page.group === 'agents' ? 'workspace' : page.group;
+    const group = groups.find((g) => g.id === groupId);
     if (group) group.pages.push(entry);
-    else groups.push({ id: page.group, pages: [entry] });
+    else groups.push({ id: groupId, pages: [entry] });
   }
   return groups;
 }

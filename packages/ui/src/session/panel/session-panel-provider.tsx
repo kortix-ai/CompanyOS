@@ -1,6 +1,5 @@
 'use client';
 
-import { ArtifactPanelPreview } from '../../artifacts/artifact-session';
 import { useTranslations } from '../../i18n';
 /**
  * `SessionPanelProvider` — the single owner of everything a session's panel
@@ -28,10 +27,6 @@ import { useTranslations } from '../../i18n';
  *     that would drop a live PTY WebSocket. See `PersistentLayer`.
  */
 
-import { SessionAuditPanel } from './session-audit-panel';
-import { SessionRemindersPanel } from './session-reminders-panel';
-import { SessionDesktop } from './session-desktop';
-import { SessionFilesBooting, SessionFilesExplorer } from './session-files-explorer';
 import { SessionBootStatus } from '../status/session-starting-loader';
 import { useSandboxProxy } from '../../internal/hooks/use-sandbox-proxy';
 import { OutputPathsContext } from '../../markdown/code/output-paths-context';
@@ -43,6 +38,7 @@ import {
 } from '../../internal/stores/kortix-computer-store';
 import { usePresentationViewerStore } from '../../files/renderers/presentation/presentation-viewer-store';
 import { useSessionBrowserStore } from '../../internal/stores/session-browser-store';
+import { ImageMenuArea } from '../media/image-menu';
 import { useSessionComposerPrefillStore } from '../composer/stores/session-composer-prefill-store';
 import {
   panelToRestore,
@@ -52,10 +48,13 @@ import {
 import { useUserPreferencesStore } from '../../internal/stores/user-preferences-store';
 import { getProjectSession, SANDBOX_PORTS, type ProjectSession } from '@kortix/sdk';
 import { qk } from '@kortix/sdk/react';
+import { SessionPanelPending } from './session-panel-pending';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileTextIcon as FileText } from '@phosphor-icons/react';
 import {
+  Suspense,
   createContext,
+  lazy,
   type ReactNode,
   useCallback,
   useContext,
@@ -65,8 +64,37 @@ import {
   useRef,
   useState,
 } from 'react';
+
+// Panel bodies mount only when a detail opens; keep their viewers and editors
+// out of the session route's initial JS. Each sits behind Suspense where it is
+// rendered, so opening a detail streams its chunk in.
+const ArtifactPanelPreview = lazy(() =>
+  import('../../artifacts/artifact-session').then((m) => ({ default: m.ArtifactPanelPreview })),
+);
+const SessionAuditPanel = lazy(() =>
+  import('./session-audit-panel').then((m) => ({ default: m.SessionAuditPanel })),
+);
+const SessionRemindersPanel = lazy(() =>
+  import('./session-reminders-panel').then((m) => ({ default: m.SessionRemindersPanel })),
+);
+const SessionDesktop = lazy(() =>
+  import('./session-desktop').then((m) => ({ default: m.SessionDesktop })),
+);
+const SessionFilesBooting = lazy(() =>
+  import('./session-files-explorer').then((m) => ({ default: m.SessionFilesBooting })),
+);
+const SessionFilesExplorer = lazy(() =>
+  import('./session-files-explorer').then((m) => ({ default: m.SessionFilesExplorer })),
+);
+const loadAppPreview = () => import('./easy/app-preview');
+const AppPreview = lazy(() => loadAppPreview().then((m) => ({ default: m.AppPreview })));
+const AppPreviewBooting = lazy(() =>
+  loadAppPreview().then((m) => ({ default: m.AppPreviewBooting })),
+);
+const FilePreview = lazy(() =>
+  import('./easy/file-preview').then((m) => ({ default: m.FilePreview })),
+);
 import { sessionSlashFiles, type SlashFile } from '../composer/menus/slash-files';
-import { AppPreview, AppPreviewBooting } from './easy/app-preview';
 import type { Detail } from './easy/detail-view';
 import {
   isWideDeliverable,
@@ -74,7 +102,7 @@ import {
   outputKey,
   quickBrowserOutput,
 } from './easy/easy-panel-logic';
-import { FilePreview, reportsIntrinsicSize } from './easy/file-preview';
+import { reportsIntrinsicSize } from '../../files/viewer/file-shape';
 import { forgetFrameHistory, noteBrowserApps, resumableFrameHistory } from './easy/frame-history';
 import type { OutputItem } from './shared/derive-panels';
 import { usePanelDerivations } from './shared/use-panel-derivations';
@@ -176,6 +204,7 @@ export function SessionPanelProvider({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tDesktop = useTranslations('sessionDesktop');
   const tReminders = useTranslations('reminders');
+  const tDrives = useTranslations('drives');
   const queryClient = useQueryClient();
   const { steps, calls, outputs, context, sources, apps, files, isRunning, outcome } = usePanelDerivations({
     sessionId, projectId, projectSessionId, isSessionBusy,
@@ -487,6 +516,10 @@ export function SessionPanelProvider({
       // port landing for that. Guarding on `output.url` here silently ate the
       // click (the browser button did nothing), which reads as broken.
       if (output.kind === 'app') {
+        // Fetch the body with the detail shell, not after it paints. `lazy`
+        // reports a failed import when the body renders.
+        void loadAppPreview().catch(() => {});
+        const pending = <SessionPanelPending preview onClose={closeDetail} />;
         track('deliverable_opened', { kind: output.kind, source });
         openDetail({
           key: `app:${output.sandboxId ? `${output.sandboxId}:` : ''}${output.url || 'landing'}`,
@@ -497,12 +530,15 @@ export function SessionPanelProvider({
           body: (
             <SessionBootGate
               boot={
-                <AppPreviewBooting onClose={closeDetail}>
-                  <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />
-                </AppPreviewBooting>
+                <Suspense fallback={pending}>
+                  <AppPreviewBooting onClose={closeDetail}>
+                    <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />
+                  </AppPreviewBooting>
+                </Suspense>
               }
             >
-              <AppPreview
+              <Suspense fallback={pending}>
+                <AppPreview
                 url={output.url ?? ''}
                 name={displayName}
                 sandboxId={output.sandboxId}
@@ -513,9 +549,10 @@ export function SessionPanelProvider({
                     ? { projectId, sessionId: projectSessionId }
                     : undefined
                 }
-                onClose={closeDetail}
-                onSendToAgent={() => sendAppToAgent(output)}
-              />
+                  onClose={closeDetail}
+                  onSendToAgent={() => sendAppToAgent(output)}
+                />
+              </Suspense>
             </SessionBootGate>
           ),
         });
@@ -532,7 +569,9 @@ export function SessionPanelProvider({
           padded: false,
           nav,
           body: (
-            <ArtifactPanelPreview url={output.url} onClose={closeDetail} sessionId={projectSessionId} expandable />
+            <Suspense fallback={null}>
+              <ArtifactPanelPreview url={output.url} onClose={closeDetail} sessionId={projectSessionId} expandable />
+            </Suspense>
           ),
         });
         setPanelSplit(split);
@@ -552,16 +591,18 @@ export function SessionPanelProvider({
         // title carrying no extension, which this predicate reads.
         measures: reportsIntrinsicSize(output.name),
         body: (
-          <FilePreview
-            path={output.path}
-            name={displayName}
-            fileName={output.name}
-            shareContext={
-              projectId && projectSessionId ? { projectId, sessionId: projectSessionId } : undefined
-            }
-            onClose={closeDetail}
-            onPresent={present}
-          />
+          <Suspense fallback={null}>
+            <FilePreview
+              path={output.path}
+              name={displayName}
+              fileName={output.name}
+              shareContext={
+                projectId && projectSessionId ? { projectId, sessionId: projectSessionId } : undefined
+              }
+              onClose={closeDetail}
+              onPresent={present}
+            />
+          </Suspense>
         ),
       });
       setPanelSplit(split);
@@ -587,7 +628,11 @@ export function SessionPanelProvider({
       key: 'audit',
       title: tI18nComplete.raw('textbb6aea287396'),
       padded: false,
-      body: <SessionAuditPanel projectId={projectId} projectSessionId={projectSessionId} />,
+      body: (
+        <Suspense fallback={null}>
+          <SessionAuditPanel projectId={projectId} projectSessionId={projectSessionId} />
+        </Suspense>
+      ),
     });
   }, [openDetail, projectId, projectSessionId, tI18nComplete]);
 
@@ -596,7 +641,11 @@ export function SessionPanelProvider({
     openDetail({
       key: 'reminders',
       title: tReminders('title'),
-      body: <SessionRemindersPanel projectId={projectId} projectSessionId={projectSessionId} />,
+      body: (
+        <Suspense fallback={null}>
+          <SessionRemindersPanel projectId={projectId} projectSessionId={projectSessionId} />
+        </Suspense>
+      ),
     });
   }, [openDetail, projectId, projectSessionId, tReminders]);
 
@@ -610,7 +659,9 @@ export function SessionPanelProvider({
       padded: false,
       body: (
         <SessionBootGate boot={<SessionBootStatus projectId={projectId} sessionId={projectSessionId} />}>
-          <SessionDesktop projectId={projectId} projectSessionId={projectSessionId} onClose={closeDetail} />
+          <Suspense fallback={null}>
+            <SessionDesktop projectId={projectId} projectSessionId={projectSessionId} onClose={closeDetail} />
+          </Suspense>
         </SessionBootGate>
       ),
     });
@@ -630,32 +681,36 @@ export function SessionPanelProvider({
   const openFiles = useCallback(
     (changes = false) => {
       openDetail({
-        // The Changes diff and All files are two landings of one surface, so
+        // The Changes diff and Session files are two landings of one surface, so
         // the key differs — re-opening on the other tab must re-animate rather
         // than be treated as the same detail already showing.
         key: changes ? 'files:changes' : 'files',
-        title: changes ? 'Changes' : 'Files',
+        title: changes ? 'Changes' : tDrives('sessionFiles'),
         padded: false,
         body: (
           <SessionBootGate
             boot={
-              <SessionFilesBooting mode={changes ? 'changes' : 'files'}>
-                <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />
-              </SessionFilesBooting>
+              <Suspense fallback={null}>
+                <SessionFilesBooting mode={changes ? 'changes' : 'files'}>
+                  <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />
+                </SessionFilesBooting>
+              </Suspense>
             }
           >
-            <SessionFilesExplorer
-              chatSessionId={sessionId}
-              projectId={projectId}
-              projectSessionId={projectSessionId}
-              ephemeral
-              initialMode={changes ? 'changes' : 'files'}
-            />
+            <Suspense fallback={null}>
+              <SessionFilesExplorer
+                chatSessionId={sessionId}
+                projectId={projectId}
+                projectSessionId={projectSessionId}
+                ephemeral
+                initialMode={changes ? 'changes' : 'files'}
+              />
+            </Suspense>
           </SessionBootGate>
         ),
       });
     },
-    [openDetail, sessionId, projectId, projectSessionId],
+    [openDetail, sessionId, projectId, projectSessionId, tDrives],
   );
 
   /**
@@ -912,7 +967,10 @@ export function SessionPanelProvider({
     <SessionPanelActionsContext.Provider value={actions}>
       <SessionPanelSlashFilesContext.Provider value={slashFiles}>
         <SessionPanelContext.Provider value={value}>
-          <OutputPathsContext.Provider value={outputPaths}>{children}</OutputPathsContext.Provider>
+          <OutputPathsContext.Provider value={outputPaths}>
+            {/* One right-click menu for every image of a session page and an agent page: chat, message box and panel. */}
+            <ImageMenuArea>{children}</ImageMenuArea>
+          </OutputPathsContext.Provider>
         </SessionPanelContext.Provider>
       </SessionPanelSlashFilesContext.Provider>
     </SessionPanelActionsContext.Provider>

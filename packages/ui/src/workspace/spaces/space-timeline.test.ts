@@ -17,6 +17,7 @@ import {
   spaceRoster,
   threadActivitySince,
   threadFiltersFromParams,
+  threadIsStarting,
   threadIsWorking,
   threadMessageText,
   threadStatus,
@@ -124,6 +125,17 @@ describe('threadIsWorking', () => {
     expect(threadIsWorking(thread('a', 'u1', at(20, 1), { working: { ...idle, pending_delivery: true } }))).toBe(true);
     expect(threadIsWorking(thread('a', 'u1', at(20, 1), { status: 'provisioning' }))).toBe(true);
     expect(threadIsWorking(thread('a', 'u1', at(20, 1), { working: idle }))).toBe(false);
+  });
+});
+
+describe('threadIsStarting', () => {
+  test('is true until a model runs, then false; an idle thread starts nothing', () => {
+    const running = { state: 'working', since: null, turn_token: 't', pending_delivery: false } as const;
+    expect(threadIsStarting(thread('a', 'u1', at(20, 1), { status: 'provisioning' }))).toBe(true);
+    expect(threadIsStarting(thread('a', 'u1', at(20, 1), { working: { ...running, pending_delivery: true } }))).toBe(true);
+    expect(threadIsStarting(thread('a', 'u1', at(20, 1), { status: 'stopped', working: running }))).toBe(true);
+    expect(threadIsStarting(thread('a', 'u1', at(20, 1), { working: running }))).toBe(false);
+    expect(threadIsStarting(thread('a', 'u1', at(20, 1), { working: { ...running, state: 'idle' } }))).toBe(false);
   });
 });
 

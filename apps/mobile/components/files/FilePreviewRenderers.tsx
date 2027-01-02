@@ -9,6 +9,8 @@
 import React, { useMemo } from 'react';
 import { View, ScrollView, Platform } from 'react-native';
 import { MermaidBlock } from '@/components/markdown/mermaid/MermaidBlock';
+import { MARKDOWN_IT } from '@/components/markdown/markdown-parse';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
 import { Icon } from '@/components/ui/icon';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
@@ -20,6 +22,7 @@ import { autoLinkUrls } from '@kortix/shared';
 import { MONO_FONT_FAMILY } from '@/lib/utils/mono-font';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { CSV_MAX_COLUMNS, JSON_PRETTY_PRINT_MAX_CHARS, TEXT_TRUNCATE_DISPLAY_BYTES, previewDecision, truncateForPreview } from '@/lib/files/preview-limits';
+import { joinWrappedLines } from '@/lib/markdown/join-wrapped-lines';
 import { generateHighlightedCodeHtml } from './file-preview-html';
 import { FilePreviewType, getLanguageFromFilename, isMediaPreview, isScriptedPreview } from '@/lib/files/preview-type';
 import type { SharedImageSource } from '@/lib/files/shared-image';
@@ -47,7 +50,7 @@ function MarkdownPreview({ content }: { content: string }) {
       style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
     >
       <SelectableMarkdownText isDark={isDark} remoteImages="load">
-        {autoLinkUrls(content)}
+        {autoLinkUrls(joinWrappedLines(content, MARKDOWN_IT as unknown as Parameters<typeof joinWrappedLines>[1]))}
       </SelectableMarkdownText>
     </ScrollView>
   );
@@ -70,7 +73,7 @@ function CodePreview({ content, fileName }: { content: string; fileName: string 
   );
 
   return (
-    <View className="flex-1" style={{ backgroundColor: isDark ? THEME.dark.card : THEME.light.card }}>
+    <View className="flex-1" style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}>
       {/* Highlighted code */}
       <PreviewWebView
         source={{ html }}
@@ -82,7 +85,7 @@ function CodePreview({ content, fileName }: { content: string; fileName: string 
         loading={
           <View
             className="absolute inset-0 items-center justify-center"
-            style={{ backgroundColor: isDark ? THEME.dark.card : THEME.light.card }}
+            style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
           >
             <KortixLoader size="small" />
           </View>
@@ -191,6 +194,7 @@ function HtmlPreview({
 
 /**
  * Text Preview Component. Also the "Pasted text" sheet's body (`PastedTextSheet`).
+ * `MarkdownText`: on iOS a long press selects a range, not only the whole text.
  */
 export function TextPreview({ content }: { content: string }) {
   const { colorScheme } = useColorScheme();
@@ -204,7 +208,7 @@ export function TextPreview({ content }: { content: string }) {
       contentContainerStyle={{ paddingBottom: bottomInset }}
       style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
     >
-      <Text
+      <MarkdownText
         style={{
           color: isDark ? THEME.dark.foreground : THEME.light.foreground,
           fontFamily: MONO_FONT_FAMILY,
@@ -214,7 +218,7 @@ export function TextPreview({ content }: { content: string }) {
         selectable
       >
         {content}
-      </Text>
+      </MarkdownText>
     </ScrollView>
   );
 }
@@ -254,13 +258,18 @@ function CsvPreview({ content }: { content: string }) {
               key={index}
               style={{ width: 120, marginRight: 12 }}
             >
-              <Text
-                style={{ color: isDark ? THEME.dark.foreground : THEME.light.foreground }}
-                className="text-xs font-roobert-semibold"
+              <MarkdownText
+                selectable
+                style={{
+                  fontFamily: 'Roobert-SemiBold',
+                  fontSize: 12,
+                  lineHeight: 16,
+                  color: isDark ? THEME.dark.foreground : THEME.light.foreground,
+                }}
                 numberOfLines={1}
               >
                 {header}
-              </Text>
+              </MarkdownText>
             </View>
           ))}
         </View>
@@ -281,13 +290,18 @@ function CsvPreview({ content }: { content: string }) {
                   key={cellIndex}
                   style={{ width: 120, marginRight: 12 }}
                 >
-                  <Text
-                    style={{ color: isDark ? withAlpha(THEME.dark.foreground, 0.8) : withAlpha(THEME.light.foreground, 0.8) }}
-                    className="text-xs font-roobert"
+                  <MarkdownText
+                    selectable
+                    style={{
+                      fontFamily: 'Roobert-Regular',
+                      fontSize: 12,
+                      lineHeight: 16,
+                      color: isDark ? withAlpha(THEME.dark.foreground, 0.8) : withAlpha(THEME.light.foreground, 0.8),
+                    }}
                     numberOfLines={2}
                   >
                     {cell}
-                  </Text>
+                  </MarkdownText>
                 </View>
               ))}
             </View>
@@ -431,12 +445,12 @@ export function FilePreview({
   // the renderers a new truncated string (which would rebuild WebView HTML).
   const textPreview = useMemo(() => {
     if (typeof content !== 'string' || !content) return null;
-    const decision = previewDecision({ size: content.length, previewType });
+    const decision = previewDecision({ size: content.length, previewType, os: Platform.OS });
     if (decision !== 'truncate') return { decision, text: content };
     return { decision, text: truncateForPreview(content).text };
   }, [content, previewType]);
 
-  const sizeDecision = previewDecision({ size, previewType });
+  const sizeDecision = previewDecision({ size, previewType, os: Platform.OS });
 
   // An HTML file with a sandbox URL loads the page by URL, not through JS, so
   // the size limits do not apply to it.

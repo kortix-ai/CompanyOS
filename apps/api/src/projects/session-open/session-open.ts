@@ -12,7 +12,9 @@ import { claimRetiredSandboxRow, isRetiredSandboxRow } from '../../platform/serv
 import { sandboxCallbackUnreachableReason } from '../lib/sessions';
 import { idleRetiredBoxRemoved } from '../reaping/idle-volume-retire';
 import { inspectSandboxRuntime } from '../runtime-inspection';
+import { config } from '../../config';
 import { onRemovedProvider, retireRemovedProviderRow } from '../session-lifecycle/removed-provider-row';
+import { transitionSandbox } from '../session-lifecycle/status-transitions';
 import { createStartCallLog, withStartEnvelope, type StartCallLog } from '../session-lifecycle/start-envelope';
 import type {
   OpenSessionArgs,
@@ -172,6 +174,28 @@ async function runOpenSession(
       runtime_session_id: null,
       reason: 'retired_row_wake',
     };
+  }
+
+  // An `error` row that still has its provider box is an established runtime,
+  // not a failed first provisioning: its driver code, workspace volume and
+  // transcript are intact. Legacy proxy traffic could mark a stopped box
+  // `error`; reopen it as stopped so the wake path below resumes it instead
+  // of answering the dead-end start-failure card. Only `error` + external_id:
+  // a row that never got a box keeps its failure/retry path.
+  if (row && row.status === 'error' && row.externalId && config.runsProvider(row.provider)) {
+    const reopened = await transitionSandbox('reopenErrored', row.sandboxId);
+    if (reopened) {
+      row = reopened;
+    } else {
+      // A concurrent open moved it first (e.g. into a wake claim): re-read the
+      // row so this poll observes the new state instead of a stale failure.
+      const [fresh] = await db
+        .select()
+        .from(sessionSandboxes)
+        .where(eq(sessionSandboxes.sandboxId, row.sandboxId))
+        .limit(1);
+      if (fresh) row = fresh;
+    }
   }
 
   // Gate browser polling before any provider call. A live wake coalesces behind

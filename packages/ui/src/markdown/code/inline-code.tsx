@@ -1,5 +1,6 @@
 'use client';
 
+import { isProxiableLocalhostUrl } from '@kortix/sdk';
 import {
   isLinkSafeHref,
   looksLikeFilePath,
@@ -10,6 +11,7 @@ import {
   probeFileAvailability,
   type FileAvailability,
 } from '../../internal/files/file-availability';
+import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
 import { resolveRuntimePath } from '../../internal/files/use-oc-file-open';
 import { useSandboxProxy } from '../../internal/hooks/use-sandbox-proxy';
 import { useOpenPreviewLink } from '../../internal/hooks/use-open-preview-link';
@@ -78,8 +80,9 @@ function FilePathCode({ text, children }: { text: string; children: React.ReactN
   // Only a live session has a runtime to ask. On the dashboard and project
   // pages the target is the preview modal and there is nothing to probe — so
   // stay optimistic there rather than condemning every path on a network
-  // error that says nothing about the file.
-  const canProbe = Boolean(sessionId) && !embedded;
+  // error that says nothing about the file. A Drive mount's file always opens:
+  // the preview says why when it does not read.
+  const canProbe = Boolean(sessionId) && !embedded && !sessionDriveMountPath(text);
   const missing = status === 'missing';
 
   // Pointer/keyboard intent, not render. A message with forty paths in it
@@ -165,7 +168,9 @@ export function ClickableInlineCode({ children }: { children: React.ReactNode })
   const isUrl = looksLikeUrl(text);
 
   if (isUrl) {
-    const href = proxyUrl(text) ?? text;
+    const proxied = proxyUrl(text);
+    if (!proxied && isProxiableLocalhostUrl(text)) return <code className={INLINE_CODE}>{children}</code>;
+    const href = proxied ?? text;
     const linkClass = cn(INLINE_CODE, 'hover:text-foreground cursor-pointer transition-colors');
 
     // Already inside a markdown link (e.g. `` [`http://x`](http://x) ``): a
@@ -181,7 +186,7 @@ export function ClickableInlineCode({ children }: { children: React.ReactNode })
     if (openPreview && href !== text) {
       return (
         <a
-          href={text}
+          href={href}
           target="_blank"
           rel="noopener noreferrer"
           title={tI18nComplete('text06ce842278f6', { value0: text })}

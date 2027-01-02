@@ -113,29 +113,35 @@ function browserShardPlaywrightArgs(shard: string | undefined, target: ShardTarg
   return ['--', ...files];
 }
 
+const MODE_FLAGS: ReadonlyArray<readonly [string, LocalTestPlan['mode']]> = [
+  ['--full', 'full'],
+  ['--flows-only', 'flows'],
+  ['--sdk-only', 'sdk'],
+  ['--db-only', 'db'],
+  ['--browser-only', 'browser'],
+  ['--packages-only', 'packages'],
+  ['--target-smoke', 'target'],
+  ['--target-full', 'target-full'],
+  ['--target-api-full', 'target-api-full'],
+  ['--target-browser-full', 'target-browser-full'],
+  ['--latency', 'latency'],
+  ['--agentic-only', 'agentic'],
+];
+
 export function buildLocalTestPlan(args: string[]): LocalTestPlan {
-  const full = args.includes('--full');
-  const flowsOnly = args.includes('--flows-only') || (!args.includes('--agentic-only') && hasFlowFilter(args));
-  const sdkOnly = args.includes('--sdk-only');
-  const dbOnly = args.includes('--db-only');
-  const browserOnly = args.includes('--browser-only');
-  const packagesOnly = args.includes('--packages-only');
-  const targetSmoke = args.includes('--target-smoke');
-  const targetFull = args.includes('--target-full');
+  const selected = MODE_FLAGS.filter(([flag]) => args.includes(flag)).map(([, mode]) => mode);
+  if (!args.includes('--flows-only') && !args.includes('--agentic-only') && hasFlowFilter(args)) selected.push('flows');
+  const mode = selected[0] ?? 'core';
   // The release gate runs the two deployed lanes as SEPARATE GitHub jobs (the
   // browser lane sharded), so `max(api, browser)` replaces a contended sum on one 2-vCPU
   // runner. `--target-full` still runs both lanes in one process for
   // deploy-preview (one sandbox origin, one job by construction) and local use.
-  const targetApiFullOnly = args.includes('--target-api-full');
-  const targetBrowserFullOnly = args.includes('--target-browser-full');
   // §5 of the turn-latency spec (PR #7840): `pnpm test -- --latency --target <origin>`.
   // Deliberately NOT one of DEPLOYED_TARGET_MODES below — that preflight pins
   // staging.kortix.com by hostname (resolveTargetSmokeConfig), but this lane's
   // whole point is to run against an arbitrary deployed origin (dev today,
   // preview or staging tomorrow). tests/bin/latency-bench.ts owns its own
   // minimal target validation and health probe instead.
-  const latencyOnly = args.includes('--latency');
-  const agenticOnly = args.includes('--agentic-only');
   // The core run without package quality: CI's `packages-*` lanes run it.
   const noPackages = args.includes('--no-packages');
   const browserShardArgs = args.filter((arg) => arg.startsWith('--browser-shard='));
@@ -146,221 +152,148 @@ export function buildLocalTestPlan(args: string[]): LocalTestPlan {
   // `--core-group=flows|db`: one half of the core run without package quality,
   // so CI runs the REST/CLI flows and the DB suites on parallel runners.
   const coreGroupArgs = args.filter((arg) => arg.startsWith('--core-group='));
-  const modes = [
-    full,
-    flowsOnly,
-    sdkOnly,
-    dbOnly,
-    browserOnly,
-    packagesOnly,
-    targetSmoke,
-    targetFull,
-    targetApiFullOnly,
-    targetBrowserFullOnly,
-    latencyOnly,
-    agenticOnly,
-  ].filter(Boolean).length;
-  if (modes > 1) {
+  if (selected.length > 1) {
     throw new Error(
       'choose only one of --full, --flows-only, --sdk-only, --db-only, --browser-only, --packages-only, --target-smoke, --target-full, --target-api-full, --target-browser-full, --latency, or --agentic-only',
     );
   }
-  if (noPackages && modes > 0) {
-    throw new Error('--no-packages applies only to the default core run');
-  }
-  if (browserShardArgs.length > 1) {
-    throw new Error('choose only one --browser-shard value');
-  }
-  if (apiShardArgs.length > 1) {
-    throw new Error('choose only one --api-shard value');
-  }
-  if (packageGroupArgs.length > 1) {
-    throw new Error('choose only one --package-group value');
-  }
-  if (coreGroupArgs.length > 1) {
-    throw new Error('choose only one --core-group value');
-  }
+  if (noPackages && selected.length > 0) throw new Error('--no-packages applies only to the default core run');
+  if (browserShardArgs.length > 1) throw new Error('choose only one --browser-shard value');
+  if (apiShardArgs.length > 1) throw new Error('choose only one --api-shard value');
+  if (packageGroupArgs.length > 1) throw new Error('choose only one --package-group value');
+  if (coreGroupArgs.length > 1) throw new Error('choose only one --core-group value');
   const coreGroup = coreGroupArgs[0]?.slice('--core-group='.length);
   if (coreGroupArgs.length === 1) {
     if (coreGroup !== 'flows' && coreGroup !== 'db') throw new Error('--core-group must be flows or db');
-    if (modes > 0) throw new Error('--core-group applies only to the default core run');
+    if (selected.length > 0) throw new Error('--core-group applies only to the default core run');
   }
   const packageGroup = packageGroupArgs[0]?.slice('--package-group='.length);
   if (packageGroupArgs.length === 1) {
     if (!['api', 'cli', 'kortixd', 'publish', 'rest'].includes(packageGroup ?? '')) {
       throw new Error('--package-group must be api, cli, kortixd, publish or rest');
     }
-    if (!packagesOnly) throw new Error('--package-group requires --packages-only');
+    if (mode !== 'packages') throw new Error('--package-group requires --packages-only');
   }
   const browserShard = browserShardArgs[0]?.slice('--browser-shard='.length);
   if (browserShardArgs.length === 1) {
     assertShardValue(browserShard, '--browser-shard');
-    if (!browserOnly && !targetBrowserFullOnly) {
+    if (mode !== 'browser' && mode !== 'target-browser-full') {
       throw new Error('--browser-shard requires --browser-only or --target-browser-full');
     }
   }
   const apiShard = apiShardArgs[0]?.slice('--api-shard='.length);
   if (apiShardArgs.length === 1) {
     assertShardValue(apiShard, '--api-shard');
-    if (!targetApiFullOnly) {
+    if (mode !== 'target-api-full') {
       throw new Error('--api-shard requires --target-api-full');
     }
   }
-
   const flowArgs = args.filter(
     (arg) =>
-      arg !== '--full' &&
-      arg !== '--flows-only' &&
-      arg !== '--sdk-only' &&
-      arg !== '--db-only' &&
-      arg !== '--browser-only' &&
-      arg !== '--packages-only' &&
-      arg !== '--target-smoke' &&
-      arg !== '--target-full' &&
-      arg !== '--target-api-full' &&
-      arg !== '--target-browser-full' &&
+      !MODE_FLAGS.some(([flag]) => arg === flag) &&
       arg !== '--no-packages' &&
       !arg.startsWith('--package-group=') &&
       !arg.startsWith('--core-group=') &&
       !arg.startsWith('--browser-shard=') &&
       !arg.startsWith('--api-shard='),
   );
-  const flows: LocalTestLane = {
-    name: 'api-cli-flows',
-    command: ['bun', 'tests/bin/ke2e.ts', 'local', ...flowArgs],
+  const recipes = {
+    'flows': (): LocalTestLane => ({ name: 'api-cli-flows', command: ['bun', 'tests/bin/ke2e.ts', 'local', ...flowArgs], }),
+    'sdk': (): LocalTestLane => ({
+      name: 'sdk',
+      command: ['pnpm', '--filter', '@kortix/sdk', 'test'],
+      // The root runner already applied its own Mac gate (refusesSuiteRun).
+      env: { KORTIX_FULL_TEST: '1' },
+    }),
+    // Every PostgreSQL-backed test file, one process and one fresh database per
+    // file (src/core/db-suites.ts). Needs local Supabase; the runner starts it
+    // before any stage that contains this lane. `--db-only` passes the remaining
+    // arguments through as file-path filters.
+    'db': (): LocalTestLane => ({ name: 'db-suites', command: ['bun', 'tests/bin/db-suites.ts', ...(mode === 'db' ? flowArgs : [])], }),
+    runnerUnit: (): LocalTestLane => ({ name: 'flow-runner-unit', command: ['pnpm', '--dir', 'tests', 'test:unit'], }),
+    routeCoverage: (): LocalTestLane => ({ name: 'route-coverage', command: ['bun', 'tests/bin/ke2e.ts', 'coverage'], }),
+    worktreeUnit: (): LocalTestLane => ({ name: 'worktree-unit', command: ['bun', 'test', 'scripts/worktree/__tests__/'], }),
+    'browser': (): LocalTestLane => ({
+      name: 'browser',
+      command: [
+        'bun',
+        'run',
+        'test:browser',
+        ...browserShardPlaywrightArgs(browserShard, 'local'),
+      ],
+      cwd: 'tests',
+    }),
+    'packages': (): LocalTestLane => ({
+      name: 'package-quality',
+      command: ['bun', 'tests/bin/package-quality.ts'],
+      ...(packageGroup ? { env: { KORTIX_PACKAGE_GROUP: packageGroup } } : {}),
+    }),
+    // Everything except the mode flag itself passes straight through, so
+    // `--target <origin>`, `--iterations N`, etc. reach the binary untouched —
+    // it owns its own arg parsing, matching how `flowArgs` treats `--id`/`--domain`.
+    'latency': (): LocalTestLane => ({ name: 'latency', command: ['bun', 'tests/bin/latency-bench.ts', ...args.filter((arg) => arg !== '--latency')], }),
+    targetApi: (): LocalTestLane => ({
+      name: 'target-api-smoke',
+      command: ['bun', 'tests/bin/ke2e.ts', 'run', '--smoke'],
+      env: { KE2E_FLOW_TIMEOUT_MS: deployedFlowTimeoutMs() },
+    }),
+    targetBrowser: (): LocalTestLane => ({
+      name: 'target-browser-smoke',
+      command: ['bun', 'run', 'test:browser', '--', '--grep', '@target-smoke'],
+      cwd: 'tests',
+      env: { E2E_BROWSER_WORKERS: '1' },
+    }),
+    'target-api-full': (): LocalTestLane => ({
+      name: 'target-api-full',
+      command: [
+        'bun',
+        'tests/bin/ke2e.ts',
+        'run',
+        '--require-all',
+        '--tag',
+        DEPLOYED_FLOW_TAG,
+        ...(apiShard ? ['--shard', apiShard] : []),
+      ],
+      // KE2E_API_WORKERS was 3. `provision.ts`'s global KE2E_PROVISION_CONCURRENCY
+      // semaphore — not the worker count — is the real ceiling, so 3 workers left
+      // measured parallelism at 1.43x. 6 is the paired half of raising provision
+      // concurrency to 4; raising either alone does almost nothing. Sandbox
+      // workers stay at 3 because those boot real cloud sandboxes.
+      // The release gate's API job overrides BOTH so the fleet total stays
+      // bounded — see the arithmetic in tests-release.yml.
+      env: {
+        KE2E_API_WORKERS: process.env.KE2E_API_WORKERS ?? '6',
+        KE2E_SANDBOX_WORKERS: process.env.KE2E_SANDBOX_WORKERS ?? '3',
+        KE2E_FLOW_TIMEOUT_MS: deployedFlowTimeoutMs(),
+      },
+    }),
+    'target-browser-full': (): LocalTestLane => ({
+      name: 'target-browser-full',
+      command: [
+        'bun',
+        'run',
+        'test:browser',
+        ...browserShardPlaywrightArgs(browserShard, 'deployed'),
+      ],
+      cwd: 'tests',
+      env: {
+        E2E_BROWSER_WORKERS: process.env.E2E_BROWSER_WORKERS ?? '2',
+        E2E_ENABLE_BILLING_JOURNEY: '1',
+        E2E_REQUIRE_ALL_BROWSER: '1',
+      },
+    }),
   };
-  const sdk: LocalTestLane = {
-    name: 'sdk',
-    command: ['pnpm', '--filter', '@kortix/sdk', 'test'],
-    // The root runner already applied its own Mac gate (refusesSuiteRun).
-    env: { KORTIX_FULL_TEST: '1' },
-  };
-  // Every PostgreSQL-backed test file, one process and one fresh database per
-  // file (src/core/db-suites.ts). Needs local Supabase; the runner starts it
-  // before any stage that contains this lane. `--db-only` passes the remaining
-  // arguments through as file-path filters.
-  const dbSuites: LocalTestLane = {
-    name: 'db-suites',
-    command: ['bun', 'tests/bin/db-suites.ts', ...(dbOnly ? flowArgs : [])],
-  };
-  const runnerUnit: LocalTestLane = {
-    name: 'flow-runner-unit',
-    command: ['pnpm', '--dir', 'tests', 'test:unit'],
-  };
-  const routeCoverage: LocalTestLane = {
-    name: 'route-coverage',
-    command: ['bun', 'tests/bin/ke2e.ts', 'coverage'],
-  };
-  const worktreeUnit: LocalTestLane = {
-    name: 'worktree-unit',
-    command: ['bun', 'test', 'scripts/worktree/__tests__/'],
-  };
-  const browser: LocalTestLane = {
-    name: 'browser',
-    command: [
-      'bun',
-      'run',
-      'test:browser',
-      ...browserShardPlaywrightArgs(browserShard, 'local'),
-    ],
-    cwd: 'tests',
-  };
-  const packageQuality: LocalTestLane = {
-    name: 'package-quality',
-    command: ['bun', 'tests/bin/package-quality.ts'],
-    ...(packageGroup ? { env: { KORTIX_PACKAGE_GROUP: packageGroup } } : {}),
-  };
-  // Everything except the mode flag itself passes straight through, so
-  // `--target <origin>`, `--iterations N`, etc. reach the binary untouched —
-  // it owns its own arg parsing, matching how `flowArgs` treats `--id`/`--domain`.
-  const latencyArgs = args.filter((arg) => arg !== '--latency');
-  const latency: LocalTestLane = {
-    name: 'latency',
-    command: ['bun', 'tests/bin/latency-bench.ts', ...latencyArgs],
-  };
-  const targetApi: LocalTestLane = {
-    name: 'target-api-smoke',
-    command: ['bun', 'tests/bin/ke2e.ts', 'run', '--smoke'],
-    env: { KE2E_FLOW_TIMEOUT_MS: deployedFlowTimeoutMs() },
-  };
-  const targetBrowser: LocalTestLane = {
-    name: 'target-browser-smoke',
-    command: ['bun', 'run', 'test:browser', '--', '--grep', '@target-smoke'],
-    cwd: 'tests',
-    env: { E2E_BROWSER_WORKERS: '1' },
-  };
-  const targetApiFull: LocalTestLane = {
-    name: 'target-api-full',
-    command: [
-      'bun',
-      'tests/bin/ke2e.ts',
-      'run',
-      '--require-all',
-      '--tag',
-      DEPLOYED_FLOW_TAG,
-      ...(apiShard ? ['--shard', apiShard] : []),
-    ],
-    // KE2E_API_WORKERS was 3. `provision.ts`'s global KE2E_PROVISION_CONCURRENCY
-    // semaphore — not the worker count — is the real ceiling, so 3 workers left
-    // measured parallelism at 1.43x. 6 is the paired half of raising provision
-    // concurrency to 4; raising either alone does almost nothing. Sandbox
-    // workers stay at 3 because those boot real cloud sandboxes.
-    // The release gate's API job overrides BOTH so the fleet total stays
-    // bounded — see the arithmetic in tests-release.yml.
-    env: {
-      KE2E_API_WORKERS: process.env.KE2E_API_WORKERS ?? '6',
-      KE2E_SANDBOX_WORKERS: process.env.KE2E_SANDBOX_WORKERS ?? '3',
-      KE2E_FLOW_TIMEOUT_MS: deployedFlowTimeoutMs(),
-    },
-  };
-  const targetBrowserFull: LocalTestLane = {
-    name: 'target-browser-full',
-    command: [
-      'bun',
-      'run',
-      'test:browser',
-      ...browserShardPlaywrightArgs(browserShard, 'deployed'),
-    ],
-    cwd: 'tests',
-    env: {
-      E2E_BROWSER_WORKERS: process.env.E2E_BROWSER_WORKERS ?? '2',
-      E2E_ENABLE_BILLING_JOURNEY: '1',
-      E2E_REQUIRE_ALL_BROWSER: '1',
-    },
-  };
-
-  if (agenticOnly) {
-    const agentic: LocalTestLane = {
-      name: 'agentic',
-      command: ['bun', 'tests/bin/agentic.ts', ...args.filter((arg) => arg !== '--agentic-only' && arg !== '--')],
-    };
+  const lane = (name: keyof typeof recipes) => recipes[name]();
+  if (mode === 'agentic') {
+    const agentic: LocalTestLane = { name: 'agentic', command: ['bun', 'tests/bin/agentic.ts', ...args.filter((arg) => arg !== '--agentic-only' && arg !== '--')] };
     return { mode: 'agentic', lanes: [agentic], stages: [[agentic]] };
   }
-  if (flowsOnly) return { mode: 'flows', lanes: [flows], stages: [[flows]] };
-  if (sdkOnly) return { mode: 'sdk', lanes: [sdk], stages: [[sdk]] };
-  if (dbOnly) return { mode: 'db', lanes: [dbSuites], stages: [[dbSuites]] };
-  if (browserOnly) return { mode: 'browser', lanes: [browser], stages: [[browser]] };
-  if (packagesOnly) {
-    return { mode: 'packages', lanes: [packageQuality], stages: [[packageQuality]] };
+  if (mode !== 'core' && mode !== 'full' && mode !== 'target-full') {
+    const names: Array<keyof typeof recipes> = mode === 'target' ? ['targetApi', 'targetBrowser'] : [mode];
+    const lanes = names.map(lane);
+    return { mode, lanes, stages: [lanes] };
   }
-  if (targetSmoke) {
-    const lanes = [targetApi, targetBrowser];
-    return { mode: 'target', lanes, stages: [lanes] };
-  }
-  if (latencyOnly) {
-    return { mode: 'latency', lanes: [latency], stages: [[latency]] };
-  }
-  if (targetApiFullOnly) {
-    return { mode: 'target-api-full', lanes: [targetApiFull], stages: [[targetApiFull]] };
-  }
-  if (targetBrowserFullOnly) {
-    return {
-      mode: 'target-browser-full',
-      lanes: [targetBrowserFull],
-      stages: [[targetBrowserFull]],
-    };
-  }
-  if (targetFull) {
+  if (mode === 'target-full') {
     // Lanes run CONCURRENTLY (one stage). A serialize experiment was tried to
     // fix RUN-*/SESS-* "session runtime ready" timeouts, but that was a
     // MISDIAGNOSIS: the flow lane ALONE (serialized, browser idle) still timed
@@ -371,68 +304,48 @@ export function buildLocalTestPlan(args: string[]): LocalTestPlan {
     // before the outage). Concurrent keeps the run ~75m within the 90m cap and
     // the 2h token lifetime. If staging provisioning is genuinely down, the gate
     // SHOULD fail — that's a real staging outage, not a test defect.
-    const lanes = [targetApiFull, targetBrowserFull];
+    const lanes = [lane('target-api-full'), lane('target-browser-full')];
     return { mode: 'target-full', lanes, stages: [lanes] };
   }
-  if (full) {
-    const fullFlows: LocalTestLane = {
-      ...flows,
-      command: [...flows.command, '--api-workers', '4'],
-    };
-    const fullBrowser: LocalTestLane = { ...browser };
-    const fullPackageQuality: LocalTestLane = {
-      ...packageQuality,
-      // Full mode runs the SDK as a named lane. Keep package-only mode complete,
-      // but do not execute the same SDK tests twice inside one full run.
-      env: { KORTIX_PACKAGE_SKIP_SDK_TESTS: '1' },
-    };
-    const lanes = [
-      fullFlows,
-      sdk,
-      dbSuites,
-      runnerUnit,
-      routeCoverage,
-      worktreeUnit,
-      fullBrowser,
-      fullPackageQuality,
-    ];
+  const coreNames: Array<keyof typeof recipes> = ['flows', 'db', 'runnerUnit', 'routeCoverage', 'worktreeUnit'];
+  const coreStage = coreNames.map(lane);
+  const flows = coreStage[0];
+  const sdk = lane('sdk');
+  const packageQuality = lane('packages');
+  const exclusivePackages: LocalTestLane = {
+    ...packageQuality,
+    // Full mode runs the SDK as a named lane. Keep package-only mode complete,
+    // but do not execute the same SDK tests twice inside one full run.
+    env: { KORTIX_PACKAGE_SKIP_SDK_TESTS: '1' },
+  };
+  if (mode === 'full') {
+    const fullFlows: LocalTestLane = { ...flows, command: [...flows.command, '--api-workers', '4'] };
+    const browser = lane('browser');
     // The SDK lane owns the gate's only wall-clock assertions (the ReDoS
     // guards in packages/sdk, 100 ms and 1000 ms bounds). Inside the heavy
     // start burst they measured 1272 ms against the 1000 ms bound on a
     // 6-core box (PR #9266 saw the same at load 57), while the lane alone
     // passes at ~370 ms and CI runs every lane in an isolated job. Give the
     // SDK a stage of its own so no lane can steal its clock.
-    const fullStage = [fullFlows, dbSuites, runnerUnit, routeCoverage, worktreeUnit];
-    return {
-      mode: 'full',
-      lanes,
+    const fullStage = [fullFlows, ...coreStage.slice(1)];
+    return { mode, lanes: [fullFlows, sdk, ...coreStage.slice(1), browser, exclusivePackages],
       // Four REST workers and four browsers contend for the same local API and
       // database. Keep browser verification after REST. Package quality stays
       // exclusive because concurrent package workers double both lane times.
-      stages: [fullStage, [sdk], [fullBrowser], [fullPackageQuality]],
+      stages: [fullStage, [sdk], [browser], [exclusivePackages]],
     };
   }
-  const coreStage = [flows, dbSuites, runnerUnit, routeCoverage, worktreeUnit];
-  const lanes = [...coreStage, sdk];
   // `pnpm test` is the whole suite minus the browser journeys, so it also runs
   // package quality after the core stage. The SDK runs once, as its own lane.
-  const corePackageQuality: LocalTestLane = {
-    ...packageQuality,
-    env: { KORTIX_PACKAGE_SKIP_SDK_TESTS: '1' },
-  };
   // The two core groups partition `--no-packages`: the flows on one runner,
   // everything else on the other.
-  if (coreGroup === 'flows') return { mode: 'core', lanes: [flows], stages: [[flows]] };
+  if (coreGroup === 'flows') return { mode, lanes: [flows], stages: [[flows]] };
   if (coreGroup === 'db') {
     const dbStage = coreStage.filter((lane) => lane !== flows);
-    return { mode: 'core', lanes: [...dbStage, sdk], stages: [dbStage, [sdk]] };
+    return { mode, lanes: [...dbStage, sdk], stages: [dbStage, [sdk]] };
   }
-  if (noPackages) return { mode: 'core', lanes, stages: [coreStage, [sdk]] };
-  return {
-    mode: 'core',
-    lanes: [...lanes, corePackageQuality],
-    stages: [coreStage, [sdk], [corePackageQuality]],
-  };
+  const stages = [coreStage, [sdk], ...(noPackages ? [] : [[exclusivePackages]])];
+  return { mode, lanes: stages.flat(), stages };
 }
 
 interface LaneResult {

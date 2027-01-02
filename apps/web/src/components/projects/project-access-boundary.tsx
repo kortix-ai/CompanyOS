@@ -252,7 +252,7 @@ function SessionRoutePrefetcher({ projectId, enabled }: { projectId: string; ena
   return null;
 }
 
-/** Mounted only when a workspace could still be settling from signup trial checkout, avoiding `useSearchParams()` on onboarded workspaces. */
+/** Mounted once a workspace could still be settling from signup trial checkout, and kept until it unmounts; a workspace onboarded before it opened never reads `useSearchParams()`. */
 function SignupTrialSettleGate({
   errorState,
   metadata,
@@ -312,6 +312,11 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
   const mayNeedTrialSettle =
     errorState === 'notFound' ||
     (metadata !== null && (workspaceSeedPending(metadata) || !metadata.onboarding_completed_at));
+  // Once mounted, the gate stays: dropping it when the setup is stamped would
+  // remount the workspace under it and lose the setup's exit to its first
+  // chat (the kickoff prompt ProjectHome holds in state, KRTX-5809).
+  const [trialSettleGate, setTrialSettleGate] = useState(mayNeedTrialSettle);
+  if (mayNeedTrialSettle && !trialSettleGate) setTrialSettleGate(true);
 
   const forbidden = errorState === 'request';
   // The two TERMINAL unrenderable verdicts. `unavailable` is deliberately not
@@ -377,7 +382,7 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
       />
     );
 
-  if (mayNeedTrialSettle) {
+  if (trialSettleGate) {
     return (
       <SignupTrialSettleGate errorState={errorState} metadata={metadata}>
         {rendered}

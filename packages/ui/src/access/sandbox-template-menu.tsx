@@ -61,7 +61,7 @@ export function SandboxTemplateMenu({
       <DropdownMenuContent align={align} className="w-80">
         <DropdownMenuLabel>{tI18nComplete.raw('textb94b96f978cd')}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="flex items-start gap-2" onSelect={() => onSelect(null)}>
+        <DropdownMenuItem className="items-start" onSelect={() => onSelect(null)}>
           <AgentIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
@@ -87,7 +87,7 @@ export function SandboxTemplateMenu({
           return (
             <DropdownMenuItem
               key={tpl.template_id ?? `tpl-${tpl.slug}`}
-              className="flex items-start gap-2"
+              className="items-start"
               onSelect={() => onSelect(tpl.slug)}
             >
               <d.Icon className="text-muted-foreground mt-0.5 size-4 shrink-0" />

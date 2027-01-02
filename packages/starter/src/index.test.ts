@@ -299,6 +299,7 @@ describe('KORTIX_MANAGED_SKILL_NAMES', () => {
       'kortix-ui',
       'kortix-user-memory',
       'kortix-vault',
+      'kortix-workspace-files',
     ]);
 
     expect(isKortixManagedSkillName('kortix-system')).toBe(true);

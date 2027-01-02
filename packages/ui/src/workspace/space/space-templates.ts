@@ -10,7 +10,6 @@ import { MANIFEST_DOCUMENT_OPTIONS, fixManifestText } from '@kortix/manifest-sch
 import { type Document, isSeq, parseDocument } from 'yaml';
 
 import { DEFAULT_SPACE_TABS, type SpaceTab } from '@kortix/sdk';
-import { createTranslator, defaultUiMessages } from '../../i18n';
 
 export interface SpaceTemplate {
   /** Also the catalog key of its name and hint: `spaces.templates.<id>`. */
@@ -35,8 +34,6 @@ export function spaceTemplates(t: (key: 'tabs.board' | 'templates.board.brief' |
     },
   ];
 }
-
-export const SPACE_TEMPLATES = spaceTemplates(createTranslator({ locale: 'en', messages: defaultUiMessages, namespace: 'spaces' }));
 
 /** Turn a space name into a `spaces:` key: at most 63 characters, starting
  *  with a letter or a digit. */

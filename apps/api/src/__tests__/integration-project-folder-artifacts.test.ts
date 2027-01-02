@@ -41,7 +41,7 @@ import {
   WRITER,
 } from './helpers/project-folder-access';
 
-const { artifacts } = await import('@kortix/db');
+const { artifactFolders, artifacts } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { app } = await import('../index');
 const { headOf, platinum, putFakeFile } = await import('./helpers/config-import');
@@ -80,11 +80,14 @@ describe('an artifact gives nothing of /Project beyond Files', () => {
     putFakeFile(volumeName, `${HANDBOOK}/index.md`, Buffer.from('# Handbook\n'));
     putFakeFile(volumeName, '/Shared/Brief/index.md', Buffer.from('# Brief\n'));
     putFakeFile(volumeName, '/Shared/Outside/index.md', Buffer.from('# Outside\n'));
+    // In a Library folder, so the other members list them when public: a public link alone lists it for no one else.
+    const [library] = await db.insert(artifactFolders).values({ projectId: PROJECT, name: 'Docs', createdByUserId: WRITER }).returning();
+    const base = { projectId: PROJECT, accountId: ACCOUNT, driveId, entry: 'index.md', folder: true, type: 'doc', createdByUserId: WRITER, galleryFolderId: library!.folderId };
     const rows = await db
       .insert(artifacts)
       .values([
-        { projectId: PROJECT, accountId: ACCOUNT, driveId, root: HANDBOOK, entry: 'index.md', folder: true, title: 'Handbook', type: 'doc', visibility: 'project', createdByUserId: WRITER },
-        { projectId: PROJECT, accountId: ACCOUNT, driveId, root: '/Shared/Outside', entry: 'index.md', folder: true, title: 'Outside', type: 'doc', visibility: 'public', createdByUserId: WRITER },
+        { ...base, root: HANDBOOK, title: 'Handbook', visibility: 'project' },
+        { ...base, root: '/Shared/Outside', title: 'Outside', visibility: 'public' },
       ])
       .returning();
     handbookId = rows.find((r) => r.root === HANDBOOK)!.artifactId;

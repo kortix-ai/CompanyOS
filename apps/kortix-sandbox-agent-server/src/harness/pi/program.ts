@@ -16,12 +16,13 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { Api, AssistantMessage, AssistantMessageEventStream, Message, Model, Provider, StreamOptions, TextContent } from '@earendil-works/pi-ai'
 import { createAssistantMessageEventStream, createProvider, envApiKeyAuth } from '@earendil-works/pi-ai'
 import { logger } from '@/lib/log/logger'
 import type { SelectedModel } from './model'
 import { AGENT_SHELL_ENV } from '../shared/agent-env-file'
-import { WORKSPACE_SETUP_LOG_PATH, workspaceSetupStatus, type WorkspaceSetupStatus } from '../shared/workspace-setup'
+import { WORKSPACE_SETUP_LOG_PATH, waitForWorkspaceSetup, workspaceSetupStatus, type WorkspaceSetupStatus } from '../shared/workspace-setup'
 
 export const PROGRAM_PROVIDER_ID = 'program'
 export const PROGRAM_AGENTS_FLAG = 'program_agents'
@@ -186,7 +187,12 @@ async function setupSettled(status: () => WorkspaceSetupStatus | null, signal?: 
       return `The workspace setup failed${step ? ` at \`${step.label}\` (${step.error ?? `exit ${step.exit_code}`})` : ''}, so the program did not run. The setup log is ${current.log || WORKSPACE_SETUP_LOG_PATH}.`
     }
     if (signal?.aborted) return null
-    await new Promise((done) => setTimeout(done, SETUP_POLL_MS))
+    try {
+      if (status === workspaceSetupStatus) await waitForWorkspaceSetup(signal)
+      else await delay(SETUP_POLL_MS, undefined, { signal })
+    } catch (error) {
+      if (!signal?.aborted) throw error
+    }
   }
 }
 

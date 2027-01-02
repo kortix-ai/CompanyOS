@@ -2,6 +2,7 @@
 
 /** The sheet's body for a viewer who may not update the trigger: the same facts, as one read-only list. */
 
+import { TriggerReadersNote } from '../../../access/trigger-readers-note';
 import { useTranslations } from '../../../i18n';
 import type { ProjectTrigger } from '@kortix/sdk';
 
@@ -51,7 +52,15 @@ export function TriggerReadOnly({
           { label: t.raw('text11b39c93777e'), value: agentLabel },
           { label: t.raw('text5e2c614c23f0'), value: trigger.model ?? t.raw('text57069bbd0d2e') },
           { label: t.raw('text345e6cf10469'), value: describeRunLocation(trigger) },
-          { label: t.raw('textbc9424d3f527'), value: accessSummary(trigger.session_access) },
+          {
+            label: t.raw('textbc9424d3f527'),
+            value: (
+              <>
+                {accessSummary(trigger.session_access)}
+                <TriggerReadersNote readers={trigger.session_readers} />
+              </>
+            ),
+          },
           ...(trigger.type === 'cron'
             ? []
             : [

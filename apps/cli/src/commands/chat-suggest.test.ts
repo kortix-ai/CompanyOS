@@ -1,3 +1,4 @@
+import { cliCommand } from '../__tests__/support/cli-command.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -65,7 +66,7 @@ beforeAll(() => {
 afterAll(() => server.stop(true));
 
 async function cli(args: string[], run: { session?: string; flags?: string } = {}) {
-  const proc = Bun.spawn(['bun', join(import.meta.dir, '..', 'index.ts'), 'board', 'suggest', ...args], {
+  const proc = Bun.spawn([...cliCommand, 'board', 'suggest', ...args], {
     cwd: home,
     env: {
       ...process.env,

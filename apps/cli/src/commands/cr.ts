@@ -284,6 +284,7 @@ function crOutcomeLine(cr: ChangeRequest): string | null {
   }
   if (cr.status !== 'open') return null;
   if (isChecking(cr)) return `Not merged yet. It is still being checked: run kortix cr show ${cr.number} again.`;
+  if (cr.merging) return `Not merged yet. Its merge is still running: run kortix cr show ${cr.number} again.`;
   // A held config change (a config volume workspace) says why in its record, not in `auto_merge`.
   const heldConfig = heldConfigReason(cr.metadata);
   if (heldConfig) return `Waits for a person to review and merge it. ${terminalText(heldConfig)}`;
@@ -292,6 +293,12 @@ function crOutcomeLine(cr: ChangeRequest): string | null {
   if (held?.retryable) return `Not merged yet.${reason} It is checked again on the next push.`;
   if (held?.code && AUTHOR_FIXES.has(held.code)) return `Not merged.${reason} Fix it and push: the push checks it again.`;
   return `Waits for a person to review and merge it.${reason}`;
+}
+
+/** What stands before the link when an agent's session opened a request that waits on a person: its next step. */
+function approvalAsk(cr: ChangeRequest): string {
+  const waits = crOutcomeLine(cr)?.startsWith('Waits for a person');
+  return waits && process.env.KORTIX_SESSION_ID ? 'Ask the user to approve it, with this link: ' : '';
 }
 
 const isAutoMerged = (cr: ChangeRequest) => cr.merge_mode === 'auto' || cr.auto_merge?.status === 'merged';
@@ -327,7 +334,7 @@ async function crJsonPayload(ctx: NonNullable<Awaited<ReturnType<typeof resolveP
       merge_preview = null;
     }
   }
-  return { change_request: cr, merge_preview, url: await changeRequestWebUrl(ctx, cr.cr_id) };
+  return { change_request: cr, merge_preview, url: await changeRequestWebUrl(ctx, cr) };
 }
 
 function statusBadge(cr: Pick<ChangeRequest, 'status' | 'revert'>): string {
@@ -489,7 +496,7 @@ async function crShow(ref: string | undefined, opts: CtxOpts, json = false): Pro
     emitJson(await crJsonPayload(ctx, cr));
     return 0;
   }
-  const url = await changeRequestWebUrl(ctx, cr.cr_id);
+  const url = await changeRequestWebUrl(ctx, cr);
 
   process.stdout.write('\n');
   process.stdout.write(`  ${C.bold}#${cr.number}${C.reset}  ${terminalText(cr.title)}\n`);
@@ -714,7 +721,7 @@ export async function crOpen(argv: string[], opts: CtxOpts, json = false): Promi
     );
     printOutcome(created);
     process.stdout.write('\n');
-    process.stdout.write(`  ${await changeRequestWebUrl(ctx, created.cr_id)}\n\n`);
+    process.stdout.write(`  ${approvalAsk(created)}${await changeRequestWebUrl(ctx, created)}\n\n`);
   }
 
   // A CR whose head tip equals base shows "No changes detected" in the

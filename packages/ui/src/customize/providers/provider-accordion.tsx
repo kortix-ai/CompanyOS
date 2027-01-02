@@ -601,17 +601,18 @@ function SignInSubRows({
 function ManagedUpgradeRow({ projectId, row }: { projectId: string; row: AccordionRowHeaderProps['row'] }) {
   const t = useTranslations('sessionUi.modelGate');
   const tAccess = useTranslations('modelAccess');
-  const { openUpgrade } = useModelConnectionGate(undefined, { projectId });
+  const tTrial = useTranslations('signupTrial');
+  const { openUpgrade, trialOffer } = useModelConnectionGate(undefined, { projectId, offerTrial: true });
   return (
     <div className="flex items-center gap-3">
       <ProviderLogoStatus providerId={row.id} label={row.label} status={row.status} size="medium" />
       <span className="min-w-0 flex-1">
         <span className="text-foreground block truncate text-sm font-medium">{row.label}</span>
-        <span className="text-muted-foreground block truncate text-xs">{tAccess('managedRowHint')}</span>
+        <span className="text-muted-foreground block truncate text-xs">{trialOffer?.line ?? tAccess('managedRowHint')}</span>
       </span>
       <Button type="button" className="shrink-0" onClick={openUpgrade}>
         <CreditCardIcon className="size-3.5 shrink-0" />
-        {t('upgrade')}
+        {trialOffer ? tTrial('startAction') : t('upgrade')}
       </Button>
     </div>
   );

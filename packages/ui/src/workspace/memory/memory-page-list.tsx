@@ -4,11 +4,12 @@ import type { ProjectMemoryPageSummary, ProjectMemoryPageType } from '@kortix/sd
 import { useProjectMemoryPages, useProjectMemorySearch } from '@kortix/sdk/react';
 import { CaretRightIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
-import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { useDebounce } from '../../internal/hooks/use-debounced-value';
-import { uiRoutes } from '../../lib/routes';
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
+import { driveFolderHref } from '../../files/drives/drive-path-param';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
@@ -105,7 +106,7 @@ export function MemoryPageList({
   pages,
   selectedId,
   onSelect,
-  anchor,
+  companyLink,
   className,
 }: {
   projectId: string;
@@ -116,8 +117,8 @@ export function MemoryPageList({
   selectedId: string | null;
   /** null: the All view. */
   onSelect: (pageId: string | null) => void;
-  /** Wraps the header row: "Remember this…" anchors to it when a link opens it. */
-  anchor?: (header: ReactElement) => ReactNode;
+  /** End the list with Workspace memory, which the layer's agent also reads. */
+  companyLink: boolean;
   className?: string;
 }) {
   const t = useTranslations('spaces.memory');
@@ -191,7 +192,7 @@ export function MemoryPageList({
 
   return (
     <nav aria-label={t('pagesLabel')} className={cn('flex w-72 shrink-0 flex-col border-r px-3.5 pt-5 pb-4', className)}>
-      {anchor ? anchor(header) : header}
+      {header}
       {searching ? (
         <SearchResults query={trimmed} search={search} ready={debounced.length >= 2} selectedId={selectedId} onSelect={onSelect} />
       ) : (
@@ -243,7 +244,7 @@ export function MemoryPageList({
           ) : null}
         </div>
       )}
-      {layerKey === 'company' ? null : <CompanyMemoryLink projectId={projectId} />}
+      {companyLink ? <CompanyMemoryLink projectId={projectId} /> : null}
     </nav>
   );
 }
@@ -277,7 +278,7 @@ function MemoryPageGroup({
       <DisclosureTrigger>
         <Button
           variant="ghost"
-          className="text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-ring duration-fast w-full justify-between gap-2 px-2 text-left text-xs font-normal transition-colors focus-visible:ring-2 has-[>svg]:px-2"
+          className="text-muted-foreground hover:bg-secondary hover:text-foreground aria-expanded:not-hover:bg-transparent aria-expanded:not-hover:text-muted-foreground focus-visible:ring-ring duration-fast w-full justify-between gap-2 px-2 text-left text-xs font-normal transition-colors focus-visible:ring-2 has-[>svg]:px-2"
         >
           <span className="min-w-0 truncate">{label}</span>
           <CaretRightIcon
@@ -297,7 +298,7 @@ function MemoryPageGroup({
 export function CompanyMemoryLink({ projectId }: { projectId: string }) {
   const t = useTranslations('spaces.memory');
   const company = useProjectMemoryPages(projectId, 'company');
-  const href = uiRoutes().memory(projectId);
+  const href = driveFolderHref(projectId, `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}`);
   if (!href || !company.data) return null;
   return (
     <UiLink

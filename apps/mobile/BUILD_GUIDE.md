@@ -40,6 +40,15 @@ the build number (EAS keeps it remotely).
 OTA updates alike: `eas env:list production`. Change them there, never in
 `eas.json`, or a build and an update of the same release disagree.
 
+## Error reports
+
+A release build on `api.kortix.com` (every `prod-*` profile) sends its JavaScript
+errors to the same Better Stack application as the web app. Filter on the release
+`kortix-mobile@<version>` or the tag `surface: mobile`. Any other build sends
+nothing. The rules, and what a report never contains, are in
+`lib/error-reporting/reporter.ts`. Native (Swift, Kotlin) crashes are not
+reported: read them in App Store Connect and the Play Console.
+
 ## TestFlight with the production API
 
 `Mobile TestFlight` runs once a day at 04:23 UTC on the `dev` HEAD. It
@@ -59,6 +68,10 @@ The workflow timeout is 180 minutes.
 The workflow builds iOS with `prod-testflight`, then uploads that exact build
 to TestFlight with EAS Submit. It checks that the production EAS environment
 points at `https://api.kortix.com/v1` and that the API answers `/health`.
+It also starts and cancels a sign-in on the production Supabase
+(`scripts/auth-redirect-check.mjs`) and stops before the build when Supabase
+would not send the person back to the app. Run that script alone after a change
+to the callback address or to Supabase's Redirect URLs.
 The `testflight-production` update channel separates these builds from public
 production OTA updates. The public store workflow selects only `prod-store`
 builds, so it does not reuse a TestFlight candidate from this profile.

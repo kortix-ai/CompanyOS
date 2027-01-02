@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (real Postgres, Platinum faked at `fetch`, git from a local
  * upstream): convergence on config releases built from config volume versions
@@ -101,6 +102,7 @@ describe('convergence on a volume release', () => {
     __clearVolumeTreesForTests();
     __resetCompiledAtCommitForTests();
     const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+    const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
     const rebuilds: string[] = [];
     try {
       const run = await resolveDesiredRelease(
@@ -132,6 +134,7 @@ describe('convergence on a volume release', () => {
       expect(run.fallbackReason).toContain(`The last config that loaded (version ${V(1)}) could not be rebuilt`);
     } finally {
       sleep.mockRestore();
+      storageSleep.mockRestore();
     }
   });
 });

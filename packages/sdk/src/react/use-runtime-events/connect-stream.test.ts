@@ -77,6 +77,7 @@ const { connectRuntimeStream } = await import('./connect-stream');
 type ConnectRuntimeStreamDeps = import('./connect-stream').ConnectRuntimeStreamDeps;
 const { createStreamRevival } = await import('./stream-revival');
 const { subscribeRuntimeStream } = await import('./runtime-stream-signals');
+const { qk } = await import('../query-keys');
 
 /** A revival with fake timers, so a park's revival tick is manual. */
 function revivalHarness() {
@@ -224,6 +225,38 @@ describe('connectRuntimeStream', () => {
     off();
   });
 
+  test('with a session the stream signals follow the shared session connection, idle or not', () => {
+    const signals: string[] = [];
+    const off = subscribeRuntimeStream((signal) => signals.push(signal.type));
+    const cleanup = connectRuntimeStream(baseDeps().deps);
+    expect(signals).toEqual(['connecting']);
+
+    // The adapter's machine connects at once and opens only on a runtime
+    // event: an idle session never sends one, so its states say nothing.
+    const machineState = openedEventStream(0).opts.onConnectionChange;
+    if (typeof machineState === 'function') {
+      machineState('connecting');
+      machineState('open');
+      machineState('lost');
+    }
+    expect(signals).toEqual(['connecting']);
+
+    // The shared connection's first frame (a heartbeat on an idle session)
+    // is the open; its drop is the loss; its reconnect opens again.
+    const connection = state.sessionStreams[0]?.opts.onConnectionChange;
+    if (typeof connection !== 'function')
+      throw new Error('expected the session stream to report its connection');
+    connection(true);
+    connection(false);
+    connection(true);
+    expect(signals).toEqual(['connecting', 'open', 'lost', 'open']);
+
+    if (!cleanup) throw new Error('expected a cleanup');
+    cleanup();
+    expect(signals.at(-1)).toBe('closed');
+    off();
+  });
+
   test('without a session the sandbox-proxy client is the event source and a gap hydrates', () => {
     const { deps } = baseDeps({ options: { enabled: true } });
     const cleanup = connectRuntimeStream(deps);
@@ -233,6 +266,15 @@ describe('connectRuntimeStream', () => {
     const eventStream = openedEventStream(0);
     expect(eventStream.opts.client).toEqual({ fakeRuntimeClient: true });
     expect(eventStream.opts.heartbeatTimeoutMs).toBeUndefined();
+    // Its own connection is the only one: its states are the signals.
+    const signals: string[] = [];
+    const off = subscribeRuntimeStream((signal) => signals.push(signal.type));
+    const machineState = eventStream.opts.onConnectionChange;
+    if (typeof machineState !== 'function')
+      throw new Error('expected the machine to report its connection');
+    machineState('open');
+    expect(signals).toEqual(['open']);
+    off();
 
     // No session stream: the machine's own gap repair re-reads what waits.
     (eventStream.opts.onGapRehydrate as () => void)();
@@ -240,5 +282,32 @@ describe('connectRuntimeStream', () => {
     if (!cleanup) throw new Error('expected a cleanup');
     cleanup();
     expect(openedEventStream(0).handle.closed).toBe(true);
+  });
+
+  test('permission events invalidate asks and needsInput using options.projectId when route projectId is null', () => {
+    const queryClient = new QueryClient();
+    const invalidated: unknown[][] = [];
+    queryClient.invalidateQueries = ((filters?: { queryKey?: unknown[] }) => {
+      if (filters?.queryKey) invalidated.push(filters.queryKey);
+      return Promise.resolve();
+    }) as QueryClient['invalidateQueries'];
+
+    const { deps } = baseDeps({
+      options: { enabled: true, projectId: 'proj-mobile', sessionId: 'sess-1' },
+    });
+    deps.wiring.queryClient = queryClient;
+    deps.wiring.projectId = null;
+
+    const cleanup = connectRuntimeStream(deps);
+    const onEvent = openedEventStream(0).opts.onEvent as (event: unknown) => void;
+    onEvent({
+      type: 'permission.parked',
+      properties: { requestID: 'perm-1' },
+    });
+
+    expect(invalidated).toContainEqual([...qk.project.asks('proj-mobile')]);
+    expect(invalidated).toContainEqual([...qk.project.needsInput('proj-mobile')]);
+
+    cleanup?.();
   });
 });

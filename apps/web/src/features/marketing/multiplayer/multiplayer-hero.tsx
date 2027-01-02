@@ -18,7 +18,7 @@ import {
   ShareNetworkIcon,
   UsersIcon,
 } from '@phosphor-icons/react/dist/ssr';
-import { useReducedMotion } from 'motion/react';
+import { useReducedMotion } from '@kortix/ui/internal/hooks/use-reduced-motion';
 import { useEffect, useState } from 'react';
 
 import { localizeMarketingContent as localizeModel } from './model';
@@ -108,7 +108,7 @@ function SharePopover() {
 
 /** The held call. It mounts with the last step, waits, then a person approves it. */
 function Approval() {
-  const reduced = Boolean(useReducedMotion());
+  const reduced = useReducedMotion();
   const [approved, setApproved] = useState(reduced);
   useEffect(() => {
     const timer = setTimeout(() => setApproved(true), APPROVE_MS);

@@ -26,6 +26,7 @@ const { registerAuthorizationMatrix } = await import('./helpers/authorization-ht
 
 const start = 'oauth.provider_logins.start';
 const poll = 'oauth.provider_logins.poll';
+const complete = 'oauth.provider_logins.complete';
 const remove = 'oauth.provider_logins.delete';
 const params = { provider: 'openai' };
 const label = 'Synthetic test connection';
@@ -68,6 +69,14 @@ registerAuthorizationMatrix('identity-provider-oauth', {
       expect(stored).toEqual([expect.objectContaining({ secretId: result.credential.secret_id, projectId: cell.projectId, createdBy: cell.userId, providerId: 'codex', label })]);
     }
     expect(polls).toBe(before + Number(allowed));
+  },
+  [complete]: async cell => {
+    // ChatGPT has no redirect step: a caller the route lets in gets 400, every other caller 403, and nothing is stored.
+    const before = await resources(cell);
+    const response = await cell.request(complete, { params, body: { flow_id: 'no-issued-flow', callback_url: 'http://127.0.0.1:8765/oauth2callback?code=synthetic&state=synthetic' } });
+    const reachesHandler = (cell.caller === 'person' && cell.role !== 'none') || cell.caller === 'service-account';
+    expect(response.status).toBe(reachesHandler ? 400 : 403);
+    expect(await resources(cell)).toEqual(before);
   },
   [remove]: async cell => {
     const otherOwner = crypto.randomUUID();

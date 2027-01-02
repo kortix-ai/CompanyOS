@@ -18,6 +18,7 @@
  * full REBUILD_AFTER_MS. Measured on CompanyOS (2026-11-26): a 14-day-old
  * workspace still installs in 8.3 s against 2.3 s fresh, so a day is plenty.
  */
+import { WORKSPACE_VIEW_DIR } from '@kortix/api-contract/sandbox-layout';
 import { projectSessions } from '@kortix/db';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
@@ -86,16 +87,19 @@ export async function recordWorkspaceCacheBuilder(projectId: string, builder: Wo
 }
 
 /**
- * What a build runs in the box, as root, detached by `launch`: the project's own builder from the newest
- * served config, as the runtime user, with the cache's env. Exit 127 when the project ships no builder.
+ * What a build runs in the box, as root, detached by `launch`: the project's own builder from the workspace
+ * view, or else from the newest served config, as the runtime user, with the cache's env. Exit 127 when the
+ * project ships no builder.
  */
 export function builderRunCommand(namespace: string): string {
   return [
     // runuser lives in /usr/sbin, which the exec channel's PATH need not carry.
     'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-    'cfg="$(ls -dt /opt/kortix/config/*/ 2>/dev/null | head -1)"',
-    `b="\${cfg}${BUILDER}"`,
-    `if [ -z "$cfg" ] || [ ! -x "$b" ]; then echo "no ${BUILDER} in the served config"; exit 127; fi`,
+    // The workspace view (kortixd services/workspace-view) holds the builder when it is a /Project file, as it is
+    // on a workspace whose config is served from its config volume. Else the newest served config holds it.
+    `b="${WORKSPACE_VIEW_DIR}/${BUILDER}"`,
+    `if [ ! -x "$b" ]; then cfg="$(ls -dt /opt/kortix/config/*/ 2>/dev/null | head -1)"; b=""; [ -n "$cfg" ] && b="\${cfg}${BUILDER}"; fi`,
+    `if [ -z "$b" ] || [ ! -x "$b" ]; then echo "no ${BUILDER} in the workspace view or the served config"; exit 127; fi`,
     `exec runuser -u ${RUNTIME_USER} -- env HOME=/home/${RUNTIME_USER} KORTIX_WORKSPACE_CACHE=${shellQuote(namespace)} ` +
       `npm_config_store_dir=${WORKSPACE_CACHE_PNPM_STORE} PATH=/usr/local/bin:/opt/supabase:/usr/bin:/bin "$b"`,
   ].join('\n');

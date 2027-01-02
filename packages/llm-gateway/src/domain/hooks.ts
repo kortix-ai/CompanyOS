@@ -64,6 +64,12 @@ export interface GatewayHooks {
    */
   notePoolUsage?: (principal: AuthedPrincipal, secretId: string, usage: SubscriptionUsage) => Promise<void>;
   /**
+   * A ChatGPT account answered that it does not run the requested model (its
+   * plan ended, or never had it). `message` is OpenAI's sentence. The host puts
+   * the account last for a while and shows the reason on it.
+   */
+  noteModelRefused?: (principal: AuthedPrincipal, descriptor: UpstreamDescriptor, message: string) => Promise<void>;
+  /**
    * A fresh descriptor for a refreshable login the provider refused with 401,
    * or null when the login cannot be refreshed (the host marks it for
    * reconnection). Called once per request.

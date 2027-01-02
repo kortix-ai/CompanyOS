@@ -48,6 +48,7 @@ mock.module('expo-web-browser', () => ({ maybeCompleteAuthSession: noop }));
 mock.module('expo-apple-authentication', empty);
 mock.module('expo-linking', empty);
 mock.module('expo-file-system/legacy', () => ({ documentDirectory: 'file:///docs/', deleteAsync: async () => {} }));
+mock.module('expo-constants', () => ({ default: { expoConfig: {} } }));
 // mock.module replaces the module whole: list every export (useAuth reads EMAIL_LINK_STATE_TTL_MS, #14176).
 mock.module('@/lib/auth/callback-state', () => ({
   EMAIL_LINK_STATE_TTL_MS: 60 * 60 * 1000,
@@ -55,6 +56,7 @@ mock.module('@/lib/auth/callback-state', () => ({
   consumeAuthCallback: async () => ({ ok: true, admission: true }),
   consumeAuthCallbackState: async () => true,
   createAuthCallbackRedirect: async () => 'kortix://auth/callback',
+  consumeAuthCallbackPkce: async () => ({ ok: true, admission: true, codeVerifier: null }),
   clearWebRegistrationHandoff: async () => {},
   grantWebRegistrationHandoff: async () => {},
   consumeWebRegistrationHandoff: async () => false,
@@ -82,6 +84,7 @@ for (const name of [
   'current-account-store:useCurrentAccountStore',
   'last-project-store:useLastProjectStore',
   'selected-project-store:useSelectedProjectStore',
+  'inbox-view-store:useInboxViewStore',
   'session-filter-store:useSessionFilterStore',
   'session-tree-store:useSessionTreeStore',
 ]) {

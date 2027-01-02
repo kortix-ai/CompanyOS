@@ -53,7 +53,7 @@ export function useBotRailHiddenAgents(projectId: string): readonly string[] {
 
 /** How the panel lists the Agents: their order, which states show, and the row size. */
 export type BotRailSort = 'updated' | 'name';
-export type BotRailStatus = 'all' | 'working' | 'needs_you';
+export type BotRailStatus = 'all' | 'needs_you' | 'unread' | 'working';
 export interface BotRailView {
   sort: BotRailSort;
   status: BotRailStatus;
@@ -75,7 +75,7 @@ function readView(): BotRailView {
     if (raw && typeof raw === 'object') {
       view = {
         sort: raw.sort === 'name' ? 'name' : 'updated',
-        status: raw.status === 'working' || raw.status === 'needs_you' ? raw.status : 'all',
+        status: raw.status === 'working' || raw.status === 'needs_you' || raw.status === 'unread' ? raw.status : 'all',
         compact: raw.compact === true,
       };
     }

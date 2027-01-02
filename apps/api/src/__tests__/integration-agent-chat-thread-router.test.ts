@@ -271,7 +271,7 @@ describe('the thread router picks the thread of a plain message', () => {
 
   test('a follow-up after the idle window joins its thread and reaches the same worker; the model sees no id', async () => {
     deck = await answeredThread('Make a 3-slide deck about the Q1 plan', 'Done. Title slide, three goals, a timeline.');
-    // 20 minutes later the time rules alone would start a new thread.
+    // 20 minutes later: the router decides, not the clock.
     await ageChat(20 * 60);
     jev = continues();
     const calls = jevCalls.length;
@@ -472,14 +472,14 @@ describe('the router never loses or misfiles a message', () => {
       // One minute after an answer the time rules continue the last thread.
       expect([next.status, next.body.message.thread_root_id]).toEqual([201, last.root]);
       expect(await db.$count(agentChatMessages, eq(agentChatMessages.messageId, id))).toBe(1);
-      // The same failure after the idle window: the time rules start a new thread.
+      // The same failure after the idle window: the last thread, answered and quiet, still takes it.
       await route(id);
       await reply(last.worker, 'Again.');
       await ageChat(20 * 60);
       const late = await post('much later');
-      expect([late.status, late.body.message.thread_root_id]).toEqual([201, null]);
+      expect([late.status, late.body.message.thread_root_id]).toEqual([201, last.root]);
       await route(late.body.message.message_id);
-      await reply((await workerOf(late.body.message.message_id)).sessionId, 'Ok.');
+      await reply(last.worker, 'Ok.');
     });
   }
 
@@ -587,33 +587,34 @@ describe('no text leaves when the router is off', () => {
   });
 
   test('without a key, or with a key dotenvx could not decrypt, the time rules decide alone', async () => {
-    await ageChat(20 * 60);
-    jev = continues('A');
+    const last = await answeredThread('Name the spring glaze', 'Named: Moss.');
+    // The router would start a new thread; the time rules go back to the last one.
+    jev = newWork;
     const calls = jevCalls.length;
     for (const value of ['', 'encrypted:BDh2…']) {
+      await ageChat(20 * 60);
       config.TYPESAFE_API_KEY = value;
       const next = await post(`with key "${value.slice(0, 9)}"`);
-      // After the idle window the time rules start a new thread; the router would have continued one.
-      expect([next.status, next.body.message.thread_root_id]).toEqual([201, null]);
+      expect([next.status, next.body.message.thread_root_id]).toEqual([201, last.root]);
       await route(next.body.message.message_id);
-      await reply((await workerOf(next.body.message.message_id)).sessionId, 'Ok.');
-      await ageChat(20 * 60);
+      await reply(last.worker, 'Ok.');
     }
     config.TYPESAFE_API_KEY = 'jev-test-key';
     expect(jevCalls.length).toBe(calls);
   });
 
   test('inside the EU data boundary the time rules decide alone', async () => {
+    const last = await answeredThread('Name the autumn glaze', 'Named: Rust.');
     await ageChat(20 * 60);
     await db.update(accounts).set({ dataBoundary: 'eu' }).where(eq(accounts.accountId, ACCOUNT));
     try {
-      jev = continues('A');
+      jev = newWork;
       const calls = jevCalls.length;
       const next = await post('a follow-up from inside the boundary');
-      expect([next.status, next.body.message.thread_root_id]).toEqual([201, null]);
+      expect([next.status, next.body.message.thread_root_id]).toEqual([201, last.root]);
       expect(jevCalls.length).toBe(calls);
       await route(next.body.message.message_id);
-      await reply((await workerOf(next.body.message.message_id)).sessionId, 'Ok.');
+      await reply(last.worker, 'Ok.');
     } finally {
       await db.update(accounts).set({ dataBoundary: null }).where(eq(accounts.accountId, ACCOUNT));
     }

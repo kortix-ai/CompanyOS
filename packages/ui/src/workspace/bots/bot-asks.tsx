@@ -10,6 +10,8 @@ import { cn } from '../../lib/utils';
 import { errorToast } from '../../primitives/toast';
 import { useSessionAudit } from '../../session/panel/session-audit-shared';
 import { useSteerSession } from '../../session/agents/steer-session';
+import { askPreview } from '../../session/prompts/ask-preview';
+import { AskFiles } from '../../session/prompts/ask-files';
 import { NeedsInputStatus } from '../../session/prompts/needs-input-status';
 import { QuestionPrompt, type QuestionAction, type QuestionPromptHandle } from '../../session/prompts/question-prompt';
 import { SessionAccessPrompt } from '../../session/prompts/session-access-prompt';
@@ -56,7 +58,7 @@ export interface BotAsk {
   setAccessShown: (shown: boolean) => void;
   /** Live permissions, then parked ones (`parkedAskId` tells them apart). */
   permissions: PermissionRequest[];
-  /** The parked colleague-access asks. */
+  /** The parked colleague-access and standing-access asks. */
   accessAsks: SessionAsk[];
   /** The asks API id of a parked question or permission, by its request id; undefined for a live one. */
   parkedAskId: (requestId: string) => string | undefined;
@@ -126,7 +128,7 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
       }));
     return parkedPermissions.length ? [...(session.permissions as PermissionRequest[]), ...parkedPermissions] : (session.permissions as PermissionRequest[]);
   }, [session.permissions, session.runtimeSessionId, parked, livePermissionIds, sessionId]);
-  const accessAsks = useMemo(() => parked.filter((ask) => ask.kind === 'access'), [parked]);
+  const accessAsks = useMemo(() => parked.filter((ask) => ask.kind === 'access' || ask.kind === 'grant'), [parked]);
   const parkedAskId = useCallback(
     (requestId: string) => (liveQuestionIds.has(requestId) || livePermissionIds.has(requestId) ? undefined : parkedIdByRequest.get(requestId)),
     [liveQuestionIds, livePermissionIds, parkedIdByRequest],
@@ -214,7 +216,16 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
  * you" status line, laid out as on the session page. A live ask is answered
  * through the runtime; a parked one through the asks API.
  */
-export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotAsk }) {
+export function BotAsks({
+  session,
+  ask,
+  onClarify,
+}: {
+  session: UseSessionResult;
+  ask: BotAsk;
+  /** Sends what the person asks about the question. Absent: a prompt into the session itself. */
+  onClarify?: (text: string) => Promise<unknown>;
+}) {
   const t = useTranslations('botPage');
   const tVotes = useTranslations('spaces.reactions');
   const { projectId, sessionId, runtimeSessionId, answerQuestion, rejectQuestion, answerPermission, cancel } = session;
@@ -305,7 +316,7 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
     async (text: string) => {
       setClarifying(true);
       try {
-        return await steer.mutateAsync({ sessionId, text });
+        return await (onClarify ? onClarify(text) : steer.mutateAsync({ sessionId, text }));
       } catch (error) {
         // The composer cleared the field on send: the text goes back to it.
         restoreClarification();
@@ -314,7 +325,7 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
         setClarifying(false);
       }
     },
-    [steer, sessionId, setClarifying, restoreClarification],
+    [onClarify, steer, sessionId, setClarifying, restoreClarification],
   );
   const onPermission = useCallback(
     async (requestId: string, reply: 'once' | 'always' | 'reject') => {
@@ -366,6 +377,8 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
                 key={`${question.id}:${retries[question.id] ?? 0}`}
                 ref={ask.questionRef}
                 request={question}
+                renderPreview={(file) => askPreview(projectId, file)}
+                renderFiles={(files) => <AskFiles projectId={projectId} files={files} />}
                 onReply={onReply}
                 onReject={onReject}
                 onDiscuss={onDiscuss}

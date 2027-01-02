@@ -2,14 +2,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:te
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { cliCommand } from './support/cli-command.ts';
 
 // A guided setup (/setup.md) reports its milestones to POST /v1/cli/setup-events:
 // `kortix plan` starts a run, `kortix templates add` reports inside it, and
 // nothing is sent outside a run or with DO_NOT_TRACK=1. The real CLI runs
 // against a fake API that records each request.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 // Variables of the agent that runs this test suite: each case sets its own.
 const AGENT_VARS = ['AI_AGENT', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'CODEX_THREAD_ID', 'CODEX_MANAGED_BY_NPM', 'CURSOR_AGENT', 'CURSOR_TRACE_ID', 'GEMINI_CLI', 'OPENCODE', 'KORTIX_SUPERVISED', 'KORTIX_SESSION_ID', 'KORTIX_TOKEN', 'KORTIX_API_URL', 'KORTIX_PROJECT_ID', 'DO_NOT_TRACK', 'KORTIX_TELEMETRY'];
 
@@ -50,7 +50,7 @@ async function kortix(args: string[], extra: Record<string, string> = {}, timeou
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined && !AGENT_VARS.includes(key)) env[key] = value;
   Object.assign(env, { HOME: home, XDG_CONFIG_HOME: home, KORTIX_CONFIG_FILE: join(home, 'config.json'), KORTIX_NO_UPDATE_CHECK: '1', NO_COLOR: '1', KORTIX_NO_BROWSER: '1' }, extra);
-  const proc = Bun.spawn(['bun', CLI_ENTRY, ...args], { cwd: repo, env, stdout: 'pipe', stderr: 'pipe', timeout });
+  const proc = Bun.spawn([...cliCommand, ...args], { cwd: repo, env, stdout: 'pipe', stderr: 'pipe', timeout });
   const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { code, stdout, stderr };
 }

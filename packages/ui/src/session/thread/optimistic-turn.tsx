@@ -16,7 +16,6 @@ import {
   splitAtQuoteMarkers,
 } from './message-parsing';
 import type { SentAttachment } from '../composer/sent-attachment-previews';
-import { SessionBusyIndicator } from '../status/session-busy-indicator';
 import {
   BUBBLE_SURFACE,
   BUBBLE_TEXT,
@@ -26,7 +25,7 @@ import {
   pastedAttachment,
   type AttachmentUploadStatus,
   type NormalizedAttachment,
-} from '../turn/user-message';
+} from '../turn/user-message-bubble';
 import { useProjectSessionHref } from '../../internal/lib/navigation/session-href';
 import { cn } from '../../lib/utils';
 import { getFilename } from '../../internal/lib/utils/file-utils';
@@ -43,8 +42,8 @@ import { viewerAuthor } from '../turn/message-author';
 // over to the real server turn. One constant, imported, cannot drift.
 
 /**
- * The optimistic turn — the user's message plus the assistant's waiting row,
- * rendered the instant a message is sent and before any server turn exists.
+ * The optimistic turn: the user's message, rendered the instant it is sent and
+ * before any server turn exists.
  *
  * ONE component, deliberately: this exact turn is painted twice in a fresh
  * session's life — first by {@link InstantSessionShell} while the computer boots,
@@ -56,12 +55,8 @@ import { viewerAuthor } from '../turn/message-author';
  * mid-handover. Sharing the render makes the contract structural instead of
  * aspirational: there is nothing left to keep in sync.
  *
- * The waiting row is {@link SessionBusyIndicator} — the SAME component a live
- * turn shows while working. So the whole arc (boot → runtime ready → first real
- * turn) is one row that never unmounts its shape: only its label changes, and
- * that change is already blur-bridged. No logomark that appears and then
- * vanishes when the real turn lands, no boot checklist, no rotating filler
- * copy — just "Thinking" until the agent has something truer to say.
+ * A local send can acknowledge its startup in the same slot as the first
+ * activity. A preview by itself is not evidence that the agent is thinking.
  */
 export function OptimisticTurn({
   /** The prompt text, already carrying any upload refs
@@ -90,19 +85,8 @@ export function OptimisticTurn({
    * {@link AttachmentUploadStatus}.
    */
   uploadStatus,
-  /** Keys the busy indicator's dot-matrix glyph — see `SessionDotMatrix`. */
-  sessionId,
-  /**
-   * Draw the waiting row under the bubble. Default true — the whole point of
-   * this component is that the bubble and its "Thinking" row arrive together.
-   *
-   * `SessionChat` turns it off in one case: the transcript has already produced
-   * a turn (with its own busy row) whose user message carries no text yet, so
-   * this stands in for the missing bubble ABOVE it. Two waiting rows would be a
-   * lie about how much is running.
-   */
-  busy = true,
   deliveryStatus,
+  starting,
   className,
 }: {
   text: string;
@@ -111,13 +95,12 @@ export function OptimisticTurn({
   deferPreview?: boolean;
   attachments?: ReadonlyArray<SentAttachment>;
   uploadStatus?: AttachmentUploadStatus;
-  sessionId?: string;
-  busy?: boolean;
   deliveryStatus?: ReactNode;
+  starting?: boolean;
   className?: string;
 }) {
   return (
-    <div data-turn-id="optimistic" className={cn('group/turn mt-12 first:mt-0', className)}>
+    <div data-turn-id="optimistic" className={cn('group/turn mt-12 first:mt-0', starting && 'text-factor-[2] space-y-2.5', className)}>
       <div className="flex justify-end">
         <OptimisticUserBubble
           text={text}
@@ -129,8 +112,17 @@ export function OptimisticTurn({
           deliveryStatus={deliveryStatus}
         />
       </div>
-      {busy && <SessionBusyIndicator sessionId={sessionId} className="mt-6" />}
+      {starting ? <TurnStartingRow /> : null}
     </div>
+  );
+}
+
+export function TurnStartingRow() {
+  const t = useTranslations('sessionUi.turn');
+  return (
+    <p role="status" data-turn-starting className="text-muted-foreground py-0.5 text-sm font-medium leading-normal">
+      {t('starting')}
+    </p>
   );
 }
 

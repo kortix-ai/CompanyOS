@@ -1,5 +1,6 @@
 'use client';
 
+import { useUiHostConfig } from '@kortix/ui';
 import { useChromeOffered } from '@kortix/ui/internal/chrome/use-chrome-offered';
 import { SessionSharedIcon } from '@kortix/ui/workspace/projects/session-shared-icon';
 import {
@@ -26,6 +27,7 @@ import {
 } from '@kortix/ui/command';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { AgentMark } from '@kortix/ui/internal/components/agent-mark';
+import { BotMarkTile } from '@kortix/ui/internal/components/bot-mark';
 import { FadedScrollArea } from '@kortix/ui/faded-scroll-area';
 import { Kbd, KbdGroup } from '@kortix/ui/kbd';
 import { keyLabel, toAriaKeyshortcuts } from '@kortix/ui/action-bar';
@@ -67,7 +69,7 @@ import {
 } from '@kortix/ui/workspace';
 import { paletteRowPermitted } from '@/features/workspace/command-palette-visibility';
 import { useAppsRowVisible } from '@kortix/ui/workspace/sidebar/footer/project-apps-nav';
-import { ChannelGlyph, useMemoryPageHref, useWorkspaceMemory } from '@kortix/ui/workspace';
+import { ChannelGlyph, useMemoryPageHref } from '@kortix/ui/workspace';
 import { ModelCapabilityIcons } from '@kortix/ui/customize/sections/llm-provider/model-capability-icons';
 import { modelIdAddsInformation } from '@/features/workspace/model-id-display';
 import {
@@ -85,6 +87,9 @@ import {
   type SettingsTab,
   resolveSettingsOverlayHref,
 } from '@kortix/ui/customize/settings/settings-tabs';
+import { agentChatResults, agentChatText, agentSettingResults, correctQuery, matchesAllWords, namesAgents, paletteWords, type AgentSettingDef } from '@/features/workspace/palette-match';
+import { agentSettingsHref } from '@kortix/ui/workspace/bots/agent-sections';
+import { requestNewAgent } from '@kortix/ui/internal/layout/project-capability-nav';
 import {
   type WorkspacePaletteRow,
   buildWorkspacePaletteRows,
@@ -97,13 +102,19 @@ import { useAccountsList } from '@kortix/ui/internal/hooks/account/use-accounts-
 import { useDebounce } from '@kortix/ui';
 import { useNewProjectSession } from '@kortix/ui/internal/hooks/projects/use-new-project-session';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { copyToClipboard } from '@kortix/ui/internal/lib/utils/clipboard';
-import { isDesktop } from '@kortix/ui/internal/lib/desktop';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
+import { DESKTOP_DOWNLOAD_URL, isDesktop, openExternalRoute } from '@kortix/ui/internal/lib/desktop';
+import { agentHref } from '@kortix/ui/internal/lib/capability-tab-routes';
+import { getEnv } from '@/lib/env-config';
+import { COMMUNITY_URL, STATUS_URL } from '@/features/layout/help-menu/help-menu';
+import { CHANGELOG_PATH } from '@/features/layout/help-menu/whats-new';
+import { HELP_LINKS, LEGAL_LINKS } from '@/features/layout/user-menu-shared';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
 import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
 import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
-import { isSimpleSettingsPath, simpleSettingsHrefForAdminHref } from '@kortix/ui/workspace/admin/simple-settings';
+import { isSimpleSettingsPath, settingsPageHref, simpleSettingsHrefForAdminHref } from '@kortix/ui/workspace/admin/simple-settings';
 import {
   canCreateWorkspace,
 } from '@kortix/ui/workspace/project-selector/project-selector-model';
@@ -114,11 +125,9 @@ import {
   translateMenuItem,
 } from '@/lib/menu-registry';
 import { track } from '@/lib/track';
-import { openCustomizeSidebar } from '@kortix/ui/internal/stores/sidebar-nav-store';
 import { cn, uiRoutes } from '@kortix/ui';
 import { DEFAULT_WALLPAPER_ID, getSelectableWallpaper } from '@kortix/ui/theme';
 import { hubTarget, openAccountPanel } from '@kortix/ui/internal/stores/account-panel-store';
-import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import { useChatSendStore } from '@kortix/ui/internal/stores/chat-send-store';
 import { firstChatHref, useFirstChatPending } from '@kortix/ui/internal/stores/first-chat-store';
 import { useCurrentAccountStore } from '@kortix/ui/internal/stores/current-account-store';
@@ -151,6 +160,7 @@ import {
   invalidateProject,
   modelProviderMode,
   qk,
+  useBots,
   useCreatePty,
   useCreateRuntimeSession,
   useModelStore,
@@ -162,7 +172,7 @@ import {
   useVisibleAgents,
   useFeatureFlags,
 } from '@kortix/sdk/react';
-import { agentDisplayName, capitalizeWords, formatRelativeTime } from '@kortix/shared';
+import { agentDisplayName, capitalizeWords, isMyKortixAgentName } from '@kortix/shared';
 import { InlineCodeText } from '@kortix/ui/markdown';
 import {
   ArrowDownIcon as ArrowDown,
@@ -184,6 +194,16 @@ import {
   GearSixIcon as CogOne,
   PlusIcon,
   XIcon as X,
+  ChatsIcon,
+  HardDriveIcon,
+  PlugsConnectedIcon,
+  ShieldCheckIcon,
+  TimerIcon,
+  ArrowUpRightIcon,
+  DiscordLogoIcon,
+  PulseIcon,
+  SparkleIcon,
+  type Icon,
 } from '@phosphor-icons/react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, usePathname, useRouter } from 'next/navigation';
@@ -197,7 +217,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { Copy, SidebarGlyph as PanelLeftClose, SidebarGlyph as PanelLeftIcon, AgentIcon as Bot } from '@kortix/ui/icons';
+import { Copy, SidebarGlyph as PanelLeftClose, SidebarGlyph as PanelLeftIcon, AgentIcon as Bot, DownloadIcon } from '@kortix/ui/icons';
 
 /**
  * The palette's pages. Every page except `root` is a **sub-command palette**:
@@ -372,7 +392,9 @@ export function buildPaletteSearchText(item: { label: string; keywords?: string 
  * How many rows the no-query root page offers under "Suggestions".
  * `rootSuggestionItems` and `buildRootSuggestions` are the only readers.
  */
-export const ROOT_SUGGESTION_LIMIT = 12;
+export const ROOT_SUGGESTION_LIMIT = 15;
+/** The agents the no-query root page lists above the pages. */
+const ROOT_AGENT_LIMIT = 4;
 /** Theme or wallpaper rows a root query may show directly, per kind. */
 const ROOT_NAMED_CHOICE_LIMIT = 5;
 
@@ -413,13 +435,19 @@ export const SUGGESTION_PRIORITY: readonly string[] = [
   'open-session-browser',
   'open-session-terminal',
   'view-changes',
+  // The pages work is read and answered on, then what they are set up with.
+  'proj-review-inbox',
   'review-changes',
-  'appearance',
-  'proj-members',
-  'proj-connectors',
+  'proj-bots',
   'proj-agents',
-  'proj-skills',
+  'proj-shared-files',
+  'proj-artifacts',
+  'proj-apps',
+  'appearance',
+  'proj-connectors',
   'proj-triggers',
+  'proj-skills',
+  'proj-members',
   'proj-secrets',
   'nav-workspace-settings',
   'proj-customize',
@@ -484,8 +512,8 @@ export function paletteLabelTier(label: string, query: string, keywords?: string
   return words.every((w) => text.includes(w)) ? 1 : 2;
 }
 
-/** Rows ordered by {@link paletteLabelTier}, shorter label first; stable otherwise. */
-export function rankByLabel<T extends { label: string; keywords?: string }>(
+/** Rows ordered by {@link paletteLabelTier}, then a row that `leads`, then the shorter label; stable otherwise. */
+export function rankByLabel<T extends { label: string; keywords?: string; leads?: boolean }>(
   items: T[],
   query: string,
 ): T[] {
@@ -497,7 +525,10 @@ export function rankByLabel<T extends { label: string; keywords?: string }>(
     }))
     .sort(
       (a, b) =>
-        a.tier - b.tier || a.item.label.length - b.item.label.length || a.index - b.index,
+        a.tier - b.tier ||
+        Number(b.item.leads ?? false) - Number(a.item.leads ?? false) ||
+        a.item.label.length - b.item.label.length ||
+        a.index - b.index,
     )
     .map(({ item }) => item);
 }
@@ -542,6 +573,33 @@ export function queryIsGeneric(raw: string): boolean {
 /** Registry rows that live only inside the theme and wallpaper sub-command palettes. */
 export function isAppearanceChoice(item: MenuItemDef): boolean {
   return item.kind === 'theme' || item.kind === 'wallpaper';
+}
+
+type AgentSettingRow = NonNullable<Parameters<typeof agentSettingsHref>[2]>;
+type AgentSettingFocus = NonNullable<Parameters<typeof agentSettingsHref>[3]>;
+type PaletteBot = NonNullable<ReturnType<typeof useBots>['data']>[number];
+
+/** One agent row, whichever layout is on. `bot` is set with `kortix_v2_ux` on. */
+interface PaletteAgent {
+  bot_id: string;
+  name: string;
+  description: string;
+  builtin?: boolean;
+  /** The viewer may open its settings. */
+  configure: boolean;
+  href: string;
+  bot?: PaletteBot;
+}
+interface PaletteAgentSetting extends AgentSettingDef {
+  icon: Icon;
+  href: (agent: PaletteAgent) => string | null;
+}
+interface PaletteHelpItem {
+  id: string;
+  label: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  keywords: string;
 }
 
 export const SUBMENU_PAGE_BY_ID: Record<string, PalettePage> = {
@@ -876,6 +934,7 @@ function FeatureFlagsPage({
   // Fail-closed while the probe is in flight — the same rule `ExperimentalTab`
   // applies, so a slow probe never offers a toggle the server would reject.
   const canEdit = !writeCap.isLoading && writeCap.allowed === true;
+  const { standaloneGoalsEnabled } = useUiHostConfig();
 
   const [pendingValues, setPendingValues] = useState<Record<string, boolean>>({});
 
@@ -908,7 +967,7 @@ function FeatureFlagsPage({
   });
 
   const features = useMemo(() => {
-    const available = (projectQuery.data?.experimental_features ?? []).filter((f) => f.available);
+    const available = (projectQuery.data?.experimental_features ?? []).filter((f) => f.available && (f.key !== 'goals' || standaloneGoalsEnabled || canEdit));
     const withPending = available.map((f) => ({
       ...f,
       enabled: pendingValues[f.key] ?? f.enabled,
@@ -924,7 +983,7 @@ function FeatureFlagsPage({
         f.key.toLowerCase().includes(q) ||
         (f.description ?? '').toLowerCase().includes(q),
     );
-  }, [projectQuery.data?.experimental_features, pendingValues, query]);
+  }, [projectQuery.data?.experimental_features, pendingValues, query, standaloneGoalsEnabled, canEdit]);
 
   if (projectQuery.isLoading) {
     return (
@@ -1025,6 +1084,7 @@ export function CommandPalette({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tPalette = useTranslations('commandPalette');
   const tWorkspaces = useTranslations('workspaces.switcher');
+  const locale = useLocale();
   const { user } = useAuth();
   const tSettingsRail = useTranslations('settings.rail');
   const densityPageOptions = useLocalizedUiCatalog(DENSITY_PAGE_OPTIONS);
@@ -1051,7 +1111,7 @@ export function CommandPalette({
   const router = useRouter();
   const rawPathname = usePathname();
   const pathname = normalizeAppPathname(rawPathname);
-  const params = useParams<{ id?: string; sessionId?: string }>();
+  const params = useParams<{ id?: string; sessionId?: string; botId?: string }>();
   const queryClient = useQueryClient();
   const openProjectTab = useProjectSessionTabsStore((s) => s.openTab);
   const projectId = rawPathname?.startsWith('/workspaces/') ? (params?.id ?? null) : null;
@@ -1122,6 +1182,8 @@ export function CommandPalette({
   // rows; the palette's per-keystroke cost is dominated by cmdk scoring every
   // row in the list, not by this.
   const allWorkspaces = workspaceQueries.flatMap((q) => q.data ?? []);
+  // Joined, so a memo can key on the names.
+  const workspaceNames = allWorkspaces.map((workspace) => workspace.name).join('\n');
   // The account of the workspace on screen; the persisted selection off one.
   // Never the first account in the list: that is a guess, and the wrong one
   // for anyone in two workspaces.
@@ -1197,13 +1259,13 @@ export function CommandPalette({
   // different concept from the
   // per-project feature flags this gates on.
   const { flags: projectFlags } = useFeatureFlags(open ? projectId : null);
+  const { standaloneGoalsEnabled } = useUiHostConfig();
 
-  // Memory pages (`chat` or `config_volume`): the server's search, at 2 characters
-  // or more. Hits of an older query stay in the hook while the next loads, so
-  // a query cut below 2 characters shows none.
+  // Legacy memory search: chat layers or the Wiki on a config volume.
+  // Hits of an older query stay in the hook while the next loads.
   const tMemory = useTranslations('spaces.memory');
-  const workspaceMemory = useWorkspaceMemory(open ? projectId : null).search;
-  const memoryOn = open && !!projectId && workspaceMemory && page === 'root';
+  const searchWiki = projectFlags.config_volume && !projectFlags.memory_v2;
+  const memoryOn = open && !!projectId && (projectFlags.chat || searchWiki) && page === 'root';
   const memorySearch = useProjectMemorySearch(
     projectId ?? '',
     { q: debouncedQuery, limit: 5 },
@@ -1215,17 +1277,16 @@ export function CommandPalette({
     () =>
       memoryOn && memoryQueryLongEnough
         ? (memorySearch.data?.hits ?? []).flatMap((hit) => {
-          const href = memoryHref({ scope: hit.scope, key: hit.layer_key }, hit.page_id);
-          const place =
-            hit.scope === 'company'
-              ? tMemory('used.company')
-              : hit.scope === 'dm'
-                ? capitalizeWords(hit.layer_name)
-                : hit.layer_name;
+          const workspace = hit.scope === 'company';
+          if (workspace && !searchWiki) return [];
+          const href = workspace
+            ? `/workspaces/${projectId}/memory?${new URLSearchParams({ page: hit.page_id })}`
+            : memoryHref({ scope: hit.scope, key: hit.layer_key }, hit.page_id);
+          const place = workspace ? tMemory('used.company') : hit.scope === 'dm' ? capitalizeWords(hit.layer_name) : hit.layer_name;
           return href ? [{ hit, href, place }] : [];
         })
         : [],
-    [memoryOn, memoryQueryLongEnough, memorySearch.data, memoryHref, tMemory],
+    [memoryOn, memoryQueryLongEnough, memorySearch.data, memoryHref, projectId, searchWiki, tMemory],
   );
 
   const allModels = useMemo(
@@ -1436,6 +1497,7 @@ export function CommandPalette({
     useProjectPageCans(projectId ?? undefined)[PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE]?.allowed ===
     true;
   const appsRow = useAppsRowVisible(projectId ?? undefined);
+  const canCreateAgent = useProjectCan(projectId ?? undefined, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
   const allPaletteItems = useMemo(() => {
     const gates = {
       accountSections: Object.fromEntries(
@@ -1448,6 +1510,7 @@ export function CommandPalette({
         // The one Members row: shown to a caller who can manage members or
         // who can open the Members section (the two rows it replaced).
         'proj-members': canInvite || accountSections.split(' ').includes('members'),
+        'new-agent': canCreateAgent && customizeTabs.split(' ').includes('agent'),
         // Open change requests are the Review tab's business: only a caller
         // who can act on reviews gets the list.
         'review-changes': customizeTabs.split(' ').includes('review'),
@@ -1465,6 +1528,7 @@ export function CommandPalette({
       if (item.requiresRuntime && !runtimeSupports(runtimeCapabilities, item.requiresRuntime)) continue;
       if (item.requiresProject && !projectId) continue;
       if (item.requiresFlag && !projectFlags[item.requiresFlag]) continue;
+      if (item.id === 'proj-goals' && !standaloneGoalsEnabled) continue;
       if (item.hiddenWhenFlag && projectFlags[item.hiddenWhenFlag]) continue;
       // Channels replace New session: a thread starts from a channel's composer.
       if (item.id === 'new-session' && projectFlags.chat) continue;
@@ -1507,6 +1571,7 @@ export function CommandPalette({
     activeAccountId,
     sidebarCtx,
     projectFlags,
+    standaloneGoalsEnabled,
     tI18nComplete,
     customizeTabs,
     accountSections,
@@ -1514,6 +1579,7 @@ export function CommandPalette({
     repoRow,
     appsRow,
     canInvite,
+    canCreateAgent,
   ]);
 
   // Themes and wallpapers: the appearance sub-command palette's rows only.
@@ -1577,13 +1643,135 @@ export function CommandPalette({
     [hasQuery, query, queryNamesChoice],
   );
 
+  // No `flags` argument any more: Marketplace, Review and Voice were the only
+  // flag-gated rail rows and all three left the rail. Nothing left in the rail
+  // varies by flag.
+  const chromeOffered = useChromeOffered(open);
+  const allSettingsGroups = useMemo(
+    () => settingsPaletteGroups({ hasProject: !!projectId, chromeOffered }, (key) => tSettingsRail(key as never)),
+    [projectId, chromeOffered, tSettingsRail],
+  );
+
+  // Agents, by name or by what each is for; "agents" lists them. With `kortix_v2_ux` on a row opens the
+  // agent's chat, off it opens the agent's settings page: the page each layout gives an agent.
+  const tSidebar = useTranslations('sidebar');
+  const agentsOn = projectFlags.kortix_v2_ux === true;
+  const agentPages = !agentsOn && customizeTabs.split(' ').includes('agent');
+  const projectBots = useBots(projectId, { enabled: open && agentsOn });
+  const agentsHeading = tSidebar('agents.title');
+  const paletteAgents = useMemo<PaletteAgent[]>(() => {
+    if (!projectId) return [];
+    if (agentsOn) {
+      return (projectBots.data ?? []).flatMap((bot) => {
+        const href = uiRoutes().bots?.(projectId, bot.bot_id);
+        return href && !bot.archived_at
+          ? [{ bot_id: bot.bot_id, name: bot.name, description: bot.description, builtin: bot.builtin, configure: bot.access.configure, href, bot }]
+          : [];
+      });
+    }
+    return agentPages
+      ? // My Kortix has no settings page in this layout: its address answers "Agent not found".
+        agents.filter((agent) => !isMyKortixAgentName(agent.name)).map((agent) => ({
+          bot_id: agent.name,
+          name: agentDisplayName(agent.name, agent.title),
+          description: agent.description ?? '',
+          configure: true,
+          href: agentHref(projectId, agent.name),
+        }))
+      : [];
+  }, [projectId, agentsOn, agentPages, projectBots.data, agents]);
+  // With `kortix_v2_ux` on, Triggers, Connections and the rest are settings of one agent, not workspace
+  // pages: a query that names one lists it per agent the viewer may configure (`access.configure`).
+  const tAgentRow = useTranslations('agentSettings.nav.rows');
+  const reviewOn = projectFlags.review_outcome === true;
+  const agentSettings = useMemo<PaletteAgentSetting[]>(() => {
+    const instructions = { id: 'instructions', icon: TextAlignLeft, label: tAgentRow('instructions'), keywords: 'instructions prompt' };
+    const model = { id: 'model', icon: Cpu, label: tAgentRow('model'), keywords: 'model reasoning' };
+    if (!agentsOn) {
+      return [
+        { ...instructions, href: (agent) => `${agent.href}?tab=instructions` },
+        { ...model, href: (agent) => `${agent.href}?tab=runtime&view=model` },
+      ];
+    }
+    const row = (key: AgentSettingRow, focus?: AgentSettingFocus) => (agent: PaletteAgent) =>
+      projectId ? agentSettingsHref(projectId, agent.bot_id, key, focus) : null;
+    return [
+      ...(reviewOn
+        ? [{ id: 'review', icon: ShieldCheckIcon, label: tPalette('autoReview'), builtin: true, keywords: 'auto review automatic reviewer approve merge policy', href: row('general', 'review') }]
+        : []),
+      { id: 'triggers', icon: TimerIcon, label: tAgentRow('triggers'), keywords: 'triggers schedule cron webhook events automations reminders recurring', href: row('triggers') },
+      { id: 'connections', icon: PlugsConnectedIcon, label: tAgentRow('connections'), keywords: 'connections connectors connector integrations gmail google calendar notion github mcp rules policies approval', href: row('connections') },
+      { id: 'channels', icon: ChatsIcon, label: tAgentRow('channels'), keywords: 'channels channel slack teams discord email telegram phone', href: row('channels') },
+      { id: 'memory', icon: SunDimIcon, label: tAgentRow('memory'), builtin: true, keywords: 'memory remember', href: row('memory') },
+      { id: 'files', icon: HardDriveIcon, label: tAgentRow('files'), keywords: 'folders files drives knowledge', href: row('files') },
+      { ...instructions, href: row('instructions') },
+      { ...model, href: row('model') },
+    ];
+  }, [agentsOn, projectId, reviewOn, tPalette, tAgentRow]);
+
+  // Where a person goes to get unstuck: the rows of the sidebar's help menu.
+  const tHelp = useTranslations('helpMenu');
+  const helpLinks = useLocalizedUiCatalog(HELP_LINKS);
+  const legalLinks = useLocalizedUiCatalog(LEGAL_LINKS);
+  const helpItems = useMemo<PaletteHelpItem[]>(() => {
+    const cloud = !getEnv().DISABLE_LANDING_PAGE;
+    return [
+      ...helpLinks
+        .filter((link) => link.href === '/docs')
+        .map((link) => ({ id: 'docs', label: link.label, href: link.href, icon: link.Icon, keywords: 'docs documentation guide help' })),
+      { id: 'download', label: tPalette('downloadApps'), href: DESKTOP_DOWNLOAD_URL, icon: DownloadIcon, keywords: 'download install desktop mobile app mac windows linux ios iphone android' },
+      ...(cloud
+        ? [
+            { id: 'changelog', label: tHelp('whatsNew'), href: CHANGELOG_PATH, icon: SparkleIcon, keywords: 'changelog new releases updates' },
+            { id: 'status', label: tHelp('status'), href: STATUS_URL, icon: PulseIcon, keywords: 'status uptime outage' },
+          ]
+        : []),
+      { id: 'community', label: tHelp('community'), href: COMMUNITY_URL, icon: DiscordLogoIcon, keywords: 'community discord feedback' },
+      ...legalLinks.map((link) => ({ id: link.href, label: link.label, href: link.href, icon: link.Icon, keywords: 'legal privacy terms' })),
+    ];
+  }, [helpLinks, legalLinks, tHelp, tPalette]);
+
+  /**
+   * What the command rows are matched on: the typed query, with a typo put right when nothing has the
+   * word as typed. A session or a workspace that has it keeps the query as typed.
+   */
+  const commandQuery = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return query;
+    if ((projectSessionsList ?? []).some((session) => sessionMatchesPaletteQuery(session, q))) return query;
+    const texts = [
+      ...rootPaletteItems.map(buildPaletteSearchText),
+      ...allSettingsGroups.flatMap((group) => group.items.map(settingsPaletteSearchText)),
+      ...agentSettings.map((setting) => `${setting.label} ${setting.keywords}`),
+      ...helpItems.map(buildPaletteSearchText),
+      ...paletteAgents.map((agent) => agentChatText(agent, agentsHeading)),
+      ...workspaceNames.split('\n'),
+      ...appearanceItems.map(buildPaletteSearchText),
+    ];
+    return correctQuery(query, texts) ?? query;
+  }, [query, projectSessionsList, rootPaletteItems, allSettingsGroups, agentSettings, helpItems, paletteAgents, agentsHeading, workspaceNames, appearanceItems]);
+
+  const rootAgentResults = useMemo(
+    () => (hasQuery ? agentChatResults(paletteAgents, commandQuery, agentsHeading) : []),
+    [hasQuery, paletteAgents, commandQuery, agentsHeading],
+  );
+  const openBotId = params?.botId ? decodeURIComponent(params.botId) : null;
+  const rootAgentSettingResults = useMemo(
+    () => (hasQuery ? agentSettingResults(paletteAgents.filter((agent) => agent.configure), agentSettings, commandQuery, openBotId) : []),
+    [hasQuery, paletteAgents, agentSettings, commandQuery, openBotId],
+  );
+  const rootHelpResults = useMemo(() => {
+    const words = paletteWords(commandQuery);
+    return words.length ? rankByLabel(helpItems.filter((item) => matchesAllWords(buildPaletteSearchText(item), words)), commandQuery) : [];
+  }, [helpItems, commandQuery]);
+
   // The live query, not the debounced one. This is a local filter over the
   // registry, cheap per keystroke. On the debounced query the commands
   // arrived 250 ms after the session rows (which match the live input), so
   // a session held the highlight and a quick Enter opened it.
   const filteredNavItems = useMemo(() => {
     if (!hasQuery) return rootPaletteItems;
-    const q = query.trim().toLowerCase();
+    const q = commandQuery.trim().toLowerCase();
     if (!q) return [];
     const words = q.split(/\s+/).filter(Boolean);
     const matched = rootPaletteItems.filter((item) => {
@@ -1611,7 +1799,7 @@ export function CommandPalette({
       return words.every((w) => haystack.includes(w));
     });
     return rankByLabel(matched, q);
-  }, [rootPaletteItems, hasQuery, query, rootQueryNamesTheme, rootQueryNamesWallpaper]);
+  }, [rootPaletteItems, hasQuery, commandQuery, rootQueryNamesTheme, rootQueryNamesWallpaper]);
 
   /** The theme and wallpaper sub-command palettes' rows, filtered by their query. */
   const filteredAppearance = useMemo(() => {
@@ -1657,24 +1845,15 @@ export function CommandPalette({
     (item) => item.kind === 'wallpaper' && item.wallpaperValue === activeWallpaperId,
   )?.label;
 
-  // No `flags` argument any more: Marketplace, Review and Voice were the only
-  // flag-gated rail rows and all three left the rail. Nothing left in the rail
-  // varies by flag.
-  const chromeOffered = useChromeOffered(open);
-  const allSettingsGroups = useMemo(
-    () => settingsPaletteGroups({ hasProject: !!projectId, chromeOffered }, (key) => tSettingsRail(key as never)),
-    [projectId, chromeOffered, tSettingsRail],
-  );
-
   const filteredSettingsGroups = useMemo(
     () =>
       hasQuery
-        ? filterSettingsPaletteGroups(allSettingsGroups, query).map((group) => ({
+        ? filterSettingsPaletteGroups(allSettingsGroups, commandQuery).map((group) => ({
           ...group,
-          items: rankByLabel(group.items, query),
+          items: rankByLabel(group.items, commandQuery),
         }))
         : [],
-    [allSettingsGroups, hasQuery, query],
+    [allSettingsGroups, hasQuery, commandQuery],
   );
 
   const settingsResultCount = useMemo(
@@ -1777,11 +1956,20 @@ export function CommandPalette({
   // Security tab, not Workspace · Settings).
   const settingsFirst = useMemo(() => {
     const best = (items: { label: string; keywords?: string }[]) =>
-      Math.min(3, ...items.map((item) => paletteLabelTier(item.label, query, item.keywords)));
+      Math.min(3, ...items.map((item) => paletteLabelTier(item.label, commandQuery, item.keywords)));
     const settingsBest = best(filteredSettingsGroups.flatMap((g) => g.items));
     const navBest = best(filteredNavItems);
     return settingsBest < navBest;
-  }, [filteredSettingsGroups, filteredNavItems, query]);
+  }, [filteredSettingsGroups, filteredNavItems, commandQuery]);
+  // An agent the query names leads. One that only mentions the word in what it is for follows the pages:
+  // "review" is the Review page, then the agent that reviews.
+  const agentsFirst =
+    namesAgents(rootAgentResults, commandQuery, agentsHeading) &&
+    !filteredNavItems.some((item) => item.label.toLowerCase() === commandQuery.trim().toLowerCase());
+  // "docs" is the Docs row before a page that only lists the word.
+  const helpFirst =
+    rootHelpResults.some((item) => item.label.toLowerCase().startsWith(commandQuery.trim().toLowerCase())) &&
+    !filteredNavItems.some((item) => paletteLabelTier(item.label, commandQuery, item.keywords) === 0);
   const hasSessionActionResults = sessionActionItems.length > 0;
   // A query that names a theme or a wallpaper ("kortix light", "jelly",
   // "dither") is asking for that row, so its rows lead. Only a command whose
@@ -1946,7 +2134,6 @@ export function CommandPalette({
   // Channels (`chat`): sessions are threads, and channels and DMs
   // are found by name, as the sidebar lists them (its DMs are the visible agents).
   const channelsOn = projectFlags.chat === true;
-  const tSidebar = useTranslations('sidebar');
   const projectSpaces = useProjectSpaces(projectId, { enabled: open && channelsOn });
   const rootSpaceResults = useMemo(() => {
     const q = query.trim().toLowerCase().replace(/^#/, '');
@@ -2021,9 +2208,15 @@ export function CommandPalette({
     }
   }, [open, page, hasQuery, filteredNavItems, rootSuggestionItems, router]);
 
-  // Root — Settings rows. With a project open `openSettingsTab` opens the
-  // overlay in place and never routes, so only the project-less branch needs
-  // warming.
+  // Root — agent rows, before a query and in its results.
+  useEffect(() => {
+    if (!open || page !== 'root') return;
+    const rows = hasQuery ? rootAgentResults : paletteAgents.slice(0, ROOT_AGENT_LIMIT);
+    for (const agent of rows.slice(0, PALETTE_PREFETCH_LIMIT)) router.prefetch(agent.href);
+  }, [open, page, hasQuery, rootAgentResults, paletteAgents, router]);
+
+  // Root — Settings rows. Only the project-less branch routes through
+  // `/settings/<tab>`, so only it needs warming.
   useEffect(() => {
     if (!open || page !== 'root' || projectId) return;
     for (const group of filteredSettingsGroups) {
@@ -2060,14 +2253,14 @@ export function CommandPalette({
     if (page === 'files' && projectId) router.prefetch(`/workspaces/${projectId}/files`);
     if (page === 'workspaces') {
       router.prefetch('/workspaces/new');
-      if (projectId) router.prefetch(`/workspaces/${projectId}/admin`);
+      if (projectId) router.prefetch(`/workspaces/${projectId}/settings`);
     }
   }, [open, page, projectId, router]);
 
   // "Invite people" and "Workspace members" open Members: warm its route.
   useEffect(() => {
     if (!open || !projectId) return;
-    router.prefetch(workspaceSettingsPath(projectId, 'members'));
+    router.prefetch(settingsPageHref(projectId, 'people'));
   }, [open, projectId, router]);
 
   /**
@@ -2186,29 +2379,15 @@ export function CommandPalette({
     hasNavResults ||
     hasSessionResults ||
     hasSpaceResults ||
+    rootAgentResults.length > 0 ||
+    rootAgentSettingResults.length > 0 ||
+    rootHelpResults.length > 0 ||
     hasMemoryResults ||
     hasWorkspaceResults ||
     hasSessionActionResults ||
     hasSettingsResults;
 
   const showNoResults = hasQuery && queryLongEnough && !hasAnyResults;
-
-  const handleNavigate = useCallback(
-    (path: string, label?: string) => {
-      const type = path.startsWith('/settings') ? ('settings' as const) : ('page' as const);
-      openTabAndNavigate(
-        {
-          id: `page:${path}`,
-          title: label || path.split('/').pop() || '',
-          type,
-          href: path,
-        },
-        router,
-      );
-      close();
-    },
-    [router, close],
-  );
 
   const handleSelectFile = useCallback(
     (_filePath: string, _lineNumber?: number) => {
@@ -2294,19 +2473,11 @@ export function CommandPalette({
   /**
    * The ONE door every settings destination goes through.
    *
-   * **The rule: open the overlay only where it is mounted, otherwise
-   * navigate.** `SettingsPanel` has exactly two mounts — `ProjectShell`
-   * (`project-layout/project-shell.tsx`, every `/workspaces/*` route) and
-   * `StandaloneSettingsRoute` (`/settings`, which mounts no palette). This
-   * palette also mounts under `AppHeader`, whose only route group is
-   * `/accounts/**`, and that layout renders no panel. `projectId` is non-null
-   * exactly on `/workspaces/*` (see its definition above), so it is precisely
-   * the "is the panel mounted?" signal.
-   *
-   * Calling `openSettings()` where no panel is mounted did two things, both
-   * bad: the click did nothing, AND `open: true` stuck in the module-level
-   * store (`packages/ui/src/internal/stores/settings-panel-store.ts`), so the overlay sprang open
-   * unrequested on the next client-side navigation into a project.
+   * With a workspace open, `SettingsPanel` (mounted by `ProjectShell`) answers
+   * the request and goes to that workspace's settings page. This palette also
+   * mounts under `AppHeader`, where nothing answers and the request would stay
+   * pending until the next workspace opens, so there it follows `/settings/<tab>`,
+   * which picks the workspace.
    */
   const openSettingsTab = useCallback(
     (tab: SettingsTab) => {
@@ -2385,11 +2556,6 @@ export function CommandPalette({
     [close],
   );
 
-  const handleCustomizeSidebar = useCallback(() => {
-    close();
-    openCustomizeSidebar();
-  }, [close]);
-
   const handleCompactSession = useCallback(() => {
     if (!currentSessionId) return;
     reopenPaletteRef.current = true;
@@ -2407,7 +2573,7 @@ export function CommandPalette({
   /** The one Members row: the Members section, which holds the Invite button. */
   const handleOpenProjectMembers = useCallback(() => {
     if (!projectId) return;
-    router.push(workspaceSettingsPath(projectId, 'members'));
+    router.push(settingsPageHref(projectId, 'people'));
     close();
   }, [close, projectId, router]);
 
@@ -2506,6 +2672,10 @@ export function CommandPalette({
   const actionHandlers: Record<string, () => void> = useMemo(
     () => ({
       newSession: handleNewSession,
+      newAgent: () => {
+        close();
+        requestNewAgent();
+      },
       compactSession: handleCompactSession,
       viewChanges: handleViewChanges,
       openProjectMembers: handleOpenProjectMembers,
@@ -2513,7 +2683,6 @@ export function CommandPalette({
       // the action branch runs — same arrangement as `conversationDensity`.
       reviewChanges: handleReviewChanges,
       toggleSidebar: handleToggleSidebar,
-      customizeSidebar: handleCustomizeSidebar,
       togglePanelMode: handleTogglePanelMode,
       // Fallback only: SUBMENU_PAGE_BY_ID intercepts `activity-density`
       // before the action branch runs. If that map entry is ever removed, the
@@ -2533,13 +2702,13 @@ export function CommandPalette({
       reconcileSession: handleReconcileSession,
     }),
     [
+      close,
       handleNewSession,
       handleCompactSession,
       handleViewChanges,
       handleOpenProjectMembers,
       handleReviewChanges,
       handleToggleSidebar,
-      handleCustomizeSidebar,
       handleTogglePanelMode,
       goToPage,
       handleOpenSessionTerminal,
@@ -2695,6 +2864,9 @@ export function CommandPalette({
       (firstChatResult ? 1 : 0) +
       rootSpaceResults.channels.length +
       rootSpaceResults.dms.length +
+      rootAgentResults.length +
+      rootAgentSettingResults.length +
+      rootHelpResults.length +
       rootMemoryResults.length +
       rootWorkspaceRows.length +
       sessionActionItems.length +
@@ -2709,6 +2881,9 @@ export function CommandPalette({
     rootSessionResults,
     firstChatResult,
     rootSpaceResults,
+    rootAgentResults,
+    rootAgentSettingResults,
+    rootHelpResults,
     rootMemoryResults,
     rootWorkspaceRows,
     sessionActionItems,
@@ -2766,51 +2941,106 @@ export function CommandPalette({
     [goToPage, queryNamesChoice, query],
   );
 
-  // The theme and wallpaper rows a root query names, rendered first when
-  // `namedChoicesFirst`, after Navigation and Settings otherwise.
-  const namedChoicesBlock = (
-    <>
-      {rootNamedChoices.themes.length > 0 && (
-        <CommandGroup heading={tPalette('themesHeading')} forceMount>
-          {rootNamedChoices.themes.map((item) => (
+  // One row per theme or wallpaper, the same on the root page and in the
+  // sub-command palette that lists them all.
+  const themeRows = (rows: MenuItemDef[]) =>
+    rows.length > 0 && (
+      <CommandGroup heading={tPalette('themesHeading')} forceMount>
+        {rows.map((item) => (
+          <CommandItem
+            key={item.id}
+            value={buildPaletteSearchText(item)}
+            onSelect={() => handleRegistryItem(item)}
+          >
+            {item.themeValue && (
+              <ThemeSwatch value={item.themeValue} choice={themeChoice} />
+            )}
+            <span className="flex-1 truncate">{item.label}</span>
+            {activeInterfaceTheme === item.themeValue && (
+              <Check className="text-foreground size-3.5 shrink-0" />
+            )}
+          </CommandItem>
+        ))}
+      </CommandGroup>
+    );
+  const wallpaperRows = (rows: MenuItemDef[]) =>
+    rows.length > 0 && (
+      <CommandGroup heading={tPalette('wallpapersHeading')} forceMount>
+        {rows.map((item) => {
+          const WallpaperIcon = item.icon;
+          return (
             <CommandItem
               key={item.id}
               value={buildPaletteSearchText(item)}
               onSelect={() => handleRegistryItem(item)}
             >
-              {item.themeValue && (
-                <ThemeSwatch value={item.themeValue} choice={themeChoice} />
-              )}
+              <WallpaperIcon className="size-4" />
               <span className="flex-1 truncate">{item.label}</span>
-              {activeInterfaceTheme === item.themeValue && (
+              {activeWallpaperId === item.wallpaperValue && (
                 <Check className="text-foreground size-3.5 shrink-0" />
               )}
             </CommandItem>
-          ))}
-        </CommandGroup>
-      )}
+          );
+        })}
+      </CommandGroup>
+    );
 
-      {rootNamedChoices.wallpapers.length > 0 && (
-        <CommandGroup heading={tPalette('wallpapersHeading')} forceMount>
-          {rootNamedChoices.wallpapers.map((item) => {
-            const WallpaperIcon = item.icon;
-            return (
-              <CommandItem
-                key={item.id}
-                value={buildPaletteSearchText(item)}
-                onSelect={() => handleRegistryItem(item)}
-              >
-                <WallpaperIcon className="size-4" />
-                <span className="flex-1 truncate">{item.label}</span>
-                {activeWallpaperId === item.wallpaperValue && (
-                  <Check className="text-foreground size-3.5 shrink-0" />
-                )}
-              </CommandItem>
-            );
-          })}
-        </CommandGroup>
-      )}
+  // The theme and wallpaper rows a root query names, rendered first when
+  // `namedChoicesFirst`, after Navigation and Settings otherwise.
+  const namedChoicesBlock = (
+    <>
+      {themeRows(rootNamedChoices.themes)}
+      {wallpaperRows(rootNamedChoices.wallpapers)}
     </>
+  );
+
+  const agentRows = (rows: PaletteAgent[]) =>
+    rows.length > 0 && (
+      <CommandGroup heading={agentsHeading} forceMount>
+        <div className="space-y-0.5">
+        {rows.map((agent) => (
+          <CommandItem
+            key={agent.bot_id}
+            value={sanitizeCmdkValue(agentChatText(agent, agentsHeading))}
+            onSelect={() => {
+              // nav-contract: prefetch-only — a cmdk row activated by keyboard. The agent-rows effect warms it.
+              router.push(agent.href);
+              close();
+            }}
+          >
+            {/* The mark is wider than an icon: the slot keeps every name on one edge. */}
+            <span className="flex size-4 shrink-0 items-center justify-center">
+              {agent.bot ? (
+                <BotMarkTile bot={agent.bot} size={14} tile={20} animated={false} className="shrink-0" />
+              ) : (
+                <AgentMark slug={agent.bot_id} />
+              )}
+            </span>
+            <span className="flex-1 truncate">{agent.name}</span>
+          </CommandItem>
+        ))}
+        </div>
+      </CommandGroup>
+    );
+  const agentsBlock = agentRows(rootAgentResults);
+
+  const helpBlock = rootHelpResults.length > 0 && (
+    <CommandGroup heading={tHelp('trigger')} forceMount>
+      {rootHelpResults.map((item) => (
+        <CommandItem
+          key={item.id}
+          value={sanitizeCmdkValue(`help ${buildPaletteSearchText(item)}`)}
+          onSelect={() => {
+            close();
+            if (!openExternalRoute(item.href)) window.open(item.href, '_blank', 'noopener,noreferrer');
+          }}
+        >
+          <item.icon className="size-4" />
+          <span className="flex-1">{item.label}</span>
+          <ArrowUpRightIcon className="text-muted-foreground size-3" />
+        </CommandItem>
+      ))}
+    </CommandGroup>
   );
 
   // The Navigation and Settings groups of a root search, rendered in
@@ -2931,12 +3161,9 @@ export function CommandPalette({
         // to 0.99 and back (PAGE_PULSE_MS). Transform only, ease-out, and no
         // movement under reduced motion.
         //
-        // Translucent: the popover colour at 65% over a 40px backdrop blur, so
-        // the page reads through the panel. The inner command root drops its
-        // own opaque fill, and the scroll fades use the same 65%.
         className={cn(
           'top-[17vh] translate-y-0 sm:max-w-[600px]',
-          'bg-popover/65 overflow-hidden backdrop-blur-2xl backdrop-saturate-150 [&_[cmdk-root]]:bg-transparent',
+          'overflow-hidden',
           // `px-3` on rows and headings: the row icons and the heading start on
           // the same vertical line as the search icon in the input.
           '[&_[cmdk-group-heading]]:px-3! [&_[cmdk-item]]:px-3! [&_[cmdk-item]]:py-1!',
@@ -3010,6 +3237,7 @@ export function CommandPalette({
               <>
                 {!hasQuery && (
                   <>
+                    {agentRows(paletteAgents.slice(0, ROOT_AGENT_LIMIT))}
                     <CommandGroup heading="Suggestions" forceMount>
                       <div className="space-y-0.5">
                         {visibleSuggestionItems.map((item, index) => {
@@ -3185,11 +3413,7 @@ export function CommandPalette({
                             trailing={
                               (row.workspace.last_opened_at || row.workspace.updated_at) && (
                                 <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                                  {formatRelativeTime(
-                                    new Date(
-                                      row.workspace.last_opened_at || row.workspace.updated_at,
-                                    ).getTime(),
-                                  )}
+                                  {timeAgo(row.workspace.last_opened_at || row.workspace.updated_at, locale)}
                                 </span>
                               )
                             }
@@ -3203,6 +3427,8 @@ export function CommandPalette({
                 {hasQuery && (
                   <>
                     {namedChoicesFirst && namedChoicesBlock}
+                    {agentsFirst && agentsBlock}
+                    {helpFirst && helpBlock}
                     {/* Channels and DMs lead: with Channels on they are where work lives. */}
                     {rootSpaceResults.channels.length > 0 && projectId && (
                       <CommandGroup heading={tSidebar('spaces.channels')} forceMount>
@@ -3255,7 +3481,32 @@ export function CommandPalette({
                       </>
                     )}
 
+                    {!agentsFirst && agentsBlock}
+
+                    {/* After the pages: "drive" is the Drive page first, then each agent's Folders. */}
+                    {rootAgentSettingResults.length > 0 && projectId && (
+                      <CommandGroup heading={tPalette('agentSettings')} forceMount>
+                        {rootAgentSettingResults.map(({ bot, setting }) => (
+                          <CommandItem
+                            key={`${setting.id}:${bot.bot_id}`}
+                            value={sanitizeCmdkValue(`${setting.label} ${bot.name} ${bot.bot_id} ${setting.keywords}`)}
+                            onSelect={() => {
+                              const href = setting.href(bot);
+                              if (href) router.push(href);
+                              close();
+                            }}
+                          >
+                            <setting.icon className="size-4" />
+                            <span className="flex-1 truncate">{setting.label}</span>
+                            <span className="text-muted-foreground max-w-1/2 shrink-0 truncate text-xs">{bot.name}</span>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    )}
+
                     {!namedChoicesFirst && namedChoicesBlock}
+
+                    {!helpFirst && helpBlock}
 
                     {hasMemoryResults && (
                       <CommandGroup heading={tMemory('palette.heading')} forceMount>
@@ -3293,11 +3544,7 @@ export function CommandPalette({
                             trailing={
                               (row.workspace.last_opened_at || row.workspace.updated_at) && (
                                 <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                                  {formatRelativeTime(
-                                    new Date(
-                                      row.workspace.last_opened_at || row.workspace.updated_at,
-                                    ).getTime(),
-                                  )}
+                                  {timeAgo(row.workspace.last_opened_at || row.workspace.updated_at, locale)}
                                 </span>
                               )
                             }
@@ -3373,9 +3620,7 @@ export function CommandPalette({
                               <Check className="text-primary h-3.5 w-3.5 shrink-0" />
                             )}
                             <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                              {formatRelativeTime(
-                                new Date(sessionLastActivityAt(session)).getTime(),
-                              )}
+                              {timeAgo(sessionLastActivityAt(session), locale)}
                             </span>
                           </CommandItem>
                         ))}
@@ -3443,25 +3688,7 @@ export function CommandPalette({
                     </CommandItem>
                   </CommandGroup>
                 )}
-                {filteredAppearance.themes.length > 0 && (
-                  <CommandGroup heading={tPalette('themesHeading')} forceMount>
-                    {filteredAppearance.themes.map((item) => (
-                      <CommandItem
-                        key={item.id}
-                        value={buildPaletteSearchText(item)}
-                        onSelect={() => handleRegistryItem(item)}
-                      >
-                        {item.themeValue && (
-                          <ThemeSwatch value={item.themeValue} choice={themeChoice} />
-                        )}
-                        <span className="flex-1 truncate">{item.label}</span>
-                        {activeInterfaceTheme === item.themeValue && (
-                          <Check className="text-foreground size-3.5 shrink-0" />
-                        )}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                )}
+                {themeRows(filteredAppearance.themes)}
                 {appearanceResultCount === 0 && (
                   <PaletteEmpty>
                     {tHardcodedUi.raw('componentsCommandPalette.line1462JsxTextNoResultsFor')}
@@ -3487,26 +3714,7 @@ export function CommandPalette({
 
             {/* The wallpaper sub-command palette. */}
             {page === 'wallpapers' &&
-              (filteredAppearance.wallpapers.length > 0 ? (
-                <CommandGroup heading={tPalette('wallpapersHeading')} forceMount>
-                  {filteredAppearance.wallpapers.map((item) => {
-                    const WallpaperIcon = item.icon;
-                    return (
-                      <CommandItem
-                        key={item.id}
-                        value={buildPaletteSearchText(item)}
-                        onSelect={() => handleRegistryItem(item)}
-                      >
-                        <WallpaperIcon className="size-4" />
-                        <span className="flex-1 truncate">{item.label}</span>
-                        {activeWallpaperId === item.wallpaperValue && (
-                          <Check className="text-foreground size-3.5 shrink-0" />
-                        )}
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-              ) : (
+              (wallpaperRows(filteredAppearance.wallpapers) || (
                 <PaletteEmpty>
                   {tHardcodedUi.raw('componentsCommandPalette.line1462JsxTextNoResultsFor')}
                   {query.trim()}
@@ -3684,7 +3892,7 @@ export function CommandPalette({
                       value={sanitizeCmdkValue(`workspace settings ${tWorkspaces('settings')}`)}
                       onSelect={() => {
                         // nav-contract: prefetch-only — a cmdk row activated by keyboard; the 'workspaces' page effect warms it.
-                        router.push(`/workspaces/${projectId}/admin`);
+                        router.push(`/workspaces/${projectId}/settings`);
                         close();
                       }}
                     >
@@ -3742,7 +3950,7 @@ export function CommandPalette({
                       <span className="flex-1 truncate">{getSessionDisplayTitle(session)}</span>
                       <SessionSharedIcon session={session} />
                       <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                        {formatRelativeTime(new Date(sessionLastActivityAt(session)).getTime())}
+                        {timeAgo(sessionLastActivityAt(session), locale)}
                       </span>
                       {session.session_id === params?.sessionId && (
                         <Check className="text-primary h-3.5 w-3.5 shrink-0" />

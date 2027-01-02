@@ -17,6 +17,8 @@ import { insertIntoView } from './helpers/compat-views';
 /** The files the fake storage holds: path → bytes. */
 const stored = new Map<string, Uint8Array>();
 const dirs = new Set<string>();
+/** The paths storage was asked to stat. */
+const stats: string[] = [];
 
 function remember(path: string, bytes: Uint8Array) {
   stored.set(path, bytes);
@@ -40,6 +42,7 @@ mock.module('../drives/volumes', () => ({
     .filter(([path]) => path.startsWith(`${dir}/`) && (recursive || !path.slice(dir.length + 1).includes('/')))
     .map(([path, bytes]) => ({ path, type: 'file', size: bytes.byteLength, mtime: 0 })),
   statVolumeFile: async (_v: string, path: string) => {
+    stats.push(path);
     if (stored.has(path)) return { path, type: 'file', size: stored.get(path)!.byteLength, mtime: 0, version: 'v1' };
     if (dirs.has(path)) return { path, type: 'dir', size: 0, mtime: 0 };
     throw new realVolumes.DriveStorageError(404, 'not found');
@@ -169,6 +172,26 @@ describe('file artifacts', () => {
     const none = await req('POST', '/artifacts/share', { path: `${home}/Notes` });
     expect(none.status).toBe(400);
     expect(none.body.code).toBe('missing_entry');
+  });
+
+  test('the page of a one-file artifact asks storage for its file once, and stays inside its statement budget', async () => {
+    const path = `${home}/once.pdf`;
+    remember(path, new TextEncoder().encode('%PDF-1.7'));
+    const shared = await req('POST', '/artifacts/share', { path });
+    expect(shared.status, JSON.stringify(shared.body)).toBe(201);
+    const page = () => app.request(`/v1/workspaces/${PROJECT}/artifacts/${shared.body.artifact_id}`, { headers: { Authorization: `Bearer ${key}` } });
+    await page();
+    stats.length = 0;
+    const res = await page();
+    expect(await res.json()).toMatchObject({ entry_version: 'v1', can_edit: true, version: { files: [{ path: 'once.pdf', size: 8, revision: 'v1' }] } });
+    expect(stats).toEqual([path]);
+    const statements = Number(/\bdb;[^,]*desc="n=(\d+)/.exec(res.headers.get('server-timing') ?? '')?.[1]);
+    expect(statements).toBeGreaterThan(0);
+    // Measured on this fixture (2026-12-24): 30 before, 28 after.
+    expect(statements).toBeLessThanOrEqual(28);
+    // Its file gone from Files, the page answers as storage does.
+    stored.delete(path);
+    expect((await page()).status).toBe(404);
   });
 
   test('saving a new version of a one-file deck under another name writes over its entry', async () => {

@@ -6,7 +6,7 @@ import { HTTPException } from 'hono/http-exception';
 import { db } from '../shared/db';
 import { toPublicStorageUrl } from '../shared/supabase';
 import type { PromptPartWire } from './session-lifecycle/store';
-import { completeChunkedPromptAttachment, processingError } from './prompt-attachment-chunks';
+import { completeChunkedPromptAttachment, processingError, uploadPromptAttachmentChunk } from './prompt-attachment-chunks';
 import { assertUploadName, checkUploadType, UPLOAD_SNIFF_BYTES, uploadTypeError } from '../shared/upload-type-policy';
 import { PromptAttachmentError, type BindingRow, type Transaction, type PromptAttachmentScope, type Row, storage, storageUnavailable, chunkedMode, chunkBytes, filePath, metadata, assertOwner, assertUnexpired, selectAttachment, noReferences, COMPLETE_BOUND_MS, isMissingObject, storageWriteFailure, storedAttachmentMime } from './prompt-attachment-storage';
 
@@ -296,6 +296,35 @@ export async function completePromptAttachment(
   throw processingError();
 }
 
+
+/**
+ * Store bytes the server already holds as one ready attachment of
+ * `scope.userId`: the same limits, type policy and verification as an upload
+ * from a client. The caller decides that this person may send these bytes.
+ */
+export async function storePromptAttachment(
+  scope: PromptAttachmentScope,
+  file: { filename: string; mime: string; bytes: Uint8Array },
+): Promise<string> {
+  const { attachment_id: attachmentId, upload } = await beginPromptAttachment(scope, {
+    filename: file.filename,
+    mime: file.mime,
+    size: file.bytes.byteLength,
+  });
+  if (upload.kind === 'chunked') {
+    for (let index = 0; index * upload.chunk_size < file.bytes.byteLength; index += 1) {
+      const start = index * upload.chunk_size;
+      await uploadPromptAttachmentChunk(scope, attachmentId, index, file.bytes.subarray(start, start + upload.chunk_size));
+    }
+  } else {
+    const row = await selectAttachment(attachmentId);
+    assertOwner(row, scope);
+    const { error } = await storage().upload(filePath(row), file.bytes, { upsert: false, contentType: row.mime });
+    if (error) throw storageWriteFailure(error);
+  }
+  await completePromptAttachment(scope, attachmentId);
+  return attachmentId;
+}
 
 export function validatePromptAttachmentRows<T extends BindingRow>(
   rows: T[],

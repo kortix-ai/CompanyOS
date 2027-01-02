@@ -215,7 +215,7 @@ export function GoalsPage({ projectId }: { projectId: string }) {
     // The Artifacts page's frame: the title scrolls away, the toolbar under it sticks, and the
     // sidebar opener floats in the top-left corner while the sidebar is hidden.
     <div className="relative flex h-svh flex-col overflow-hidden">
-      <div className="absolute start-3 top-2 z-20">
+      <div className="absolute start-3.5 top-1.5 z-20">
         <SidebarToggle />
       </div>
       {creating ? (

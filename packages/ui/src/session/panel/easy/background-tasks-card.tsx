@@ -28,7 +28,7 @@ import Hint from '../../../primitives/hint';
 import Loading from '../../../primitives/loading';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { SolidCheckIcon } from '../../../internal/icons/solid-check-icon';
-import { AgentMarkGlyph } from '../../../internal/components/agent-mark';
+import { AgentInlineMark } from '../../../internal/components/agent-mark';
 import { agentSlug } from '../../agents/agent-surface';
 import { shortElapsed, type AgentRow } from '../../agents/agent-model';
 import { useAgentsLine } from '../../agents/agent-strip';
@@ -72,9 +72,9 @@ function useOpenAgent() {
     focusAgent({ sessionId: row.sessionId, title: row.handle, handle: row.handle, task: row.line ?? undefined });
 }
 
-/** The agent's pixel mark in a row's leading slot. */
+/** The agent's face in a row's leading slot. */
 function Mark({ handle }: { handle: string }) {
-  return <AgentMarkGlyph slug={agentSlug(handle)} size={14} trim />;
+  return <AgentInlineMark slug={agentSlug(handle)} />;
 }
 
 /** Stop for a running agent: a filled square, a spinner while it stops. */

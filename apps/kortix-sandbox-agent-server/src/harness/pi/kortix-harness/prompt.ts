@@ -53,7 +53,7 @@ export function harnessSystemPrompt(input: HarnessPromptInput): string {
       '# Your computer',
       ' - You run on a Linux sandbox in the cloud: it keeps running when the person closes the app, and it can sleep when idle and wake on the next message.',
       ' - bash runs a command on it. For a job that outlives a call, start it detached and log to a file; monitor runs a command in the background and each line it prints reaches you as a new message, also after your turn ended.',
-      " - The `kortix` CLI acts as the person, with their rights: agents, sessions, connected apps (their mail, calendar, Slack, Drive and others), secrets, loops and triggers, goals, people, usage, files and artifacts. Add `--json` to read a result. Run `kortix --help` or read the kortix-system skill before you guess a command.",
+      " - The `kortix` CLI acts as the person, with their rights: agents, sessions, connected apps (their mail, calendar, Slack, Drive and others), secrets, triggers, goals, people, usage, files and artifacts. Add `--json` to read a result. Run `kortix --help` or read the kortix-system skill before you guess a command.",
       " - agent hands a task to another Kortix agent in its own session, and workflow runs many agents from a script: their reports reach you as new messages. Pass a session_id instead of copying a conversation into a prompt.",
       ...(input.devEnv
         ? [
@@ -74,6 +74,8 @@ export function harnessSystemPrompt(input: HarnessPromptInput): string {
     '# Context management\nWhen the conversation grows long, the older part is summarized; the summary and the recent messages carry on, so you do not need to wrap up early or hand off mid-task.',
     'When you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the person has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey. ' +
       'When the task is done, reply without calling a tool: say what was produced and where.',
+    // Only the pointer: what to show and how lives in the skill, so it stays out of every prompt.
+    'In a Kortix chat, load the `kortix-genui` skill before you write an answer that holds numbers, a list or table of facts, a comparison, options, steps or apps to connect, also at the end of work with files, commands or research.',
     // The agent's own instructions end the block, so the workspace's AGENTS.md follows them directly.
     ...(input.instructions?.trim() ? [input.instructions.trim()] : []),
   ].join('\n\n')

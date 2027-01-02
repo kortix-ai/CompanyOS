@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { config } from '../../config';
 import { imessageSenderTrusted, signImessageWebhook, type WebhookRequest } from './provider';
 import { createLinqImessageProvider } from './provider-linq';
 import { createLocalImessageProvider, localImessageSends, resetLocalImessageSends } from './provider-local';
@@ -129,5 +132,141 @@ describe('imessageSenderTrusted: only an iMessage is acted on', () => {
     expect(imessageSenderTrusted({ service: null })).toBe(false);
     const parsed = local.parseWebhook({ type: 'message.received', message_id: 'm-2', from: '+15551230001', text: 'hi' });
     expect(parsed.kind === 'message' && imessageSenderTrusted(parsed.message)).toBe(false);
+  });
+});
+
+describe('linq provider: sendText response and error mapping', () => {
+  const realFetch = globalThis.fetch;
+
+  async function withFetch(
+    impl: (url: string | URL | Request, init?: RequestInit) => Promise<Response>,
+    run: () => Promise<void>,
+  ): Promise<void> {
+    globalThis.fetch = Object.assign(mock(impl), { preconnect: realFetch.preconnect });
+    try {
+      await run();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+
+  test('a 2xx response maps the id and sends the text part', async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    await withFetch(
+      async (url, init) => {
+        calls.push({ url: String(url), init });
+        return new Response(JSON.stringify({ id: 'msg-1' }), { status: 200 });
+      },
+      async () => {
+        const result = await linq.sendText('+15551230001', 'answer');
+        expect(result).toEqual({ ok: true, providerMessageId: 'msg-1' });
+        const [call] = calls;
+        expect(call?.url).toBe('https://provider.invalid/v3/messages');
+        expect(JSON.parse(String(call?.init?.body))).toEqual({
+          from: '+15550000000',
+          to: ['+15551230001'],
+          parts: [{ type: 'text', value: 'answer' }],
+        });
+      },
+    );
+  });
+
+  test('a 5xx and a 429 are retryable; a 4xx is not', async () => {
+    for (const [status, retryable] of [[500, true], [429, true], [400, false]] as const) {
+      await withFetch(
+        async () => new Response('nope', { status }),
+        async () => {
+          expect(await linq.sendText('+15551230001', 'answer')).toEqual({
+            ok: false,
+            retryable,
+            error: `HTTP ${status}`,
+          });
+        },
+      );
+    }
+  });
+
+  test('a network failure is retryable', async () => {
+    await withFetch(
+      async () => {
+        throw new TypeError('offline');
+      },
+      async () => {
+        expect(await linq.sendText('+15551230001', 'answer')).toEqual({
+          ok: false,
+          retryable: true,
+          error: 'TypeError',
+        });
+      },
+    );
+  });
+});
+
+describe('imessageProvider: configured adapter selection and memoization', () => {
+  let caseId = 0;
+  const keys = [
+    'IMESSAGE_PROVIDER',
+    'INTERNAL_KORTIX_ENV',
+    'IMESSAGE_WEBHOOK_SECRET',
+    'IMESSAGE_LINE_HANDLE',
+    'IMESSAGE_PROVIDER_API_KEY',
+  ] as const;
+  const saved = keys.map((key) => [key, config[key]] as const);
+  afterEach(() => {
+    for (const [key, value] of saved) Object.assign(config, { [key]: value });
+  });
+
+  function setConfig(values: Partial<Record<(typeof keys)[number], string>>): void {
+    Object.assign(config, values);
+  }
+
+  async function freshProvider(): Promise<typeof import('./provider-config')> {
+    caseId += 1;
+    // These characterization tests pin the factory before and after it moved
+    // out of provider.ts into provider-config.ts.
+    const module = existsSync(join(import.meta.dir, 'provider-config.ts')) ? './provider-config' : './provider';
+    return import(`${module}?case=${caseId}`);
+  }
+
+  test('selects the local adapter and memoizes it', async () => {
+    setConfig({
+      IMESSAGE_PROVIDER: 'local',
+      INTERNAL_KORTIX_ENV: 'dev',
+      IMESSAGE_WEBHOOK_SECRET: 'secret',
+      IMESSAGE_LINE_HANDLE: '+15550000000',
+    });
+    const mod = await freshProvider();
+    const first = mod.imessageProvider();
+    expect(first?.name).toBe('local');
+    setConfig({ IMESSAGE_PROVIDER: 'linq' });
+    expect(mod.imessageProvider()).toBe(first);
+  });
+
+  test('selects the Linq adapter when configured', async () => {
+    setConfig({
+      IMESSAGE_PROVIDER: 'linq',
+      IMESSAGE_WEBHOOK_SECRET: 'secret',
+      IMESSAGE_LINE_HANDLE: '+15550000000',
+      IMESSAGE_PROVIDER_API_KEY: 'key',
+    });
+    const mod = await freshProvider();
+    expect(mod.imessageProvider()?.name).toBe('linq');
+  });
+
+  test('answers null while unconfigured and memoizes null', async () => {
+    setConfig({
+      IMESSAGE_PROVIDER: '',
+      IMESSAGE_WEBHOOK_SECRET: '',
+      IMESSAGE_LINE_HANDLE: '',
+    });
+    const mod = await freshProvider();
+    expect(mod.imessageProvider()).toBeNull();
+    setConfig({
+      IMESSAGE_PROVIDER: 'linq',
+      IMESSAGE_WEBHOOK_SECRET: 'secret',
+      IMESSAGE_LINE_HANDLE: '+15550000000',
+      IMESSAGE_PROVIDER_API_KEY: 'key',
+    });
+    expect(mod.imessageProvider()).toBeNull();
   });
 });

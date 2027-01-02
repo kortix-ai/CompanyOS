@@ -14,7 +14,7 @@ import type { AttachedFile } from './types';
 /** The controller surface one Send uses. `usePromptAttachments` satisfies it. */
 export interface AttachmentSubmissionController {
   readonly attachments: readonly PromptAttachmentItem[];
-  submit: (ids: readonly string[]) => void;
+  submit: (ids: readonly string[], options?: { keepListed?: boolean }) => void;
   retry: (id: string) => void;
   forget: (ids: readonly string[]) => void;
   reclaim: (ids: readonly string[]) => void;
@@ -263,11 +263,15 @@ const NO_UPLOADS: AttachmentSubmission = {
  * Send never waits for an upload: the selection is handed off and the host is
  * called in the same tick. Returns `null`, handing nothing off, only when a
  * selected upload failed. The Send control states that reason, so no toast.
+ *
+ * `keepListed` is for a composer that keeps the draft on screen while its host
+ * waits for the uploads: its tiles go on drawing their progress.
  */
 export function captureAttachmentSubmission(
   files: readonly AttachedFile[],
   controller: AttachmentSubmissionController,
   holdUnload: <T>(work: Promise<T>) => Promise<T> = holdUntilSent,
+  keepListed = false,
 ): AttachmentSubmission | null {
   const submittedIds = files.flatMap((file) => attachedFileUploadId(file) ?? []);
   if (submittedIds.length === 0) return NO_UPLOADS;
@@ -277,7 +281,7 @@ export function captureAttachmentSubmission(
   const readyAtSend = submittedIds.every(
     (id) => controller.attachments.find((item) => item.id === id)?.status === 'ready',
   );
-  controller.submit(submittedIds);
+  controller.submit(submittedIds, { keepListed });
   // The sent message draws the composer's pictures from its first frame.
   adoptSentAttachmentPreviews(files);
   return {
@@ -287,7 +291,7 @@ export function captureAttachmentSubmission(
     retry: () => {
       for (const id of submittedIds) controller.retry(id);
     },
-    resubmit: () => controller.submit(submittedIds),
+    resubmit: () => controller.submit(submittedIds, { keepListed }),
     release: () => controller.forget(submittedIds),
   };
 }

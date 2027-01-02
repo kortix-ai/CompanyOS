@@ -2,7 +2,7 @@
 
 import { HubLink } from '@kortix/ui/internal/account-hub/account-hub-location';
 import { hubTarget } from '@kortix/ui/internal/stores/account-panel-store';
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 // SCIM provisioning card on the Settings tab. Two things:
 //   1. Surface the per-account SCIM base URL the IdP needs to configure.
 //   2. Manage long-lived SCIM bearer tokens (create / list / revoke).
@@ -51,7 +51,8 @@ import { EmptyState } from '@kortix/ui/empty-state';
 import { SETTINGS_ROW_GROUP_CLASS } from '@kortix/ui/settings-row';
 import { ErrorState } from '@kortix/ui/error-state';
 import { SCIM_PROVIDER_GUIDES } from '@/features/sso-setup/guides';
-import { CopyRow, formatRelative } from '@kortix/ui/access/access/index';
+import { CopyRow } from '@kortix/ui/access/access/index';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import {
   type CreatedScimToken,
   type ScimToken,
@@ -87,6 +88,7 @@ function ProvisioningHealthPanel({
   lastSyncAt: string | null;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const membersQuery = useQuery({
     queryKey: ['scim-verify-members', accountId],
     queryFn: () => listAccountMembers(accountId),
@@ -156,7 +158,7 @@ function ProvisioningHealthPanel({
             {tI18nComplete.raw('text97df9d6eae8f')}
           </span>
           <span className="text-foreground font-medium whitespace-nowrap">
-            {lastSyncAt ? formatRelative(lastSyncAt) : tI18nComplete.raw('text98ca0d518997')}
+            {lastSyncAt ? timeAgo(lastSyncAt, locale) : tI18nComplete.raw('text98ca0d518997')}
           </span>
         </p>
         <p className="text-muted-foreground pl-3">
@@ -171,6 +173,7 @@ function ProvisioningHealthPanel({
 
 export function ScimCard({ accountId, canManage }: ScimCardProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const [createOpen, setCreateOpen] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<ScimToken | null>(null);
   const queryClient = useQueryClient();
@@ -478,11 +481,11 @@ export function ScimCard({ accountId, canManage }: ScimCardProps) {
                           <code className="font-mono">{t.public_prefix}</code>
                           <span>·</span>
                           <span>
-                            {tI18nComplete.raw('text830ec7f812f9')} {formatRelative(t.last_used_at)}
+                            {tI18nComplete.raw('text830ec7f812f9')} {timeAgo(t.last_used_at, locale)}
                           </span>
                           <span>·</span>
                           <span>
-                            {tI18nComplete.raw('textd70b9e24bca2')} {formatRelative(t.created_at)}
+                            {tI18nComplete.raw('textd70b9e24bca2')} {timeAgo(t.created_at, locale)}
                           </span>
                         </div>
                       </div>

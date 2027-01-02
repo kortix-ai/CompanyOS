@@ -64,8 +64,8 @@ describe('Space tab label', () => {
   });
 });
 
-test('the Tasks tab uses the localized sidebar title instead of the generic page title', () => {
-  expect(text(render(`/workspaces/${P}/tasks?view=scheduled`))).toBe(messages.sidebar.tasks);
+test('the old Tasks address reads as the Agents tab it redirects to', () => {
+  expect(text(render(`/workspaces/${P}/tasks?view=scheduled`))).toBe(text(render(`/workspaces/${P}/agent`)));
 });
 
 describe('App tab label', () => {

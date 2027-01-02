@@ -84,6 +84,40 @@ export async function accountKeyOfWorkspace(workspaceId: string, options: { acti
   return row?.accountId ?? null;
 }
 
+const readProjectRow = async (projectId: string) => {
+  const [row] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+  return row;
+};
+
+type EarlyProjectRow = { projectId: string; row: ReturnType<typeof readProjectRow> };
+
+// replica-local: one entry per request, keyed by its context; released with it.
+const earlyProjectRows = new WeakMap<object, EarlyProjectRow>();
+
+/**
+ * Starts the project row read of a request next to its access reads. It
+ * decides nothing: `projectRowOf` hands the row to the one loader that judges
+ * it. A refused request drops it unread.
+ */
+export function startProjectRow(request: object, projectId: string): void {
+  const row = readProjectRow(projectId);
+  // Whoever takes it sees the failure; a request that never does must not reject unhandled.
+  row.catch(() => {});
+  earlyProjectRows.set(request, { projectId, row });
+}
+
+/**
+ * The project row by id, any status. The first call of a request takes the
+ * read `startProjectRow` began, when it is for the same project and did not
+ * fail; every later call reads again, so a handler sees its own writes.
+ */
+export async function projectRowOf(projectId: string, request?: object) {
+  const early = request ? earlyProjectRows.get(request) : undefined;
+  if (request) earlyProjectRows.delete(request);
+  if (early?.projectId !== projectId) return readProjectRow(projectId);
+  return early.row.catch(() => readProjectRow(projectId));
+}
+
 /** The distinct legacy account keys of `workspaceIds` (any status; unknown ids drop out). */
 export async function accountKeysOfWorkspaces(workspaceIds: readonly string[]): Promise<string[]> {
   if (workspaceIds.length === 0) return [];

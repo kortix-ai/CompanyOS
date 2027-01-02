@@ -144,6 +144,10 @@ describe('who opens a folder that a derived grant covers: never "admins only"', 
     expect([folderAudience([]).mode, folderAudience([]).derivedReason]).toEqual(['restricted', null]);
   });
 
+  test('a derived grant on /Memory follows repository access, like the /Project/Memory it replaces', () => {
+    expect(['/Memory', '/Project/Memory', '/Users/ana', '/Memory notes'].map((path) => derivedFrom({ path }))).toEqual(['repository', 'repository', 'kortix', 'kortix']);
+  });
+
   test('inProjectFolder: /Project and below, never a sibling that starts the same; isDerivedGrant: no id', () => {
     expect(['/Project', '/Project/docs', '/Projects', '/'].map(inProjectFolder)).toEqual([true, true, false, false]);
     expect([mine, { ...mine, grantId: 'g-1' }].map(isDerivedGrant)).toEqual([true, false]);
@@ -177,9 +181,9 @@ describe('whom a path is shared with', () => {
     expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: false, config: false, path: '/Sales' })).toEqual(['member', 'group']);
   });
 
-  test('path_access on: /Project follows repository access, so no person or team; agents while shared_drives is on', () => {
-    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: true, config: false, path: '/Project/docs' })).toEqual(['agent']);
-    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: false, config: false, path: '/Project' })).toEqual([]);
+  test('path_access on: /Project is a Files folder like any other (AD98): people and teams, plus agents while shared_drives is on', () => {
+    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: true, config: false, path: '/Project/Apps/storefront' })).toEqual(['member', 'group', 'agent']);
+    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: false, config: false, path: '/Project' })).toEqual(['member', 'group']);
   });
 });
 

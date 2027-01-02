@@ -11,6 +11,8 @@ mock.module('@kortix/sdk/react', () => ({
   ...sdk,
   useArtifacts: () => ({ data: undefined }),
   useWorkspaceApps: () => ({ data: undefined }),
+  useWorkspaceGoals: () => ({ data: undefined }),
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
   useWorkspaceSessions: () => ({ sessions: [], isLoading: false }),
   useChangeRequests: () => ({ data: undefined }),
   useProjectSearch: (_projectId: string, input: { q: string }, options: { enabled: boolean }) => {

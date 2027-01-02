@@ -1,10 +1,8 @@
 /**
  * The Repo screen's key table.
  *
- * Same `Binding` shape as `src/keymap.ts`, so the integrator can splice this
- * array into the global KEYMAP and the help overlay (`?`) renders these rows
- * with no extra work. `KeyScope` has no `'repo'` member yet, so the scope is
- * widened locally (`RepoBinding`).
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`).
  *
  * A binding that is not in this table does not exist: the Repo screen never
  * compares `key.name` inline.
@@ -16,17 +14,9 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-/** `KeyScope` plus the scope this feature owns. */
-export type RepoKeyScope = KeyScope | 'repo';
-
-/** A `Binding` whose scope may be `'repo'`. */
-export interface RepoBinding extends Omit<Binding, 'scope'> {
-  scope: RepoKeyScope;
-}
-
-export const REPO_KEYS: readonly RepoBinding[] = [
+export const REPO_KEYS: readonly Binding[] = [
   {
     id: 'repo.down',
     scope: 'repo',
@@ -130,7 +120,5 @@ export const REPO_KEYS: readonly RepoBinding[] = [
 
 /** True when `event` matches any chord of the Repo binding with this id. */
 export function matchesRepoBinding(event: KeyEvent, id: string): boolean {
-  const binding = REPO_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(REPO_KEYS, event, id);
 }

@@ -22,7 +22,7 @@ import { glyph as GLYPH, theme } from '../../theme.ts';
 import { Spinner, layoutRow, useScreenAction, windowStart } from '../../ui/index.ts';
 import { HostForm, type HostFormValues } from './host-form.tsx';
 import { type LoginFlowDeps, type LoginResult, defaultLoginDeps, loginToHost, removeLoginHost } from './login-flow.ts';
-import { matchesLoginBinding } from './match.ts';
+import { matchesLoginBinding } from './keys.ts';
 
 export interface LoginScreenProps {
   /** Every configured host, from `listHostEntries()`. */

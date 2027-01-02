@@ -2,10 +2,12 @@
 
 import { Button } from '@kortix/ui/button';
 import { EmptyState } from '@kortix/ui/empty-state';
+import { useInPanelTab } from '@kortix/ui/file-viewer';
 import { Hint } from '@kortix/ui/hint';
+import { Close } from '@kortix/ui/icons';
 import { UnifiedMarkdown } from '@kortix/ui/markdown';
 import { Skeleton } from '@kortix/ui/skeleton';
-import { uiRoutes } from '@kortix/ui';
+import { uiRoutes, useUiHostConfig } from '@kortix/ui';
 import { ProjectPageHeader } from '@kortix/ui/workspace';
 import { useTranslations } from '@/i18n/use-translations';
 import { CaretRightIcon, CircleDashedIcon, FolderOpenIcon } from '@phosphor-icons/react';
@@ -15,16 +17,41 @@ import { useState, type ReactNode } from 'react';
 /** The goal page's shared primitives: the frame, the skeleton, the unavailable state, the section title, the description, and the small value rows. */
 
 
-/** The goal page frame: the header (title, breadcrumb, controls) over a scrolling body. */
-function GoalFrame({ projectId, title, controls, children }: { projectId: string; title: string; controls?: ReactNode; children: ReactNode }) {
+/** The goal page frame: the header (title, breadcrumb, controls) over a scrolling body. `onClose`: the same goal in a panel beside a chat. */
+function GoalFrame({ projectId, title, controls, onClose, children }: { projectId: string; title: string; controls?: ReactNode; onClose?: () => void; children: ReactNode }) {
   const t = useTranslations('goals');
-  const listHref = uiRoutes().goals(projectId) ?? '#';
+  const tPanel = useTranslations('botPage.panel');
+  // The tab strip above it closes it.
+  const inTab = useInPanelTab();
+  const { standaloneGoalsEnabled } = useUiHostConfig();
+  const listHref = standaloneGoalsEnabled ? uiRoutes().goals(projectId) : null;
+  // In a panel beside a chat: one bar with the controls and the panel's close button. The goal names itself below it.
+  if (onClose)
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {/* One text edge: the bar's title and everything under it start 5 steps in. */}
+        <div className="kx-titlebar-row relative flex h-11 shrink-0 items-center gap-1 pr-2 pl-5">
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{t('title')}</span>
+          {controls}
+          {inTab ? null : (
+            <Hint label={tPanel('close')} side="bottom">
+              <Button variant="ghost" size="icon" aria-label={tPanel('close')} onClick={onClose}>
+                <Close />
+              </Button>
+            </Hint>
+          )}
+        </div>
+        <div className="@container/goal min-h-0 flex-1 overflow-y-auto">
+          <div className="px-5 pt-4 pb-12">{children}</div>
+        </div>
+      </div>
+    );
   return (
     <div className="flex h-svh flex-col overflow-hidden">
       <ProjectPageHeader
         title={title}
         breadcrumb={
-          <>
+          listHref && <>
             <Link href={listHref} className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-md text-sm outline-none focus-visible:ring-2">
               {t('title')}
             </Link>
@@ -54,7 +81,8 @@ function GoalSkeleton() {
 /** No goal to show: it does not exist, or the viewer may not read it. One sentence, and the way back. */
 function GoalUnavailable({ projectId, kind }: { projectId: string; kind: 'notFound' | 'noAccess' }) {
   const t = useTranslations('goals');
-  const listHref = uiRoutes().goals(projectId);
+  const { standaloneGoalsEnabled } = useUiHostConfig();
+  const listHref = standaloneGoalsEnabled ? uiRoutes().goals(projectId) : null;
   return (
     <EmptyState
       title={kind === 'notFound' ? t('notFound') : t('noAccess')}

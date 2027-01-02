@@ -40,6 +40,7 @@ const IMPORT = '/v1/admin/api/projects/:id/config-volume/import';
 const FEATURES = '/v1/admin/api/projects/:id/features';
 const VERSIONS = '/v1/workspaces/:projectId/config/versions';
 const VERSION = '/v1/workspaces/:projectId/config/versions/:versionId';
+const VERSION_FILES = '/v1/workspaces/:projectId/config/versions/:versionId/files';
 const CONTENT = '/v1/workspaces/:projectId/files/content';
 
 /** A split config: the root imports `agents/`; two agents, one file each. */
@@ -78,6 +79,7 @@ flow(
       'POST /v1/workspaces/:projectId/change-requests/:crId/merge',
       `GET ${VERSIONS}`,
       `GET ${VERSION}`,
+      `GET ${VERSION_FILES}`,
       `GET ${CONTENT}`,
       'GET /v1/workspaces/:projectId/files/raw',
       'POST /v1/workspaces/:projectId/config/changes',

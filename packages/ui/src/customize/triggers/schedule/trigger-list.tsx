@@ -7,6 +7,7 @@
  * the selected row is `bg-muted`. Actions live in the sheet.
  */
 
+import { Skeleton, SkeletonText } from '../../../primitives/skeleton';
 import { Checkbox } from '../../../primitives/checkbox';
 import { SessionDotMatrix } from '../../../primitives/dot-matrix/session-dot-matrix';
 import type { UiTranslator } from '../../../i18n';
@@ -105,6 +106,25 @@ export function TriggerList({
           ))
         : triggers.map(row)}
     </ul>
+  );
+}
+
+/** The list before it has loaded: the same panel and row boxes. */
+export function TriggerListSkeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="bg-card border-border flex flex-col rounded-xl border p-1" aria-hidden>
+      {Array.from({ length: rows }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length placeholder
+        <div key={i} className={triggerRowClass(false, false)}>
+          <Skeleton className="size-5 shrink-0 rounded-full py-0" />
+          <div className="min-w-0 flex-1">
+            <SkeletonText className="text-sm leading-tight" barClassName="w-36" />
+            <SkeletonText className="text-xs leading-tight" barClassName="w-56" />
+          </div>
+          <SkeletonText className="text-xs" barClassName="w-16" />
+        </div>
+      ))}
+    </div>
   );
 }
 

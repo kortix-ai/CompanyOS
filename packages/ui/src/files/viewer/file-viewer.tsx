@@ -23,18 +23,20 @@ import { useTranslations } from '../../i18n';
  */
 
 import { HighlightedCode } from '../../markdown/code';
+import { MarkdownDoc } from '../../markdown/doc-editor/markdown-doc';
 import { MarkdownWithFrontmatter } from '../../markdown/markdown-frontmatter';
 import { ImageRenderer } from '../renderers/image-renderer';
 import { MermaidDiagram } from '../renderers/mermaid/mermaid-diagram';
 import { isMermaidFile } from '../renderers/mermaid/mermaid-utils';
-import { HtmlPreview } from './html-preview';
+import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
 import { SaveAsPdfButton } from './save-as-pdf-button';
 import { getFileCategory, getLanguageFromExt } from './preview-policy';
+import { isSvg } from './file-shape';
 import { getFileIcon } from '../project/components/file-icon';
 import { useIsMobile } from '../../internal/hooks';
+import { useSessionIds } from '../../providers/session-ids';
 import { cn } from '../../lib/utils';
-import { CodeSimpleIcon as Code2, EyeIcon as Eye } from '@phosphor-icons/react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CloseButton, DetailSidebarToggle } from './viewer-chrome';
 import {
   PanelWidthButton,
@@ -45,6 +47,8 @@ import {
   ViewerPathPill,
   fileShareInput,
 } from './viewer-actions';
+import type { FileTarget } from '../actions/file-operations';
+import { ViewSwitch } from './view-switch';
 import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
 
 type View = 'preview' | 'source';
@@ -74,18 +78,7 @@ export function isHtml(fileName: string): boolean {
   return getFileCategory(fileName) === 'html';
 }
 
-/**
- * SVG is the other one. It classifies as an *image* everywhere else in the app
- * (`getFileCategory`), which is true of how it looks and wrong about what it
- * is: the daemon deliberately keeps `.svg` out of its binary-extension set
- * ("svg is XML text", `file-mime.ts`), so the bytes that arrive here are
- * readable markup. `FilePreview` uses this to route SVG down the text path
- * instead of the image one, which is the only reason a source view is possible
- * at all.
- */
-export function isSvg(fileName: string): boolean {
-  return extensionOf(fileName) === 'svg';
-}
+export { isSvg };
 
 export function FileViewer({
   content,
@@ -96,6 +89,9 @@ export function FileViewer({
   refresh,
   reloadKey,
   className,
+  bytesOnly = false,
+  docMarkdown = false,
+  target,
 }: {
   content: string;
   fileName: string;
@@ -113,6 +109,17 @@ export function FileViewer({
   /** Reloads the HTML preview in place when it changes. See `HtmlPreview`. */
   reloadKey?: string | number;
   className?: string;
+  /**
+   * No session runtime serves the file (the open session's Workspace Volume
+   * while its computer does not run): an HTML page renders from `content`, with
+   * its relative assets read from that volume, never from the computer's
+   * preview server.
+   */
+  bytesOnly?: boolean;
+  /** A Markdown file reads as a doc (`MarkdownDoc`), read-only here: the artifact editors' flag. */
+  docMarkdown?: boolean;
+  /** The file as its menu acts on it (`FileContextMenu`). */
+  target?: FileTarget;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   // Previewable only WITH a path. The preview is the file served by the
@@ -133,8 +140,8 @@ export function FileViewer({
 
   return (
     <div className={cn('flex h-full min-h-0 min-w-0 flex-col', className)}>
-      <div className={cn(SESSION_BAR_CLASS, 'gap-1 px-2.5')}>
-        <DetailSidebarToggle />
+      <div data-viewer-bar="" className={cn(SESSION_BAR_CLASS, 'gap-1 px-2.5')}>
+        <DetailSidebarToggle className="ml-1" />
         {/* Same actions in the same place for every file — they never move.
             Text is the one kind whose content a clipboard can hold, so `Copy`
             here copies the file itself. */}
@@ -145,28 +152,14 @@ export function FileViewer({
         <ViewerPathPill
           icon={
             renders ? (
-              <span role="radiogroup" className="flex items-center gap-px">
-                <ViewSwitchButton
-                  active={view === 'preview'}
-                  label={tI18nComplete.raw('text324b134f57c7')}
-                  onSelect={() => setView('preview')}
-                >
-                  <Eye className="size-3.5" />
-                </ViewSwitchButton>
-                <ViewSwitchButton
-                  active={view === 'source'}
-                  label={tI18nComplete.raw('text0e570ca6fabe')}
-                  onSelect={() => setView('source')}
-                >
-                  <Code2 className="size-3.5" />
-                </ViewSwitchButton>
-              </span>
+              <ViewSwitch fileName={fileName} rendered={view === 'preview'} onRenderedChange={(on) => setView(on ? 'preview' : 'source')} />
             ) : (
               getFileIcon(fileName, { className: 'size-4', variant: 'monochrome' })
             )
           }
           path={path}
           fileName={fileName}
+          target={target}
         >
           {refresh && (
             <RefreshButton onRefresh={refresh.onRefresh} refreshing={refresh.refreshing} />
@@ -217,8 +210,10 @@ export function FileViewer({
           svg={svg}
           mermaid={mermaid}
           markdown={markdown}
+          docMarkdown={docMarkdown}
           view={view}
           reloadKey={reloadKey}
+          bytesOnly={bytesOnly}
           onShowSource={() => setView('source')}
         />
       </div>
@@ -261,8 +256,10 @@ function FileBody({
   svg,
   mermaid,
   markdown,
+  docMarkdown,
   view,
   reloadKey,
+  bytesOnly,
   onShowSource,
 }: {
   content: string;
@@ -272,11 +269,14 @@ function FileBody({
   svg: boolean;
   mermaid: boolean;
   markdown: boolean;
+  docMarkdown: boolean;
   view: View;
   reloadKey?: string | number;
+  bytesOnly: boolean;
   onShowSource: () => void;
 }) {
   const svgUrl = useSvgObjectUrl(content, svg && view === 'preview');
+  const { projectId, sessionId } = useSessionIds();
 
   // The rendered page IS the document: it owns the pane edge to edge, and its
   // own <body> sets whatever margin it wants. Padding it would frame someone
@@ -289,6 +289,10 @@ function FileBody({
   // `HtmlPreview` owns the whole exchange, and is the same component the files
   // viewer uses — one answer to "what does an HTML file look like".
   if (html && path && view === 'preview') {
+    if (bytesOnly) {
+      const assets = projectId && sessionId ? { owner: { projectId, sessionId }, path } : undefined;
+      return <HtmlDocumentFrame key={`html-document-${path}-${reloadKey ?? ''}`} html={content} fileName={fileName} assets={assets} />;
+    }
     return <HtmlPreview path={path} fileName={fileName} reloadKey={reloadKey} />;
   }
 
@@ -314,6 +318,10 @@ function FileBody({
   if (mermaid && view === 'preview') {
     return <MermaidDiagram source={content} fileName={fileName} onShowSource={onShowSource} />;
   }
+
+  // Read as a doc: the doc artifacts' viewer, with a leading frontmatter block
+  // as a card above it. This viewer saves nothing, so the file reads only.
+  if (markdown && docMarkdown) return <MarkdownDoc value={content} documentPath={path} />;
 
   if (markdown) {
     // Frontmatter has to come off BEFORE the markdown parser sees it. Handed
@@ -353,38 +361,5 @@ function FileBody({
     <div className="w-fit min-w-full p-4 [&_code]:text-[13px]">
       <HighlightedCode code={content} language={languageFor(fileName)} />
     </div>
-  );
-}
-
-/** One option of the Preview / Code switch: a 24px square that matches the
- *  pill's row, filled with the page background when selected. */
-function ViewSwitchButton({
-  active,
-  label,
-  onSelect,
-  children,
-}: {
-  active: boolean;
-  label: string;
-  onSelect: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      aria-label={label}
-      onClick={onSelect}
-      className={cn(
-        'flex size-6 items-center justify-center rounded-md transition-colors',
-        'focus-visible:ring-ring outline-none focus-visible:ring-2',
-        active
-          ? 'bg-background text-foreground shadow-xs'
-          : 'text-muted-foreground hover:text-foreground',
-      )}
-    >
-      {children}
-    </button>
   );
 }

@@ -23,8 +23,6 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
-import { clientFromAuth } from '../api/client.ts';
-import { sandboxEnvValue } from '../api/sandbox-env.ts';
 import {
   type CtxOpts,
   emitJson,
@@ -32,7 +30,7 @@ import {
   missing,
   ownSessionContext,
   query,
-  resolveProjectAuth,
+  ownSessionId,
   resolveProjectContext,
   surfaceApiError,
   takeFlagBool,
@@ -77,7 +75,9 @@ Subcommands:
 Options:
   <agent>                   history, outside a session: the agent's slug.
   --file <path>             post: attach a file from this computer. Repeat it
-                            for more files (at most 10).
+                            for more files (at most 10). An .html file needs
+                            its artifact in the same post: hand over a page
+                            with kortix artifacts publish and --artifact.
   --artifact <id|url>       post: hand over a Kortix artifact of this
                             workspace, by its id or its link. Repeat it for
                             more artifacts (at most 10).
@@ -205,22 +205,7 @@ function wholeNumber(raw: string, min: number, max: number): number | null {
   return value >= min && value <= max ? value : null;
 }
 
-/** The session this CLI runs in: KORTIX_SESSION_ID, else the session the sandbox token belongs to. */
-export async function ownSessionId(hostArg: string | undefined): Promise<{ sessionId: string; projectId?: string } | null> {
-  const fromEnv = process.env.KORTIX_SESSION_ID?.trim();
-  if (fromEnv) return { sessionId: fromEnv };
-  // A shell started outside the session's own process tree has the token (the
-  // sandbox env file) but not KORTIX_SESSION_ID. The token knows its session.
-  if (hostArg || !sandboxEnvValue('KORTIX_TOKEN')) return null;
-  const { auth } = resolveProjectAuth({ envPin: true });
-  if (!auth?.token) return null;
-  const me = await clientFromAuth(auth)
-    .get<{ token_context?: { session_id?: string | null; project_id?: string | null } }>('/me')
-    .catch(() => null);
-  const sessionId = me?.token_context?.session_id?.trim();
-  if (!sessionId) return null;
-  return { sessionId, projectId: me?.token_context?.project_id ?? undefined };
-}
+export { ownSessionId } from '../command-helpers.ts';
 
 export async function runChat(argv: string[]): Promise<number> {
   const verb = argv[0] ?? '';
@@ -305,6 +290,12 @@ export async function runChat(argv: string[]): Promise<number> {
         return fail(`--file ${file}: no such file.`);
       }
       if (!isFile) return fail(`--file ${file}: not a file.`);
+      // A lone page file shows without its styles and images. The API refuses it too.
+      if (/\.html?$/i.test(path)) {
+        return fail(
+          `--file ${file}: a page goes out as an artifact, with its styles and images. Run kortix artifacts publish <the page's folder, or the .html file when it is self-contained>, then post it with --artifact <id>. If they asked for the source, post a .zip.`,
+        );
+      }
       files.push({ path });
     }
     if (flags.artifacts.length > ARTIFACTS_MAX) return fail(`At most ${ARTIFACTS_MAX} --artifact per post; got ${flags.artifacts.length}.`);

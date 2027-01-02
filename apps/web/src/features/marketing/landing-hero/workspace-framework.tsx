@@ -5,8 +5,8 @@ import { localizeUiCatalog } from '@kortix/ui/i18n';
 
 import { MANIFEST } from '@/features/marketing/framework/content';
 import { cn } from '@kortix/ui';
+import { useReducedMotion } from '@kortix/ui/internal/hooks/use-reduced-motion';
 import { PauseIcon, PlayIcon } from '@phosphor-icons/react';
-import { useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { FrameworkWindow, type FrameworkFocus } from './framework-window';
@@ -99,7 +99,7 @@ export function WorkspaceFramework({ mode: pinned }: { mode?: number } = {}) {
   const [entries, setEntries] = useState<Record<Layer, number>>({ session: 0, framework: 0 });
   const [paused, setPaused] = useState(false);
   const [inView, setInView] = useState(false);
-  const reduced = Boolean(useReducedMotion());
+  const reduced = useReducedMotion();
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLSpanElement>(null);
   const timer = useRef<Animation | null>(null);
@@ -146,7 +146,10 @@ export function WorkspaceFramework({ mode: pinned }: { mode?: number } = {}) {
     const next = (index + 1) % TOTAL;
     fill.onfinish = () => go(pinned === undefined || ORDER[next].mode === pinned ? next : firstOf(pinned));
     timer.current = fill;
-    return () => fill.cancel();
+    return () => {
+      fill.cancel();
+      timer.current = null; // `play` on a cancelled animation starts it again
+    };
     // `go` reads `current`, which `index` already pins.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, reduced]);

@@ -10,9 +10,8 @@ import { createHash } from 'node:crypto';
  * - A person's task (`createAgentChatTask`, `origin: person`): a child session
  *   of the chat's current session, created with the key `taskSessionKey(chat_id, task_id)`,
  *   so a retried create makes one session. Session create records the child
- *   run and links it to the task (`recordAgentChatChildRun`, `botTaskId`), and
- *   applies the child cap of the chat session (`409 bot_task_limit`). The chat
- *   gets one hidden note that the task exists.
+ *   run and links it to the task (`recordAgentChatChildRun`, `botTaskId`). The
+ *   chat gets one hidden note that the task exists.
  * - A Bot's task (`origin: bot`): `recordAgentChatChildRun` writes it when the
  *   chat's current session starts a background child.
  * - A suggestion (`origin: suggestion`, `state: suggested`, no session): the Bot
@@ -30,7 +29,6 @@ import { sessionLifecycleCommands } from '@kortix/db';
 import { agentChatRuns, agentChatTasks, agentChats } from '@kortix/db/schema';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
-import type { Actor } from '../../../iam/actor';
 import type { AnalyticsSource } from '../../../middleware/analytics-source';
 import { logger } from '../../../lib/logger';
 import { captureProductEvent } from '../../../shared/product-analytics';
@@ -40,7 +38,6 @@ import { buildContinueSessionCommandValues, createSession, drainSessionLifecycle
 import { sessionHoldsLiveTurn } from '../../session-lifecycle/inbox-admission';
 import { trackDetached } from '../../../shared/drain';
 import { BOT_SESSION_SOURCE } from '../bots/keys';
-import { CHILD_SESSION_WINDOW_MS } from '../child-session-limit';
 import type { ProjectRow } from '../serializers';
 import { listOpenAsks } from '../session-asks';
 import {
@@ -463,9 +460,7 @@ async function dropSessionlessTask(taskId: string): Promise<void> {
 
 /**
  * Create a task's child session of the chat session, with the key `taskSessionKey`, and link it to
- * the task. A refusal runs `undo` (the caller's own write) and then throws as the create answers
- * it: `409 bot_task_limit` with `retry_at` for the chat session's child cap, else the create's own
- * status and body.
+ * the task. A refusal runs `undo` (the caller's own write) and then throws as the create answers it.
  */
 async function createTaskSession(input: {
   project: ProjectRow;
@@ -497,13 +492,6 @@ async function createTaskSession(input: {
   if (result.error || (!sessionId && result.status !== 'queued' && result.status !== 'pending')) {
     await input.undo();
     const body = result.error?.body ?? { error: 'The task session was not created.' };
-    if (result.error?.status === 429 && body.code === 'CHILD_SESSION_LIMIT') {
-      throw new AgentBotPassthroughError(409, {
-        error: 'Too many tasks were started in the last minutes. Try again later.',
-        code: 'bot_task_limit',
-        retry_at: new Date(input.now.getTime() + CHILD_SESSION_WINDOW_MS).toISOString(),
-      });
-    }
     throw new AgentBotPassthroughError(result.error?.status ?? 503, body);
   }
   // Session create linked the run (`recordAgentChatChildRun`); written again in case that best-effort write failed.
@@ -521,8 +509,8 @@ async function createTaskSession(input: {
  * A person adds a task for a Bot (`POST /bots/:botId/tasks`). Needs `use`; a session credential
  * never creates one. Opens (or creates) the person's chat, writes the task (`started`, `person`),
  * then creates its child session of the chat session with the key `taskSessionKey`. A repeat
- * with the same `task_id` returns the same task. The chat session's child cap answers
- * `409 bot_task_limit` with `retry_at`, and the task is not kept.
+ * with the same `task_id` returns the same task. A refusal answers the create's own status
+ * and body, and the task is not kept.
  */
 export async function createAgentChatTask(
   project: ProjectRow,
@@ -587,7 +575,7 @@ export interface BotTaskStart {
  * no session). The row moves to `started` only from the state it was read in, then its child
  * session is created as a person's task's is. A create that fails sets the row back, so the
  * suggestion stays and the person can start it again; the answer is the create's own
- * (`409 bot_task_limit` with `retry_at`). A repeat while the first try is still open makes no
+ * A repeat while the first try is still open makes no
  * second session: the create key is the same.
  */
 async function startSuggestedTask(project: ProjectRow, actor: BotActor, before: LoadedTask, input: BotTaskUpdateInput, start: BotTaskStart): Promise<BotTask> {
@@ -752,53 +740,3 @@ async function stopIdleTaskSession(project: ProjectRow, userId: string, sessionI
   }
 }
 
-/** A task of the person for the Needs you feed (`task_ready`). */
-export interface NeedsYouTaskFact {
-  taskId: string;
-  title: string;
-  summary: string | null;
-  sessionId: string | null;
-  agentName: string;
-  /** When it became ready (its run settled), or its last update. */
-  readyAt: Date;
-  doneAt: Date | null;
-}
-
-const needsYouFactOf = (entry: LoadedTask): NeedsYouTaskFact => ({
-  taskId: entry.task.taskId,
-  title: entry.task.title,
-  summary: taskSummaryOf(entry.run?.report),
-  sessionId: entry.task.sessionId,
-  agentName: entry.agentName,
-  readyAt: entry.run?.finishedAt ?? entry.task.updatedAt,
-  doneAt: entry.task.doneAt,
-});
-
-/**
- * The person's chats in the workspace with a Bot they may use now: the same scope as the task
- * routes (`chatScopeOf`), so the feed never lists a task the person cannot open or close.
- */
-async function personChatIds(project: ProjectRow, userId: string, iam: Actor): Promise<string[]> {
-  const actor: BotActor = { userId, iam, mayWriteAgents: false, sessionId: null, sessionBound: false };
-  return (await chatScopeOf(project, actor, null)).chatIds;
-}
-
-/**
- * The person's open tasks whose status is `ready_for_review` (Needs you, `task_ready`). A task with
- * an open ask is `needs_you` and reaches the feed through that ask instead. At most 200. `iam`: the
- * request's actor, for the agent gate of the Bots.
- */
-export async function readyBotTasksOf(project: ProjectRow, userId: string, iam: Actor): Promise<NeedsYouTaskFact[]> {
-  const chatIds = await personChatIds(project, userId, iam);
-  const open = await loadTasks(chatIds, and(eq(agentChatTasks.state, 'started'), eq(agentChatRuns.status, 'done')), BOT_TASK_LIMITS.list_max);
-  if (open.length === 0) return [];
-  const facts = await loadSessionFacts(project, open.map((entry) => entry.task.sessionId).filter((id): id is string => !!id));
-  return open.filter((entry) => serializeTask(entry, facts).status === 'ready_for_review').map(needsYouFactOf);
-}
-
-/** The person's tasks marked done since `since` (Needs you `resolved_today`), newest first, at most `limit`. */
-export async function doneBotTasksSince(project: ProjectRow, userId: string, iam: Actor, since: Date, limit: number): Promise<NeedsYouTaskFact[]> {
-  const chatIds = await personChatIds(project, userId, iam);
-  const done = await loadTasks(chatIds, and(eq(agentChatTasks.state, 'done'), gte(agentChatTasks.doneAt, since)), limit);
-  return done.map(needsYouFactOf);
-}

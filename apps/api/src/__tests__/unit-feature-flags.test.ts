@@ -218,6 +218,12 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     expect(resolveFeatureFlag({ experimental: { sidebar_rail: false } }, 'sidebar_rail')).toBe(false);
   });
 
+  test('review_outcome is on by default and enforced on its routes; a stored false turns it off', () => {
+    expect(findCatalogFlag('review_outcome')).toMatchObject({ enabled: true, default_enabled: true, wip: false });
+    expect(resolveFeatureFlag({}, 'review_outcome')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { review_outcome: false } }, 'review_outcome')).toBe(false);
+  });
+
   test('review_automation is an experimental, explicit opt-in flag enforced by its jobs: off by default, a stored true turns it on', () => {
     expect(findCatalogFlag('review_automation')).toMatchObject({
       name: 'Review reminders',
@@ -460,7 +466,7 @@ describe('buildFeatureFlagCatalog', () => {
  * break (d) and take the operator lever with it.
  */
 describe('catalogHidden', () => {
-  test('six flags are hidden today: hiding one is a dated, reviewed decision', () => {
+  test('eight flags are hidden today: hiding one is a dated, reviewed decision', () => {
     // `apps` graduated (2026-10-14), `session_log` (2026-10-22), `session_log_restore` (2026-11-05),
     // `workspace_volume` (2026-11-23) and `meta_agent` was removed (2026-11-02): none is a flag.
     // The Config Volume Plan adds `config_volume`, `change_request_automerge` and
@@ -470,7 +476,10 @@ describe('catalogHidden', () => {
     // managed agents are experimental.
     // Kortix core v2 hides the legacy `channels` (2026-12-15): Settings offers one switch, `kortix_v2_ux`;
     // `channels` is deleted with Spaces.
-    expect([...HIDDEN_KEYS].sort()).toEqual(['change_request_automerge', 'change_request_lifecycle', 'channels', 'config_volume', 'managed_pi', 'path_access']);
+    // Memory v2 (KRTX-5903, 2026-12-22) is operator-only during rollout.
+    // The One Tree Plan adds `config_one_tree` (2026-12-23): operator-only until its last phase makes it
+    // the behavior of `config_volume`.
+    expect([...HIDDEN_KEYS].sort()).toEqual(['change_request_automerge', 'change_request_lifecycle', 'channels', 'config_one_tree', 'config_volume', 'managed_pi', 'memory_v2', 'path_access']);
   });
 
   for (const key of HIDDEN_KEYS) {
@@ -860,6 +869,17 @@ describe("kortix_v2_ux: one switch for the v2 UX; off equals today's product (Ko
     expect(RENAMED_FROM.kortix_v2_ux).toEqual(['kortix_bot']);
   });
 
+  test('sidebar_rail is its own switch: neither flag changes the other', () => {
+    for (const v2 of [undefined, false, true]) {
+      for (const rail of [undefined, false, true]) {
+        const experimental = { ...(v2 === undefined ? {} : { kortix_v2_ux: v2 }), ...(rail === undefined ? {} : { sidebar_rail: rail }) };
+        const resolved = resolveFeatureFlags({ experimental });
+        expect([v2, rail, resolved.kortix_v2_ux, resolved.sidebar_rail]).toEqual([v2, rail, v2 === true, rail === true]);
+      }
+    }
+    expect(featureFlagWriteKey('sidebar_rail')).toBe('sidebar_rail');
+  });
+
   test('channels: a project admin may turn it off or reset it; only an operator turns it on', () => {
     expect(isOperatorOnlyFeatureFlag('channels', true)).toBe(true);
     expect(isOperatorOnlyFeatureFlag('channels', false)).toBe(false);
@@ -921,7 +941,7 @@ describe('experimental flags (Marko, 2026-12-04)', () => {
 
   test('a listed flag that is not experimental is on by default for every project', () => {
     const notExperimental = listed.filter((f) => !f.wip);
-    expect(notExperimental.map((f) => f.key).sort()).toEqual(['reminders', 'shared_drives']);
+    expect(notExperimental.map((f) => f.key).sort()).toEqual(['reminders', 'review_outcome', 'shared_drives']);
     for (const f of notExperimental) expect(f.platformDefault()).toBe(true);
   });
 

@@ -8,10 +8,9 @@
  *   an hour away) is due at once, and the next tick exports.
  * - The first export to a branch starts after the volume's newest import:
  *   the versions before it, an older import included, never reach the branch.
- * - Off: the switch waits for the job to export the versions git lacks, so
- *   main holds every version made while on. A workspace with no repository
- *   switches at once, and an export the job could not land does not hold the
- *   switch.
+ * - Off: the switch sends the versions git lacks itself, so main holds every
+ *   version made while on. A workspace with no repository switches at once,
+ *   and a repository that cannot take them refuses the switch.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
@@ -49,32 +48,30 @@ async function flagOf(projectId: string): Promise<boolean> {
 
 describe('the config_volume switch', () => {
   test('on: a workspace whose export skipped with flag_off is due at once, and the next tick exports', async () => {
-    const w = await workspace(THREE, { flag: false });
+    const w = await workspace([{}, { ...BASE }], { flag: false, gitFiles: BASE });
+    fake.onBehalfOf.set(v(1), IMPORT);
     const seed = tipOf(w.bare);
     await runConfigGitExportTick(new Date());
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'skipped', lastErrorCode: 'flag_off' });
     await writeProjectFeatureFlag(w.projectId, 'config_volume', true, { operatorChecked: true });
     await toggleEffectsSettled();
+    const latest = fake.land(w.volumeId, { ...BASE, 'agents/writer.md': 'You write well.\n' });
+    await setHead(w.projectId, latest);
     // The skip's wait (10 minutes) has not passed: only the switch makes the workspace due.
     await runConfigGitExportTick(new Date());
-    expect(log(w.bare, 'main', 4).map((c) => trailerOf(c.body))).toEqual([v(3), v(2), v(1), undefined]);
-    expect(log(w.bare, 'main', 4)[3]!.sha).toBe(seed);
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(3) });
+    expect(log(w.bare, 'main', 4).map((c) => trailerOf(c.body))).toEqual([latest, undefined]);
+    expect(log(w.bare, 'main', 4)[1]!.sha).toBe(seed);
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: latest });
   });
 
-  test('off: the switch waits for the job to export what git lacks; main then holds every version made while on', async () => {
+  test('off: the switch exports what git lacks; main then holds every version made while on', async () => {
     const w = await workspace(THREE);
     await runConfigGitExportTick(new Date());
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v(3));
     // A version made while on, which no tick has exported yet.
     const latest = fake.land(w.volumeId, { ...BASE, 'agents/writer.md': 'You write best.\n' });
     await setHead(w.projectId, latest);
-    const switching = writeProjectFeatureFlag(w.projectId, 'config_volume', false, { operatorChecked: true });
-    // The switch waits: the flag is still on while the job's tick exports.
-    expect(await Promise.race([switching.then(() => 'switched'), Bun.sleep(700).then(() => 'waits')])).toBe('waits');
-    expect(await flagOf(w.projectId)).toBe(true);
-    await runConfigGitExportTick(new Date());
-    await switching;
+    await writeProjectFeatureFlag(w.projectId, 'config_volume', false, { operatorChecked: true });
     expect(await flagOf(w.projectId)).toBe(false);
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(latest);
     expect(fileAt(w.bare, 'main', 'agents/writer.md').toString()).toBe('You write best.\n');
@@ -88,16 +85,14 @@ describe('the config_volume switch', () => {
     expect(await flagOf(w.projectId)).toBe(false);
   });
 
-  test('off: an export the job could not land does not hold the switch; the status keeps the failure', async () => {
+  test('off: a repository that cannot take the versions refuses the switch, unless the operator leaves them behind', async () => {
     const w = await workspace(THREE);
     await db.update(projects).set({ repoUrl: join(root, 'missing.git') }).where(eq(projects.projectId, w.projectId));
-    const switching = writeProjectFeatureFlag(w.projectId, 'config_volume', false, { operatorChecked: true });
-    await runConfigGitExportTick(new Date());
-    const looked = Date.now();
-    await switching;
-    expect(Date.now() - looked).toBeLessThan(3_000);
+    const refused = await writeProjectFeatureFlag(w.projectId, 'config_volume', false, { operatorChecked: true }).then(() => null, (err: unknown) => err);
+    expect(refused).toMatchObject({ code: 'config_off_not_in_git', status: 409 });
+    expect(await flagOf(w.projectId)).toBe(true);
+    await writeProjectFeatureFlag(w.projectId, 'config_volume', false, { operatorChecked: true, configOff: { leaveBehind: true } });
     expect(await flagOf(w.projectId)).toBe(false);
-    expect((await statusOf(w.projectId))?.status).not.toBe('ok');
   });
 });
 

@@ -1,6 +1,10 @@
 'use client';
 
-import { useRequestDemo } from '@/features/contact/request-demo-provider';
+import {
+  isWorkingSessionPath,
+  useWorkingSessionCopy,
+  useWorkingSessionHref,
+} from '@/features/contact/working-session-copy';
 import { DitherField } from '@/features/marketing/kit/dither-field';
 import { cn } from '@kortix/ui';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
@@ -35,8 +39,10 @@ export function CtaSection({ content }: { content?: CtaContent } = {}) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const { cta } = getLocalizedLandingContent(tI18nComplete);
   const { user } = useAuth();
-  const openDemo = useRequestDemo();
-  const override = footerCtaFor(usePathname() ?? '/', tI18nComplete);
+  const working = useWorkingSessionCopy();
+  const workingSessionHref = useWorkingSessionHref();
+  const pathname = usePathname() ?? '/';
+  const override = footerCtaFor(pathname, tI18nComplete);
 
   // `latestProjectPath` reads document.cookie, which the server pass cannot
   // see. Seeding with `/signup` keeps both passes identical and lets the row be a
@@ -52,6 +58,8 @@ export function CtaSection({ content }: { content?: CtaContent } = {}) {
     const href = latestProjectPath(user.id);
     setLaunchHref((prev) => (prev === href ? prev : href));
   });
+
+  if (!content && isWorkingSessionPath(pathname)) return null;
 
   const title = content?.title ?? override?.title ?? cta.title;
   const subtitle = content?.subtitle ?? override?.subtitle ?? cta.subtitle;
@@ -86,25 +94,17 @@ export function CtaSection({ content }: { content?: CtaContent } = {}) {
     </>
   ) : (
     <>
-            <MarketingButton
-              variant="primary"
-              size="md"
-              className="hit-area-y-1 w-full sm:w-auto sm:min-w-36"
-              asChild
-            >
-              <HoverPrefetchLink href={launchHref} prefetch onClick={trackCtaSignup}>
-                {cta.ctaPrimary}
-                <ArrowRightIcon />
-              </HoverPrefetchLink>
-            </MarketingButton>
-            <MarketingButton
-              variant="secondary"
-              size="md"
-              className="hit-area-y-1 w-full sm:w-auto sm:min-w-36"
-              onClick={() => openDemo({ source: 'footer-cta' })}
-            >
-              {cta.ctaSecondary}
-            </MarketingButton>
+      <MarketingButton size="md" className="hit-area-y-1 w-full sm:w-auto sm:min-w-36" asChild>
+        <HoverPrefetchLink href={workingSessionHref}>
+          {working('cta')}
+          <ArrowRightIcon />
+        </HoverPrefetchLink>
+      </MarketingButton>
+      <MarketingButton variant="secondary" size="md" className="hit-area-y-1 w-full sm:w-auto sm:min-w-36" asChild>
+        <HoverPrefetchLink href={launchHref} prefetch onClick={trackCtaSignup}>
+          {cta.ctaPrimary}
+        </HoverPrefetchLink>
+      </MarketingButton>
     </>
   );
 

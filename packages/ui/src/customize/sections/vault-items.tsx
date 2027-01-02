@@ -10,7 +10,7 @@ import {
 } from '@phosphor-icons/react';
 import { ConnectorApprovalPendingError, runConnector, type Connection } from '@kortix/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { UiLink as Link } from '../../providers/ui-provider';
 import { connectorHref } from '../connectors/connector-routes';
@@ -54,12 +54,24 @@ export function VaultItemsSection({
   slug,
   vaults,
   disabled,
+  title,
+  emptyText,
+  control,
+  startAdding = false,
 }: {
   projectId: string;
   slug: string;
   /** The vault accounts this person may use. */
   vaults: readonly Connection[];
   disabled?: boolean;
+  /** An agent's settings: its own heading, with no help button. */
+  title?: string;
+  /** One quiet line for an empty list, in place of the drawing. */
+  emptyText?: string;
+  /** Drawn after Add in the heading. */
+  control?: ReactNode;
+  /** Open the add dialog at once: the vault was made for this login. */
+  startAdding?: boolean;
 }) {
   const t = useTranslations('connectorPages');
   const queryClient = useQueryClient();
@@ -77,7 +89,7 @@ export function VaultItemsSection({
   const items = itemsQuery.data?.items ?? [];
 
   /** The dialog: closed, adding (null) or changing an item. */
-  const [dialog, setDialog] = useState<{ item: VaultItemView | null } | null>(null);
+  const [dialog, setDialog] = useState<{ item: VaultItemView | null } | null>(startAdding ? { item: null } : null);
   const [removeTarget, setRemoveTarget] = useState<VaultItemView | null>(null);
 
   const remove = useMutation({
@@ -97,19 +109,24 @@ export function VaultItemsSection({
     <section className="space-y-3" data-testid="vault-items">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1">
-          <Label>{t('vaultItemsTitle')}</Label>
-          <Hint label={t('vaultDescription')}>
-            <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('vaultDescription')}>
-              <InfoIcon className="size-4" />
-            </Button>
-          </Hint>
+          <Label>{title ?? t('vaultItemsTitle')}</Label>
+          {title ? null : (
+            <Hint label={t('vaultDescription')}>
+              <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('vaultDescription')}>
+                <InfoIcon className="size-4" />
+              </Button>
+            </Hint>
+          )}
         </div>
-        {vault ? (
-          <Button variant="outline" onClick={() => setDialog({ item: null })} disabled={disabled}>
-            <Plus className="size-4" />
-            {t('vaultAddLogin')}
-          </Button>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-3">
+          {vault ? (
+            <Button variant="outline" onClick={() => setDialog({ item: null })} disabled={disabled}>
+              <Plus className="size-4" />
+              {t('vaultAddLogin')}
+            </Button>
+          ) : null}
+          {control}
+        </div>
       </div>
 
       {!vault ? (
@@ -144,7 +161,7 @@ export function VaultItemsSection({
               action={<Button variant="outline" onClick={() => void itemsQuery.refetch()}>{t('vaultRetry')}</Button>}
             />
           ) : items.length === 0 ? (
-            <EmptyState size="sm" icon={Key} title={t('vaultEmpty', { vault: vault.label })} />
+            emptyText ? <p className="text-muted-foreground text-sm">{emptyText}</p> : <EmptyState size="sm" icon={Key} title={t('vaultEmpty', { vault: vault.label })} />
           ) : (
             <ul className="bg-popover divide-border divide-y rounded-lg border">
               {items.map((item) => (

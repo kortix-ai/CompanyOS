@@ -47,6 +47,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { decryptAccountSecret, encryptAccountSecret } from '../../secrets/account-resource';
 import { OPENCODE_CONSOLE_PROVIDERS, parseOpencodeLogin } from '../../llm-gateway/credentials/opencode-console';
+import { parseGooglePlanLogin } from '../../llm-gateway/credentials/google-plan';
 import { db } from '../../shared/db';
 import { pendingPrincipalId } from '../../iam/actor';
 import { logger } from '../../lib/logger';
@@ -289,10 +290,13 @@ async function copyDirectory(tx: TransferTx, projectId: string, fromAccountId: s
  * (`codex`/`CODEX_AUTH_JSON`) or an OpenCode Console login (the OpenCode key
  * secret holding an OAuth login instead of an API key). Two accounts holding
  * one such row would each refresh it, and the first refresh kills the other
- * copy (`refresh_token_reused`). A plain API key is static and is copied.
+ * copy (`refresh_token_reused`). A Google AI Ultra plan login (the Gemini key
+ * secret holding a login) is handled the same way: Google may rotate its
+ * refresh token. A plain API key is static and is copied.
  */
 export function isRotatingLogin(row: { provider_id: string | null; name: string }, plaintext: string): boolean {
   if (row.provider_id === 'codex' && row.name === 'CODEX_AUTH_JSON') return true;
+  if (row.provider_id === 'google') return parseGooglePlanLogin(plaintext) !== null;
   return Boolean(row.provider_id && OPENCODE_CONSOLE_PROVIDERS[row.provider_id] && parseOpencodeLogin(plaintext));
 }
 
@@ -398,7 +402,7 @@ export async function countRotatingLogins(accountId: string): Promise<number> {
   const rows = await db.execute<{ value_enc: string; provider_id: string | null; name: string }>(sql`
     SELECT value_enc, provider_id, name FROM kortix.account_secret_resources
      WHERE account_id = ${accountId} AND project_id IS NULL
-       AND provider_id IN (${sql.join(['codex', ...Object.keys(OPENCODE_CONSOLE_PROVIDERS)].map((id) => sql`${id}`), sql`, `)})`);
+       AND provider_id IN (${sql.join(['codex', 'google', ...Object.keys(OPENCODE_CONSOLE_PROVIDERS)].map((id) => sql`${id}`), sql`, `)})`);
   let n = 0;
   for (const row of rows) {
     try {

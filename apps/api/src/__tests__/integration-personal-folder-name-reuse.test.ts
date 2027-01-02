@@ -27,7 +27,7 @@ import { insertIntoView } from './helpers/compat-views';
 
 /** The fake volume: every path a write stored; a folder exists when a stored path is in it. */
 const stored = new Map<string, string>();
-/** Path prefixes whose stat fails with a storage error, and how often each was asked. */
+/** Folders whose stat (the folder or a path in it) fails with a storage error, and how often each was asked. */
 const outages = new Map<string, number>();
 /** Path prefixes the volume reports as existing folders (a crowded name). */
 const crowded = new Set<string>();
@@ -50,7 +50,8 @@ mock.module('../drives/volumes', () => ({
   statVolumeFile: async (_v: string, path: string) => {
     // A storage outage for one handle: Platinum answers 503 (the volumes module's DriveStorageError).
     for (const [prefix, asked] of outages) {
-      if (!path.startsWith(prefix)) continue;
+      // The folder itself or a path in it; `/Users/<handle>~<id>`, the fallback folder, is another folder.
+      if (path !== prefix && !path.startsWith(`${prefix}/`)) continue;
       outages.set(prefix, asked + 1);
       throw new realVolumes.DriveStorageError(503, 'Drive storage is unavailable, try again shortly', 'unavailable');
     }

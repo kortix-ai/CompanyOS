@@ -199,7 +199,7 @@ describe('view mode: a session keeps the config API at its level; git and worksp
     expect([fx.headOf(w), fx.fileAtHead(w, 'memory/notes.md')]).toEqual([head, CONTENT['memory/notes.md']]);
   });
 
-  test('without the rule "Configure other agents", a Files save, move and delete get the push\'s 403 agent_boundary, at any level; the owner still saves', async () => {
+  test('without the rule "Configure other agents", a push, a Files save, move and delete of another agent\'s file are held for a person (202 agent_boundary), never saved; the owner still saves', async () => {
     const w = await workspace(true);
     const files = await filesOf(w);
     const { bearer } = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
@@ -207,12 +207,17 @@ describe('view mode: a session keeps the config API at its level; git and worksp
     for (const { id } of rows) await db.delete(connectorPolicies).where(eq(connectorPolicies.connectorId, id));
     const head = fx.headOf(w);
     const edited = agentFile('b').replace('Synthetic.', 'Edited.');
+    const reasonOf = (r: { status: number; body: Record<string, unknown> }) => [r.status, r.body.held, (r.body.reason as { code?: string } | undefined)?.code];
     const pushed = await push(w, bearer.token, 'agents/b.yaml', edited);
-    expect([pushed.status, pushed.body.code, pushed.body.operation]).toEqual([403, 'agent_boundary', 'config.changes.create']);
+    expect(reasonOf(pushed), JSON.stringify(pushed.body)).toEqual([202, true, 'agent_boundary']);
     const saved = await files(bearer.token, 'PUT', at('/Config/agents/b.yaml'), edited);
-    expect([saved.status, saved.body]).toEqual([403, pushed.body]);
-    expect((await files(bearer.token, 'DELETE', `files?path=${encodeURIComponent('/Config/agents/b.yaml')}`)).body.code).toBe('agent_boundary');
-    expect((await files(bearer.token, 'POST', 'files/move', undefined, { from: '/Config/agents/b.yaml', to: '/Config/agents/c.yaml' })).body.code).toBe('agent_boundary');
+    expect(reasonOf(saved), JSON.stringify(saved.body)).toEqual([202, true, 'agent_boundary']);
+    const removed = await files(bearer.token, 'DELETE', `files?path=${encodeURIComponent('/Config/agents/b.yaml')}`);
+    // Removing an agent file takes manage there too: the level's reason is the one the held change names.
+    expect(reasonOf(removed), JSON.stringify(removed.body)).toEqual([202, true, 'config_level_insufficient']);
+    const moved = await files(bearer.token, 'POST', 'files/move', undefined, { from: '/Config/agents/b.yaml', to: '/Config/agents/c.yaml' });
+    expect([moved.status, moved.body.code], JSON.stringify(moved.body)).not.toEqual([403, 'agent_boundary']);
+    expect(moved.status).not.toBe(200);
     expect(fx.headOf(w)).toBe(head);
     expect((await files(w.token, 'PUT', at('/Config/agents/b.yaml'), edited)).status).toBe(200);
   });

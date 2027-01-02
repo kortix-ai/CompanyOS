@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * /workspaces/[id]/admin/<section> — Workspace settings, the one settings
+ * /workspaces/[id]/settings/<section> — Workspace settings, the one settings
  * surface per workspace (Workspaces ux.md section 4).
  *
  * One page, one rail in four groups (`WORKSPACE_SETTINGS_GROUPS`):
@@ -56,7 +56,9 @@ import {
 import { Skeleton } from '../../primitives/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { UiLink as Link, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
+import { useGitSectionDescription } from '../../customize/sections/view/git-section-copy';
 import { CapabilitiesSkeleton, SettingsRowsSkeleton } from '../../customize/shared/capability-skeleton';
+import { ProjectFilesSkeleton } from '../layout/project-files-skeleton';
 
 import { EmbeddedAccountHubProvider } from '../../internal/account-hub/account-hub-location';
 import { AccountHubSheetProvider } from '../../internal/account-hub/hub-sheet';
@@ -86,6 +88,8 @@ import {
   isSettingsPageKey,
   isSimpleOnlySection,
   isWideSettingsPage,
+  GIT_LOCAL_SECTION,
+  GIT_PEOPLE_SECTION,
   OAUTH_SECTION,
   parseSettingsSection,
   resolveSettingsTarget,
@@ -95,6 +99,7 @@ import {
   WORKSPACES_SECTION,
   type SettingsSectionKey,
 } from './simple-settings';
+import type { GitViewPart } from '../../customize/sections/view/git-view';
 import type { SettingsTab } from '../../customize/settings/settings-tabs';
 
 import { buildProjectAdminNav } from './project-admin-nav';
@@ -125,7 +130,7 @@ export {
 } from '../../customize/project-settings/project-admin-sections';
 
 /** `slot`: General renders it after the name and icon, before its Danger zone. */
-type SectionPage = ComponentType<{ projectId: string; slot?: ReactNode }>;
+type SectionPage = ComponentType<{ projectId: string; slot?: ReactNode; gitPart?: GitViewPart }>;
 
 /**
  * An account pane of the host (`apps/web` renders the account hub's panes).
@@ -155,6 +160,13 @@ export type AccountPanePart = 'oauth' | 'workspaces';
 const ACCOUNT_PART_SECTIONS: Readonly<Record<string, { tab: AccountSection; part: AccountPanePart }>> = {
   [OAUTH_SECTION]: { tab: 'tokens', part: 'oauth' },
   [WORKSPACES_SECTION]: { tab: 'members', part: 'workspaces' },
+};
+
+/** The parts of Git that are a tab of their own on the settings page. */
+const GIT_PART: Readonly<Record<string, GitViewPart>> = {
+  git: 'repository',
+  [GIT_PEOPLE_SECTION]: 'people',
+  [GIT_LOCAL_SECTION]: 'local',
 };
 
 /** A Workspace settings section, not a Personal or a settings-page-only one. */
@@ -233,15 +245,16 @@ const SETTINGS_PAGES: Record<ProjectAdminSettingsKey, SectionPage> = {
   }),
   git: lazyPage(ADMIN_SETTINGS_LOADERS.git, (m) => {
     const { GitView } = m;
-    return function GitSection({ projectId }) {
+    return function GitSection({ projectId, gitPart }) {
       const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+      const description = useGitSectionDescription(projectId);
       return (
         <div className="mx-auto w-full max-w-2xl space-y-8">
           <SettingsPageHeader
             title={tI18nComplete.raw('text95ddc9c4dfd3')}
-            description={tI18nComplete.raw('texte0d7209f4c07')}
+            description={gitPart ? undefined : description}
           />
-          <GitView projectId={projectId} />
+          <GitView projectId={projectId} part={gitPart} />
         </div>
       );
     };
@@ -514,7 +527,7 @@ export function ProjectAdminDashboard({
   // them under the title (`SettingsPageTabsProvider`). One tab draws none.
   const tabsNode = useMemo(
     () =>
-      pageMode && activePage && active && activePage.tabs.length > 1 ? (
+      pageMode && !content && activePage && active && activePage.tabs.length > 1 ? (
         <SettingsPageTabStrip
           projectId={projectId}
           page={activePage}
@@ -522,7 +535,7 @@ export function ProjectAdminDashboard({
           onWarm={(key) => prefetchAdminSection(queryClient, projectId, key)}
         />
       ) : null,
-    [pageMode, activePage, active, projectId, queryClient],
+    [pageMode, content, activePage, active, projectId, queryClient],
   );
   const pageTabs = useSettingsPageTabsValue(tabsNode);
 
@@ -557,8 +570,11 @@ export function ProjectAdminDashboard({
 
   const personalTab = activeRow?.personalTab;
   const PersonalPage = personalTab ? hostSections.personal : undefined;
-  const ProjectPage =
-    !isAdminSection(active) || isWorkspaceAccountSection(active)
+  const gitPart = pageMode && active ? GIT_PART[active] : undefined;
+  // One component for the three Git tabs, so a tab change keeps the page mounted.
+  const ProjectPage = gitPart
+    ? SETTINGS_PAGES.git
+    : !isAdminSection(active) || isWorkspaceAccountSection(active)
       ? null
       : isProjectAdminResource(active)
         ? (RESOURCE_PAGES[active] ?? hostSections[active as 'apps'] ?? null)
@@ -657,7 +673,9 @@ export function ProjectAdminDashboard({
               <Suspense
                 key={active}
                 fallback={
-                  pageMode && activePage ? (
+                  active === 'repo' ? (
+                    <ProjectFilesSkeleton settings />
+                  ) : pageMode && activePage ? (
                     <SettingsPageLoading title={activePage.label} columnClass={columnClass} />
                   ) : (
                     <CapabilitiesSkeleton />
@@ -706,7 +724,7 @@ export function ProjectAdminDashboard({
                               <ProjectPage projectId={projectId} slot={companionPane} />
                             ) : (
                               <>
-                                <ProjectPage projectId={projectId} />
+                                <ProjectPage projectId={projectId} gitPart={gitPart} />
                                 {companionPane}
                               </>
                             )}

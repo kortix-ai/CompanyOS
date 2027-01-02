@@ -328,6 +328,7 @@ export async function listInbox(
         triggerSlug: row.triggerSlug,
         kind: row.kind,
         accountId: row.accountId,
+        dedupeKey: row.dedupeKey,
       }),
       read: row.readAt !== null,
       resolved: resolved.has(row.notificationId),

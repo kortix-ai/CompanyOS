@@ -6,7 +6,7 @@ import type { Config as HostConfig } from '@/lib/config/config'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import { logger } from '@/lib/log/logger'
 import { managedSkillsDir } from '@/lib/config/managed-skills-dir'
-import { DEFAULT_MAX_CLOUD_SUBAGENT_DEPTH, DEFAULT_MAX_LIVE_CLOUD_SUBAGENTS } from './cloud-subagent'
+import { DEFAULT_MAX_CLOUD_SUBAGENT_DEPTH } from './cloud-subagent'
 
 /** First backoff of a transient model-error retry (transient-retry.ts): 2, 4, 8, 16, 30 s. */
 const TURN_RETRY_DEFAULT_BASE_MS = 2_000
@@ -49,14 +49,8 @@ const EnvironmentSchema = z.object({
   // The session agent's context handling (`agents.<name>.context`), sent by the API only when it is
   // `summary`: pi's own summary compaction. Absent or invalid: `record` (extensions/context-record.ts: a reset onto the stored session log).
   KORTIX_PI_CONTEXT: z.enum(['record', 'summary']).optional().catch(undefined),
-  // Cloud subagent guardrails (cloud-subagent.ts): children one parent waits on at
-  // once, and the depth a cloud child may still delegate from. Invalid: the default.
-  KORTIX_PI_CLOUD_SUBAGENTS_MAX: z.coerce.number().int().positive().optional().catch(undefined),
+  // Cloud subagent guardrail (cloud-subagent.ts): the depth a cloud child may still delegate from. Invalid: the default.
   KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH: z.coerce.number().int().nonnegative().optional().catch(undefined),
-  // The workflow tool (extensions/workflow.ts): agents one run may start, and how many work at once
-  // (never above KORTIX_PI_CLOUD_SUBAGENTS_MAX). Invalid: the default.
-  KORTIX_WORKFLOW_MAX_AGENTS: z.coerce.number().int().positive().optional().catch(undefined),
-  KORTIX_WORKFLOW_MAX_CONCURRENT: z.coerce.number().int().positive().optional().catch(undefined),
 })
 
 export interface PiEnvironment {
@@ -82,19 +76,9 @@ export interface PiEnvironment {
   piCodemode?: 'off' | 'on' | 'only'
   /** `record`: a full context resets onto the searchable record; `summary`: pi's own compaction. */
   piContext: 'record' | 'summary'
-  /** Cloud children one parent waits on at once. */
-  piCloudSubagentsMax: number
   /** A session at this subagent depth starts no cloud child. */
   piCloudSubagentsMaxDepth: number
-  /** `agent()` calls one workflow run may make. */
-  workflowMaxAgents: number
-  /** Workflow children working at once, before the cloud cap applies. */
-  workflowMaxConcurrent: number
 }
-
-/** Defaults of the workflow limits: Claude Code's size guideline `large` (fewer than 50 agents), 8 at once. */
-export const DEFAULT_WORKFLOW_MAX_AGENTS = 50
-export const DEFAULT_WORKFLOW_MAX_CONCURRENT = 8
 
 /** Stop waits this long for a turn whose tool ignores the abort signal. */
 export const DEFAULT_PI_STOP_SETTLE_MS = 10_000
@@ -119,10 +103,7 @@ export function loadPiEnvironment(env: NodeJS.ProcessEnv): PiEnvironment {
     KORTIX_PI_STOP_SETTLE_MS: env.KORTIX_PI_STOP_SETTLE_MS?.trim() || undefined,
     KORTIX_PI_CODEMODE: env.KORTIX_PI_CODEMODE?.trim() || undefined,
     KORTIX_PI_CONTEXT: env.KORTIX_PI_CONTEXT?.trim() || undefined,
-    KORTIX_PI_CLOUD_SUBAGENTS_MAX: env.KORTIX_PI_CLOUD_SUBAGENTS_MAX?.trim() || undefined,
     KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH: env.KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH?.trim() || undefined,
-    KORTIX_WORKFLOW_MAX_AGENTS: env.KORTIX_WORKFLOW_MAX_AGENTS?.trim() || undefined,
-    KORTIX_WORKFLOW_MAX_CONCURRENT: env.KORTIX_WORKFLOW_MAX_CONCURRENT?.trim() || undefined,
   })
   const noProgressMs = parsed.KORTIX_PI_NO_PROGRESS_MS ?? 10 * 60_000
   return {
@@ -139,10 +120,7 @@ export function loadPiEnvironment(env: NodeJS.ProcessEnv): PiEnvironment {
     piStopSettleMs: parsed.KORTIX_PI_STOP_SETTLE_MS ?? DEFAULT_PI_STOP_SETTLE_MS,
     piCodemode: parsed.KORTIX_PI_CODEMODE,
     piContext: parsed.KORTIX_PI_CONTEXT ?? 'record',
-    piCloudSubagentsMax: parsed.KORTIX_PI_CLOUD_SUBAGENTS_MAX ?? DEFAULT_MAX_LIVE_CLOUD_SUBAGENTS,
     piCloudSubagentsMaxDepth: parsed.KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH ?? DEFAULT_MAX_CLOUD_SUBAGENT_DEPTH,
-    workflowMaxAgents: parsed.KORTIX_WORKFLOW_MAX_AGENTS ?? DEFAULT_WORKFLOW_MAX_AGENTS,
-    workflowMaxConcurrent: parsed.KORTIX_WORKFLOW_MAX_CONCURRENT ?? DEFAULT_WORKFLOW_MAX_CONCURRENT,
   }
 }
 

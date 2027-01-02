@@ -12,7 +12,8 @@
  *      (`KORTIX_TOKEN` + `KORTIX_PROJECT_ID`).
  */
 import type { ConnectorCallResult, Kortix } from '@kortix/sdk';
-import type { Auth } from '../api/auth.ts';
+import { loadEnvAuth, type Auth } from '../api/auth.ts';
+import { sandboxEnvValue } from '../api/sandbox-env.ts';
 import { type ApiClient } from '../api/client.ts';
 import { kortixFromAuth } from '../api/sdk.ts';
 import { resolveProjectContext } from '../command-helpers.ts';
@@ -25,16 +26,10 @@ import { CliError, stringValue } from './io.ts';
  * credentials → the injected env token → the active host; project: `--project`
  * → the link → `KORTIX_PROJECT_ID` → the host default).
  *
- * That sameness IS the fix (KRTX-2529): the gateway face used to pin auth to
- * the injected env token and the project to `KORTIX_PROJECT_ID`, so inside a
- * directory linked to a non-session project, `connectors call denies-connector
- * ls` answered as the sandbox session ("active") while `connectors ls`
- * answered as the link ("no connector") — two faces, two answers. Resolving
- * through the one function the admin face uses makes a disagreement
- * impossible: a link (or `--host`) supplies BOTH the project and the
- * credential that can act on it, and a session with no link keeps the
- * injected env identity (KRTX-1705), now via resolveProjectAuth's env
- * fallback.
+ * Both faces share the same credential/workspace pair (KRTX-2529). A link
+ * with stored host credentials can select a non-session workspace. When
+ * resolution uses the injected session credential instead, its workspace
+ * stays pinned to KORTIX_PROJECT_ID, regardless of checkout or ambient alias.
  */
 export async function connectorContext(
   projectOverride?: string,
@@ -46,6 +41,24 @@ export async function connectorContext(
       'no workspace context — run `kortix login`, then `kortix workspaces link` (or pass --project / --host).',
       'NO_PROJECT_CONTEXT',
     );
+  }
+  // A checkout can select another workspace, but cannot change the workspace
+  // delegated to an injected session credential. Separately authenticated hosts
+  // keep their own context; never retry a refused call with another identity.
+  const sessionAuth = loadEnvAuth();
+  if (
+    process.env.KORTIX_SESSION_ID &&
+    sessionAuth?.token === ctx.auth.token &&
+    sessionAuth.api_base === ctx.auth.api_base
+  ) {
+    const workspace = sandboxEnvValue('KORTIX_PROJECT_ID');
+    if (!workspace || (projectOverride && projectOverride !== workspace)) {
+      throw new CliError(
+        'The session credential can only call connectors in its own workspace. Use --host with separately authenticated credentials for another workspace.',
+        'SESSION_WORKSPACE_MISMATCH',
+      );
+    }
+    return { ...ctx, projectId: workspace };
   }
   return ctx;
 }

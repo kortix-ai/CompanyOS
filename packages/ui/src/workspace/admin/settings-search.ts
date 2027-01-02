@@ -42,7 +42,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     id: 'general-pause-triggers',
     section: 'general',
     label: 'Pause all triggers',
-    keywords: 'stop disable schedules loops webhooks automations',
+    keywords: 'stop disable schedules loops events webhooks automations',
   },
   { id: 'general-workspace-id', section: 'general', label: 'Workspace ID', keywords: 'uuid cli api identifier copy' },
 
@@ -287,7 +287,9 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   { id: 'sandbox-build-log', section: 'sandbox', label: 'Build log', keywords: 'snapshot image build logs' },
 
-  // Git
+  // Code, and Git: one Repository page until 2026-12-22, so its old name still finds both.
+  { id: 'code-files', section: 'repo', label: 'Repository files', keywords: 'repo browse source code kortix.yaml', find: null },
+  { id: 'git-repository', section: 'git', label: 'Repository', keywords: 'repo github gitlab base branch manifest migrate' },
   {
     id: 'git-client',
     section: 'git',
@@ -502,12 +504,15 @@ const SIGN_IN_ENTRY_IDS: ReadonlySet<string> = new Set([
 
 /**
  * Entries that live in another place on the settings page:
- * Danger zone closes General, OAuth apps is a tab of Keys and secrets.
+ * Danger zone closes General, OAuth apps is a tab of API keys.
  */
 const SIMPLE_ENTRY_SECTIONS: Readonly<Record<string, string>> = {
   'danger-leave': 'general',
   'danger-delete': 'general',
   'api-keys-oauth': 'oauth',
+  'git-access': 'git-people',
+  'git-local': 'git-local',
+  'git-client': 'git-local',
 };
 
 /**

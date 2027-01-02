@@ -5,7 +5,7 @@ import { createScopedKortix } from '@kortix/sdk/server';
 import { settleWithin } from '@/lib/deadline';
 import { getServerPublicEnv } from '@/lib/public-env-server';
 import { createClient } from '@/lib/supabase/server';
-import { sessionTabTitle, sessionTabTitleFromSession } from '@kortix/ui/session/status/session-tab-title';
+import { agentTabTitle, sessionTabTitle, sessionTabTitleFromSession } from '@kortix/ui/session/status/session-tab-title';
 
 /**
  * Resolve the session tab title on the SERVER, for the route's
@@ -38,7 +38,23 @@ export async function resolveSessionTabTitle(
   projectId: string,
   sessionId: string,
 ): Promise<string> {
-  const unavailable = sessionTabTitle(null);
+  // `showErrors: false` — a 404 here is a normal outcome (deleted session,
+  // wrong project), not something to surface as a toast on the server.
+  return sessionTabTitleFromSession(
+    await readForTabTitle((kortix) => kortix.session(projectId, sessionId).get({ showErrors: false })),
+  );
+}
+
+/** The tab title of an Agent's page, `/workspaces/<id>/agent/<slug>`. */
+export async function resolveAgentTabTitle(projectId: string, agentSlug: string): Promise<string> {
+  const agent = await readForTabTitle((kortix) => kortix.project(projectId).bots.get(agentSlug));
+  return agentTabTitle(agent?.name);
+}
+
+/** What `read` answers as the signed-in person, or null: signed out, refused, or slower than the budget. */
+async function readForTabTitle<T>(
+  read: (kortix: ReturnType<typeof createScopedKortix>) => Promise<T>,
+): Promise<T | null> {
   try {
     const supabase = await createClient();
     const {
@@ -47,27 +63,18 @@ export async function resolveSessionTabTitle(
     const accessToken = auth?.access_token;
     // Signed out: the route itself redirects to /auth, so there is no session
     // to name. Do not guess.
-    if (!accessToken) return unavailable;
+    if (!accessToken) return null;
 
     const backendUrl = getServerPublicEnv().BACKEND_URL;
-    if (!backendUrl) return unavailable;
+    if (!backendUrl) return null;
 
     // Scoped, never the process-global client: two users' metadata requests can
     // be in flight at once, and a global token would let one adopt the other's
     // identity. See packages/sdk/src/node/server.ts.
     const kortix = createScopedKortix({ backendUrl, getToken: async () => accessToken });
 
-    const session = await settleWithin(
-      // `showErrors: false` — a 404 here is a normal outcome (deleted session,
-      // wrong project), not something to surface as a toast on the server.
-      kortix.session(projectId, sessionId).get({ showErrors: false }),
-      TITLE_BUDGET_MS,
-      () => null,
-    );
-    if (!session) return unavailable;
-
-    return sessionTabTitleFromSession(session);
+    return await settleWithin<T | null>(read(kortix), TITLE_BUDGET_MS, () => null);
   } catch {
-    return unavailable;
+    return null;
   }
 }

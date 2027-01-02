@@ -582,12 +582,19 @@ describe('"Can list" (AD82) and read through an agent (AD83)', () => {
   });
 
   test('roots that take no general access never list', () => {
-    for (const path of ['/Users/ana', '/Project/notes.md', '/Agents/sales', '/Bots/b1', '/Config/agents', '/Spaces/s1', '/Company', '/Company/Channels/general/Memory']) {
+    for (const path of ['/Users/ana', '/Agents/sales', '/Bots/b1', '/Config/agents', '/Spaces/s1', '/Company', '/Company/Channels/general/Memory']) {
       expect(generalListFolder(path)).toBe(false);
       expect(folderListed(path, [{ path }], on)).toBe(false);
     }
     expect(generalListFolder('/Sales')).toBe(true);
     expect(generalListFolder('/')).toBe(false);
+  });
+
+  test('AD98: the project folder takes a "Can list" row like any folder', () => {
+    for (const path of ['/Project', '/Project/Apps/storefront']) {
+      expect(generalListFolder(path)).toBe(true);
+      expect(folderListed(path, [{ path }], on)).toBe(true);
+    }
   });
 
   test('AD83: an agent’s write grant reaches a person who may use the agent at read only', () => {

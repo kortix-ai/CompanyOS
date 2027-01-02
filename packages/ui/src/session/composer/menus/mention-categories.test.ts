@@ -3,11 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import { availableMentionCategories, categoryTrigger, parseMentionQuery } from './mention-categories';
 import { buildMentionSections } from './menu-items';
 
-const all = availableMentionCategories({ space: false, drive: true, project: true });
+const all = availableMentionCategories({ space: false, drive: true, project: true, goals: true });
 
 describe('mention categories', () => {
   test('a composer with Drive and a project offers every category', () => {
-    expect(all).toEqual(['files', 'drive', 'skills', 'artifacts', 'apps', 'review', 'sessions', 'agents', 'people']);
+    expect(all).toEqual(['files', 'drive', 'skills', 'artifacts', 'apps', 'goals', 'review', 'sessions', 'agents', 'people']);
   });
 
   test('no Drive and no project drops Drive, artifacts, Apps and People', () => {
@@ -17,6 +17,10 @@ describe('mention categories', () => {
       'sessions',
       'agents',
     ]);
+  });
+
+  test('Goals are offered only where the workspace has them on', () => {
+    expect(availableMentionCategories({ space: false, drive: true, project: true })).not.toContain('goals');
   });
 
   test('`files:read` scopes to files and searches the rest', () => {
@@ -79,7 +83,7 @@ describe('buildMentionSections with categories', () => {
       skills: [{ name: 'release' }],
       query: 'e',
     });
-    expect(sections.map((s) => s.kind)).toEqual(['file', 'skill', 'artifact', 'app']);
+    expect(sections.map((s) => s.kind)).toEqual(['artifact', 'app', 'skill', 'file']);
   });
 });
 
@@ -87,10 +91,19 @@ describe('artifact and App chips on the wire', () => {
   test('an artifact chip shows its title and sends its path as a file reference; an App sends no reference', async () => {
     const { collectMentions } = await import('../editor/serialize');
     const mentions = collectMentions([
-      { type: 'mention', attrs: { kind: 'artifact', label: 'Q3 report', value: 'reports/q3' } },
+      { type: 'mention', attrs: { kind: 'artifact', label: 'Q3 report', value: 'reports/q3', artifactId: 'a1' } },
       { type: 'mention', attrs: { kind: 'app', label: 'Tracker', value: 'Tracker (https://tracker.example.test)' } },
     ]);
-    expect(mentions).toEqual([{ kind: 'file', label: 'reports/q3' }]);
+    expect(mentions).toEqual([{ kind: 'file', label: 'reports/q3', artifact: { id: 'a1', title: 'Q3 report' } }]);
+
+    // The agent gets the id: a tab, a post and `kortix artifacts` all need it. The header still strips.
+    const { appendMentionRefs } = await import('../../../internal/lib/project-preamble');
+    const sent = appendMentionRefs('add @Q3 report to the tabs', mentions);
+    expect(sent).toContain('<file_ref path="reports/q3" name="Q3 report" artifact="a1" />');
+    expect(sent).toContain('`kortix artifacts cat <id>`');
+    const { parseReply } = await import('../../../workspace/bots/bot-conversation-items');
+    expect(parseReply(sent)).toEqual({ quote: null, text: 'add @Q3 report to the tabs' });
+    expect(parseReply(`<reply_context>The page</reply_context>\n${sent}`)).toEqual({ quote: 'The page', text: 'add @Q3 report to the tabs' });
   });
 });
 
@@ -121,6 +134,20 @@ describe('nameFromEmail', () => {
     const { nameFromEmail } = await import('./mention-menu');
     expect(nameFromEmail('jay.suthar@example.test')).toBe('Jay Suthar');
     expect(nameFromEmail('raju@example.test')).toBe('Raju');
+  });
+});
+
+describe('goals', () => {
+  test('@goals: lists goals by title, and a chip sends the title as text', async () => {
+    const sections = buildMentionSections({
+      agents: [], sessions: [], files: [], currentSessionId: undefined, categories: all, query: 'launch', scope: 'goals',
+      goals: [{ goalId: 'g-1', title: 'Launch the site' }, { goalId: 'g-2', title: 'Hire a designer' }],
+    });
+    expect(sections[0].items.map((row) => [row.kind, row.label, row.value])).toEqual([['goal', 'Launch the site', 'g-1']]);
+    const { goalText } = await import('../editor/mention-node');
+    const { collectMentions } = await import('../editor/serialize');
+    expect(goalText('Launch the site')).toBe('goal "Launch the site"');
+    expect(collectMentions([{ type: 'mention', attrs: { kind: 'goal', label: 'Launch the site', value: 'g-1' } }])).toEqual([]);
   });
 });
 

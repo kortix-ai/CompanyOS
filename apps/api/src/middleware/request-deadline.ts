@@ -93,6 +93,10 @@ const EXEMPT_FRAGMENTS = [
 // catching unrelated routes: method + exact path (or path prefix) pairs.
 const EXEMPT_METHOD_PATHS: Array<{ method: string; path: string }> = [
   { method: 'POST', path: '/v1/projects' }, // create + seed + provision
+  // The machine relay owns this wait: 30 s RPC + 20 s owner consent in
+  // ask mode (rpc-core.ts). The generic 25 s guard races a healthy relay
+  // and returns 503 while the computer is still opening the link.
+  { method: 'POST', path: '/v1/computer/link' },
 ];
 
 const EXEMPT_METHOD_PATH_PATTERNS: Array<{ method: string; path: RegExp }> = [
@@ -133,6 +137,11 @@ const EXEMPT_METHOD_PATH_PATTERNS: Array<{ method: string; path: RegExp }> = [
   // substring. The `/v1/workspaces` alias exempts identically
   // (`asLegacyWorkspaceRoute`).
   { method: 'POST', path: /\/sessions\/[^/]+\/config-release$/ },
+  // The bytes of a session's tree. With the object store down it packs them
+  // from the config volume, up to 150 MB. The daemon is the one caller and
+  // bounds its own wait. (The question before it, POST …/config-tree, answers
+  // within 15 s.)
+  { method: 'GET', path: /\/sessions\/[^/]+\/config-tree\/archive$/ },
   // The ws UPGRADE needs no entry — `isExempt` returns true for any request
   // carrying `Upgrade: websocket` before it reaches these lists.
 ];
@@ -260,6 +269,26 @@ export function claimRequestAnswer(c: Context): boolean {
 export function requestDeadlineAt(c: Context): number | null {
   const at = c.get(DEADLINE_AT_VAR) as number | undefined;
   return typeof at === 'number' ? at : null;
+}
+
+/**
+ * `work`'s result, or null when this request's deadline passes first: `work`
+ * runs on, and the handler answers that it does. For a handler that claimed
+ * the answer ({@link claimRequestAnswer}): the deadline answers nothing then.
+ * A request no deadline bounds waits for `work`.
+ */
+export async function beforeRequestDeadline<T>(c: Context, work: Promise<T>): Promise<T | null> {
+  const at = requestDeadlineAt(c);
+  if (at === null) return work;
+  let handle: ReturnType<typeof setTimeout> | undefined;
+  const passed = new Promise<null>((resolve) => {
+    handle = setTimeout(() => resolve(null), Math.max(0, at - Date.now()));
+  });
+  try {
+    return await Promise.race([work, passed]);
+  } finally {
+    clearTimeout(handle);
+  }
 }
 
 /**

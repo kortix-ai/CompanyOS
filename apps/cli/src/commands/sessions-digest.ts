@@ -1,3 +1,4 @@
+import { mapLimit } from '../map-limit.ts';
 import {
   classifySessionLogMessage,
   sessionLogCallStatus,
@@ -382,18 +383,6 @@ export function parseSince(raw: string): Date | null {
   }
   const parsed = Date.parse(trimmed);
   return Number.isFinite(parsed) ? new Date(parsed) : null;
-}
-
-async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
-  let i = 0;
-  const worker = async (): Promise<void> => {
-    while (i < items.length) {
-      const idx = i;
-      i += 1;
-      await fn(items[idx]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
 }
 
 function statusLabel(s: string): string {

@@ -20,12 +20,12 @@ import {
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '../../primitives/sidebar';
 import { Skeleton } from '../../primitives/skeleton';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
-import { agentSectionHref } from '../bots/agent-sections';
+import { agentChatHref } from '../bots/agent-sections';
 import { botIdFromPath } from '../bots/bot-sidebar-list';
 
 /**
  * The agent switcher (`?agent_switcher=1`, `kortix_v2_ux` on, no rail): the
- * header's first control names the open Agent (the `/bot/<id>` one, else
+ * header's first control names the open Agent (the `/agent/<id>` one, else
  * "Agents") in the workspace switcher's geometry. Its menu lists the Agents the
  * Agents block lists, then New agent. The workspace switcher moves to the footer.
  */
@@ -101,7 +101,7 @@ export function AgentSwitcher({ projectId }: { projectId: string }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="bottom" sideOffset={6} className="w-[16rem] space-y-0.5">
             {all.map((bot) => {
-              const href = agentSectionHref(projectId, bot.bot_id, null);
+              const href = agentChatHref(projectId, bot.bot_id);
               if (!href) return null;
               const active = bot.bot_id === openBotId;
               return (

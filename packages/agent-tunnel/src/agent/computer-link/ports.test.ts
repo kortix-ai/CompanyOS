@@ -126,7 +126,6 @@ interface Harness {
   ports: SessionPorts;
   connections: Array<{ port: number; socket: Socket }>;
   changes: Array<Array<{ port: number; local: number }>>;
-  notices: string[];
   probed: number[];
   lines: string[];
 }
@@ -136,10 +135,9 @@ function session(
   shared: { registry: LocalPortRegistry; memory: PortMemory },
   extra: Partial<PortsOptions> = {},
 ): Harness {
-  const h: Harness = { ports: null as unknown as SessionPorts, connections: [], changes: [], notices: [], probed: [], lines: [] };
+  const h: Harness = { ports: null as unknown as SessionPorts, connections: [], changes: [], probed: [], lines: [] };
   h.ports = new SessionPorts({
     sessionId,
-    sessionTitle: 'Fix the login bug',
     registry: shared.registry,
     memory: shared.memory,
     onConnection: (port, socket) => {
@@ -147,7 +145,6 @@ function session(
       socket.destroy();
     },
     onChange: (forwarded) => h.changes.push(forwarded.map(({ port, local }) => ({ port, local }))),
-    notify: (title, body) => h.notices.push(`${title} | ${body}`),
     log: (line) => h.lines.push(line),
     probeHttp: async (local) => {
       h.probed.push(local);
@@ -178,7 +175,7 @@ describe('forwarding a sandbox port to this computer', () => {
     expect(h.connections.every((c) => c.port === p)).toBe(true);
   });
 
-  test('a number taken here shifts to the next free one, and says so', async () => {
+  test('a number taken here shifts to the next free one, and the log says so', async () => {
     const p = await freeRun(4);
     await block(p);
     const timers = new ManualTimers();
@@ -188,8 +185,7 @@ describe('forwarding a sandbox port to this computer', () => {
     expect(await connects(p + 1)).toBe(true);
     await until(() => h.connections.length === 1);
     expect(h.connections[0]!.port).toBe(p);
-    timers.advance(2_000);
-    expect(h.notices).toEqual([`Kortix | Fix the login bug: port ${p} is on localhost:${p + 1} (${p} is taken here)`]);
+    expect(h.lines).toContain(`Port ${p} is on localhost:${p + 1} (${p} is taken here)`);
   });
 
   test('a program listening only on ::1 is never shadowed', async () => {
@@ -288,40 +284,16 @@ describe('forwarding a sandbox port to this computer', () => {
   });
 });
 
-// ── Notifications ───────────────────────────────────────────────────────────
+// ── Web servers ─────────────────────────────────────────────────────────────
 
-describe('port notifications', () => {
-  test('HTTP ports announce once, batched for 2 s, not again within 10 min', async () => {
-    const p = await freeRun(4);
-    const timers = new ManualTimers();
-    const h = session('ses_1', shared(), {
-      timers,
-      probeHttp: async (local) => {
-        h.probed.push(local);
-        return local === p + 2 ? 'tcp' : 'http';
-      },
-    });
-    await h.ports.update([{ port: p }, { port: p + 1 }, { port: p + 2 }]);
+describe('which ports a browser opens', () => {
+  test('a port that answers HTTP is marked web; another is not', async () => {
+    const p = await freeRun(2);
+    const h = session('ses_1', shared(), { probeHttp: async (local) => (local === p ? 'http' : 'tcp') });
+    await h.ports.update([{ port: p }, { port: p + 1 }]);
     await flush();
-    timers.advance(1_999);
-    expect(h.notices).toEqual([]);
-    timers.advance(1);
-    expect(h.notices).toEqual([`Kortix | localhost:${p}, :${p + 1} ready · Fix the login bug`]);
-
-    // Dropped and back within 10 min: no second notice.
-    await h.ports.update([{ port: p + 2 }]);
-    timers.advance(2_000);
-    await h.ports.update([{ port: p }, { port: p + 2 }]);
-    await flush();
-    timers.advance(2_000);
-    expect(h.notices).toHaveLength(1);
-    // After 10 min it may announce again.
-    await h.ports.update([{ port: p + 2 }]);
-    timers.advance(10 * 60_000);
-    await h.ports.update([{ port: p }, { port: p + 2 }]);
-    await flush();
-    timers.advance(2_000);
-    expect(h.notices.at(-1)).toBe(`Kortix | localhost:${p} ready · Fix the login bug`);
+    expect(h.ports.forwarded()).toEqual([{ port: p, local: p, web: true }, { port: p + 1, local: p + 1 }]);
+    expect(h.changes).toHaveLength(2); // bound, then known as web
   });
 
   test('a probe that gets no answer is tried up to 6 times; database ports are never probed', async () => {

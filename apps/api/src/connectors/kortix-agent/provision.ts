@@ -254,6 +254,24 @@ export async function ensureCallerVault(
   }
 }
 
+/**
+ * One agent's vault, made when the agent is created or its vault is switched
+ * on, so a person can save a login before the agent's first call. Does nothing
+ * without a Kortix Vault connector, or for My Kortix (it uses each person's).
+ * Never throws: the agent's first call makes the vault if this failed.
+ */
+export async function provisionAgentVault(projectId: string, accountId: string, agentName: string): Promise<void> {
+  if (isMyKortixAgentName(agentName)) return;
+  try {
+    const connector = await vaultConnectorOf(projectId);
+    if (!connector) return;
+    const serviceAccountId = await ensureAgentServiceAccount({ accountId, projectId, agentName });
+    await ensureAgentVault({ accountId, projectId, connectorId: connector.connectorId, agentName, serviceAccountId });
+  } catch (error) {
+    logger.warn('[kortix-vault] could not create an agent vault', { projectId, agent: agentName, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 /** Every declared agent of the workspace gets its vault account (My Kortix uses each person's). */
 export async function provisionAgentVaults(projectId: string, accountId: string): Promise<void> {
   const connector = await vaultConnectorOf(projectId);

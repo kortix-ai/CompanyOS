@@ -23,7 +23,7 @@ import { useIsMobile } from '../../internal/hooks';
 import { ModelConnectionLayoutContext } from '../models/model-connection-layout';
 import { ImagesUnsupportedBar, ModelConnectionBar } from '../models/model-connection-gate';
 import { AnimatedComposerPlaceholder } from './animated-placeholder';
-import { AttachmentTiles } from './attachment-tiles';
+import { AttachmentTiles, type RestoringPaste } from './attachment-tiles';
 import { DictationBar } from './dictation/dictation-bar';
 import { DictationControl } from './dictation/dictation-control';
 import { DictationGlow } from './dictation/dictation-glow';
@@ -45,7 +45,7 @@ import { useContextRingVisible } from './context-ring-visibility';
 import { ChatInputOverridesProvider } from './chat-input/chat-input-overrides';
 import type { ComposerEditorHandle } from './editor/composer-editor';
 import { controlToOpenFor, type SlashAction } from './menus/slash-actions';
-import type { AttachedFile } from './types';
+import type { AttachedFile, ComposerMenuRow } from './types';
 import { resolveProgramAgent } from './agent-selector';
 import { availableMentionCategories, categoryTrigger, type MentionCategoryId } from './menus/mention-categories';
 import { useUiHostConfig } from '../../providers/ui-provider';
@@ -90,6 +90,8 @@ export interface ComposerCardDerived {
   retryAttachedFile: (id: string) => void;
   pastes: PastedContent[];
   removePaste: (id: string) => void;
+  restoringPastes: RestoringPaste[];
+  removeRestoringPaste: (id: string) => void;
   commandAttachmentPlan: ReturnType<typeof import('./command-attachments').planCommandAttachments>;
   editorDisabled: boolean;
   editorRef: RefObject<ComposerEditorHandle | null>;
@@ -113,6 +115,9 @@ export interface ComposerCardDerived {
   handleFileSelect: ChangeEventHandler<HTMLInputElement>;
   /** Unset: the host takes no device files (`hideUpload`), so no upload control and no ⌘U. */
   handleAttachClick?: () => void;
+  onAttachFiles?: (files: File[]) => void;
+  /** The host's own rows of the `+` menu. */
+  menuRows?: readonly ComposerMenuRow[];
   primaryAgents: Agent[];
   availableSelectedModel: { providerID: string; modelID: string } | null;
   agentMenuOpen: boolean;
@@ -150,6 +155,8 @@ export function ComposerCard({
   retryAttachedFile,
   pastes,
   removePaste,
+  restoringPastes,
+  removeRestoringPaste,
   onOpenPastedContent,
   commandAttachmentPlan,
   editorDisabled,
@@ -173,6 +180,8 @@ export function ComposerCard({
   handleFileSelect,
   sessionId,
   handleAttachClick,
+  onAttachFiles,
+  menuRows,
   primaryAgents,
   availableSelectedModel,
   agentMenuOpen,
@@ -209,6 +218,7 @@ export function ComposerCard({
   escCount = 0,
   isBusy = false,
   isSending = false,
+  onCancelSend,
   onStop,
   stopDisabled = false,
   canStop = true,
@@ -310,6 +320,14 @@ export function ComposerCard({
       window.removeEventListener('keyup', onKeyUp);
     };
   }, []);
+  // Cancel leaves the screen with the lock it ends, and the focus went with it:
+  // the draft it gives back takes the focus.
+  const cancelledRef = useRef(false);
+  useEffect(() => {
+    if (editorDisabled || !cancelledRef.current) return;
+    cancelledRef.current = false;
+    editorRef.current?.focus();
+  }, [editorDisabled, editorRef]);
   // Tab cycles the agent from the editor (`composer.tsx`). The agent is off
   // screen during a take, so Tab keeps its usual job: moving focus to the
   // bar's controls. Capture on the card stops it before the editor sees it.
@@ -322,14 +340,14 @@ export function ComposerCard({
     card.addEventListener('keydown', keepTab, true);
     return () => card.removeEventListener('keydown', keepTab, true);
   }, [recording, cardRef]);
+  const hasTiles = attachedFiles.length > 0 || pastes.length > 0 || restoringPastes.length > 0;
   // Browsing prompt history opens the card too: its "x of y" line needs the two-row layout.
   const collapsed =
     !recording &&
     inline &&
     !wrapped &&
     !historyPosition &&
-    attachedFiles.length === 0 &&
-    pastes.length === 0 &&
+    !hasTiles &&
     commandAttachmentPlan.kind !== 'refuse';
 
   /*
@@ -343,20 +361,30 @@ export function ComposerCard({
   // The agent rail (`agent_rail`, desktop): the agent is the one picked on the rail, whose
   // sidebar is open, so the composer offers no second way to change it.
   const agentRailOn = useFeatureFlag(projectId ?? null, 'agent_rail').enabled;
-  // the chat memory ring is opt-in (Settings › Appearance).
+  // A session page without `kortix_v2_ux`: the card is 94px, 10% under the home's 105px, to leave the chat more room.
+  const v2Ux = useFeatureFlag(projectId ?? null, 'kortix_v2_ux').enabled;
+  const shortCard = !!sessionId && !v2Ux;
+  // Where agent pages are on, the ring waits until the chat gets nearly full: before that it asks nothing of the person.
+  const agentPages = v2Ux === true;
+  // The context window ring shows unless turned off in Settings › Appearance.
   const contextRingVisible = useContextRingVisible();
   const hideContextMeter = hideContextMeterProp || !contextRingVisible;
   const isMobile = useIsMobile();
   const noAgentPicker = hideAgentPicker || (agentRailOn && !isMobile);
   // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
   const spaceMentions = useContext(SpaceMentionContext);
+  const goalsOn = useFeatureFlag(mentionProjectId ?? null, 'goals').enabled === true;
   // The `+` menu's categories: the same list a bare `@` shows.
   const mentionCategories = useMemo(
-    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId }),
-    [spaceMentions, driveMentions, mentionProjectId],
+    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId, goals: goalsOn }),
+    [spaceMentions, driveMentions, mentionProjectId, goalsOn],
   );
   const handleMentionCategory = useCallback(
     (id: MentionCategoryId) => editorRef.current?.typeTrigger?.(categoryTrigger(id)),
+    [editorRef],
+  );
+  const handleMenuRow = useCallback(
+    (row: ComposerMenuRow) => editorRef.current?.insertAtStart?.(row.insertText),
     [editorRef],
   );
   const chatInputOpen = agentMenuOpen || modelMenuOpen || reasoningMenuOpen;
@@ -435,11 +463,12 @@ export function ComposerCard({
       onDrop={handleDropFiles}
       className={cn(
         // The global border (`border`: 0.8px `border-border`), like every other
-        // surface. No shadow: it sits in the page, flat.
+        // surface. Flat by default; the main chat inputs raise it through
+        // `cardClassName` (`COMPOSER_RAISED_CARD_CLASS`).
         'bg-background relative isolate z-10 w-full rounded-2xl border',
         // `inline` draws its own even inset (below); the full composer keeps its top band,
         // and so does `inline` while tiles sit above the text.
-        collapsed || (inline && attachedFiles.length === 0 && pastes.length === 0) ? 'pt-0' : 'pt-3',
+        collapsed || (inline && !hasTiles) ? 'pt-0' : 'pt-3',
         // The drag border swaps colour AND gains a ring. Without this it
         // snapped: a hard flash the moment a file crossed the card.
         'duration-normal ease-default transition-[border-color]',
@@ -456,8 +485,9 @@ export function ComposerCard({
         // A host tab on the top edge (`cardTab`, `data-composer-tab`) sits on this corner.
         '[[data-composer-tab]+&]:rounded-tl-none',
         // Docked ask: the card sits inset on the muted tray
-        // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it.
-        questionActive && 'rounded-xl',
+        // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it. The page
+        // fill, since a raised card's fill equals the tray's in dark.
+        questionActive && 'bg-background rounded-xl',
       )}
     >
       {/* What the dimmed card is asking for. Without it the drag state said
@@ -512,6 +542,8 @@ export function ComposerCard({
           onRetry={retryAttachedFile}
           pastes={pastes}
           onRemovePaste={removePaste}
+          restoring={restoringPastes}
+          onRemoveRestoring={removeRestoringPaste}
           onOpenPaste={
             onOpenPastedContent ? (paste) => onOpenPastedContent(paste.id, paste.text) : undefined
           }
@@ -553,7 +585,7 @@ export function ComposerCard({
                   'flex min-w-0 flex-col p-1.5 [&_[contenteditable]]:max-h-[31vh] sm:[&_[contenteditable]]:max-h-[28vh]'
                 : 'flex min-w-0 flex-col px-1.5 pb-1.5',
             lockForApproval && 'composer-locked-approval',
-            (attachedFiles.length > 0 || pastes.length > 0) && 'pt-3',
+            hasTiles && 'pt-3',
           )}
         >
           {/*
@@ -576,7 +608,7 @@ export function ComposerCard({
               collapsed
                 ? // One line, centred on the buttons: no empty min-height under it, and the paperclip's own inset as the gap.
                   // Up 1px: the line box centres the descenders too, so the letters sat ~1.5px under the icons' centre.
-                  'col-start-2 row-start-1 -translate-y-px py-1 pr-1 pl-0 [&_[contenteditable]]:min-h-0' : inline ? 'px-1.5 pt-2 pb-3' : 'px-1 pb-4 sm:pb-9',
+                  'col-start-2 row-start-1 -translate-y-px py-1 pr-1 pl-0 [&_[contenteditable]]:min-h-0' : inline ? 'px-1.5 pt-2 pb-3' : cn('px-1 pb-4', shortCard ? 'sm:pb-6' : 'sm:pb-9'),
             )}
             onMouseDown={(e) => {
               if (
@@ -615,6 +647,7 @@ export function ComposerCard({
                 spaceMentions={spaceMentions}
                 driveMentions={driveMentions}
                 mentionProjectId={mentionProjectId}
+                mentionAgent={selectedAgent}
                 commands={commands}
                 // The pickers are off screen during a take: no palette row may open one.
                 actions={recording ? slashActions.filter((action) => !controlToOpenFor(action.id)) : slashActions}
@@ -636,6 +669,7 @@ export function ComposerCard({
           />
           <ComposerToolbar
             collapsed={collapsed}
+            modelAtEnd={inline}
             noModel={programAgent}
             leading={
               inlineUnderbar ? (
@@ -644,8 +678,11 @@ export function ComposerCard({
                   variant="inline"
                   agentPickerCompact={agentPickerCompact}
                   onAttachClick={handleAttachClick}
+                  onAttachFiles={onAttachFiles}
                   mentionCategories={mentionCategories}
                   onMentionCategory={handleMentionCategory}
+                  menuRows={menuRows}
+                  onMenuRow={handleMenuRow}
                   agents={primaryAgents}
                   selectedAgent={selectedAgent}
                   defaultAgent={defaultAgent}
@@ -660,12 +697,13 @@ export function ComposerCard({
                   selectedModel={availableSelectedModel}
                   onContextClick={hideContextMeter ? undefined : onContextClick}
                   plainContextCard
+                  contextWhenFull={agentPages}
                   agentsSlot={underbarSlot}
                   chatInput={chatInput}
                 />
               ) : null
             }
-            pickersInChatInput={chatInputEnabled}
+            pickersInChatInput={chatInputEnabled && !hideAgentPicker}
             modelsLoading={modelsLoading}
             onRetryModels={onRetryModels}
             models={models}
@@ -689,6 +727,13 @@ export function ComposerCard({
             toolbarSlot={inlineUnderbar ? toolbarSlot : undefined}
             rewind={rewind}
             isSending={isSending}
+            onCancelSend={
+              onCancelSend &&
+              (() => {
+                cancelledRef.current = true;
+                onCancelSend();
+              })
+            }
             isBusy={isBusy}
             onStop={onStop}
             stopDisabled={stopDisabled}
@@ -745,8 +790,12 @@ export function ComposerCard({
       <ComposerUnderbar
         hideAgentPicker={noAgentPicker}
         onAttachClick={handleAttachClick}
+        onAttachFiles={onAttachFiles}
         mentionCategories={mentionCategories}
         onMentionCategory={handleMentionCategory}
+        contextWhenFull={agentPages}
+        menuRows={menuRows}
+        onMenuRow={handleMenuRow}
         agents={primaryAgents}
         selectedAgent={selectedAgent}
         defaultAgent={defaultAgent}

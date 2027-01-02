@@ -1,4 +1,5 @@
 /** Change request resolution: merge, revert, close, and reopen. Each reads the request first, as GET does (`readableCr`). */
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { createRoute, z } from '@hono/zod-openapi';
 import { PROJECT_ACTIONS } from '../../iam';
 import { getAgentGrant, isProjectSessionPrincipal } from '../../iam/agent-scope';
@@ -11,16 +12,20 @@ import { actorOf } from '../../iam/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { closeChangeRequest, getCrById, isHeldChangeRequest, reopenChangeRequest, serializeChangeRequest } from '../change-requests';
-import { actsAsPerson, heldChangeOf, isPersonSuggestion, mergeHeldChange, personSuggests } from '../held-changes';
+import { actsAsPerson, heldChangeOf, heldMergeRunsOn, isPersonSuggestion, mergeHeldChange, personSuggests } from '../held-changes';
 import { mayAcceptSuggestion } from '../../iam/path-access';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
-import { changeRequestHideAt, changeRequestReadFilter, heldChangeScope, readableCr } from '../lib/change-request-read';
+import { changeRequestHideAt, changeRequestReadFilter, heldChangeScope, ownHeldChangeRequest, readableCr } from '../lib/change-request-read';
+import { sessionReadsConfigOnly } from '../lib/http-project-access';
 import { viewHeldRecordHides, viewHistoryHides } from '../lib/workspace-git-access';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
+import { failureNames } from '../../shared/error-cause';
+import { logger } from '../../lib/logger';
+import { RequestDeadlineHTTPException, beforeRequestDeadline, claimRequestAnswer } from '../../middleware/request-deadline';
 import { DISMISS_REASONS, dismissalOf, parseDismissInput } from '../change-request-dismissal';
 
 export function registerChangeRequestActionsRoutes(): void {
@@ -36,6 +41,8 @@ export function registerChangeRequestActionsRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['change-requests'],
       summary: 'Merge a change request',
+      description:
+        'A merge of a held config change that runs past the request deadline (25 s) answers 409 `CR_HELD_MERGE_BUSY`, as a second merge does, and runs on. Read the request: `merging` is there until it ended; `status` is then `merged`, or `open` and it can merge again.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string(), crId: z.string() }),
@@ -73,6 +80,9 @@ export function registerChangeRequestActionsRoutes(): void {
       // With `path_access` on, a person's merge of a held change (a suggestion) is
       // decided by their level on every held path instead (AD17, held-changes.ts):
       // the gate's refusal waits until the request is read.
+      // In view mode a session reaches its own held config change (A4.6), which lives on the config volume and in
+      // Postgres, never in git: it gets the answer below that a person merges it, never git's refusal (M1).
+      const ownHeld = ownHeldChangeRequest(c, loaded, crId);
       let mergeGate: unknown = null;
       try {
         await assertProjectCapability(
@@ -81,9 +91,13 @@ export function registerChangeRequestActionsRoutes(): void {
           loaded.row.accountId,
           projectId,
           PROJECT_ACTIONS.PROJECT_GITOPS_MERGE,
+          undefined,
+          undefined,
+          ownHeld,
         );
       } catch (err) {
-        if (!personSuggests(loaded.row) || isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId))) throw err;
+        const ownHeldRead = sessionReadsConfigOnly(c);
+        if (!ownHeldRead && (!personSuggests(loaded.row) || isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId)))) throw err;
         mergeGate = err;
       }
 
@@ -95,7 +109,7 @@ export function registerChangeRequestActionsRoutes(): void {
       // `canonicalizeGrantActions`. Non-agent tokens (human dashboard / laptop
       // CLI) pass through.
 
-      const cr = await readableCr(c, loaded, crId);
+      const cr = await readableCr(c, loaded, crId, ownHeld);
       // A request the caller does not read answers 404 (a suggestion they may not accept, AD17); any other the gate's 403.
       if (mergeGate && cr && !isHeldChangeRequest(cr)) throw mergeGate;
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
@@ -148,6 +162,13 @@ export function registerChangeRequestActionsRoutes(): void {
         );
       }
 
+      if (!held && cr.originSessionId && resolveFeatureFlag(loaded.row.metadata, 'review_outcome') && (isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId)))) {
+        const { requiresMergeReview } = await import('../review-automation');
+        if (await requiresMergeReview(projectId, cr.originSessionId, cr.metadata)) {
+          return c.json({ code: 'CR_REVIEW_REQUIRED', error: 'This change needs review before it can merge.' }, 403);
+        }
+      }
+
       // `max_risk: 'low'` (Review's Merge all): a held config change is a config change, never rated low.
       if (held && body.max_risk === 'low') {
         return c.json(
@@ -164,11 +185,14 @@ export function registerChangeRequestActionsRoutes(): void {
       // agent or a skill the request's diff or record leaves out for them. Null, with no query, outside view mode.
       const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
       const recordHides = await viewHeldRecordHides(loaded.actor, loaded.row);
-      const merged = held
+      // From here the handler answers for a held merge, not the deadline: a merge that outlasts the request runs on, so
+      // its caller hears that. A request the deadline answered already starts none.
+      if (held && !claimRequestAnswer(c)) throw new RequestDeadlineHTTPException();
+      const merging = held
         ? // `applyConfigChange` with the held files and base, as this person, within their agent and skill scope:
           // a held path it hides answers 404, as the diff leaves it out (held-changes.ts). In view mode a held path
           // the diff leaves out for the person's level answers 403 (`viewHistoryHides`, M1).
-          await mergeHeldChange({
+          mergeHeldChange({
             actor: await actorOf(c, loaded.row.accountId),
             authType: c.get('authType') as string | undefined,
             project: loaded.row,
@@ -181,7 +205,7 @@ export function registerChangeRequestActionsRoutes(): void {
             recordHides,
             ...(typeof body.expected_revision === 'number' ? { expectedRevision: body.expected_revision } : {}),
           })
-        : await mergeChangeRequest({
+        : mergeChangeRequest({
             caller: {
               actor: await actorOf(c, loaded.row.accountId),
               authType: c.get('authType') as string | undefined,
@@ -203,6 +227,16 @@ export function registerChangeRequestActionsRoutes(): void {
             // A conflict, a refused path or a finding names only what the caller's diff names.
             ...(viewHides ? { hideAt: changeRequestHideAt(loaded, viewHides) } : {}),
           });
+      const inTime = held ? await beforeRequestDeadline(c, merging) : await merging;
+      if (!inTime) {
+        // No caller hears how it ends: the request does (`merging`, `status`), and the log says why it did not land.
+        const failed = (code: string) => logger.warn('[held-changes] a held change merge that outlasted its request did not land', { projectId, crId: cr.crId, code });
+        void merging.then(
+          (late) => (late.ok ? undefined : failed(late.code)),
+          (error: unknown) => failed(failureNames(error)),
+        );
+      }
+      const merged = inTime ?? heldMergeRunsOn(cr);
       if (!merged.ok) {
         if (merged.rethrow) throw merged.rethrow;
         // Header inline, never `c.header(...)` first — same race as the
@@ -377,10 +411,12 @@ export function registerChangeRequestActionsRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       // Managing a CR's lifecycle is part of the change-request capability,
-      // `project.gitops.push`, for humans and agents alike.
-      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH);
+      // `project.gitops.push`, for humans and agents alike. In view mode a session closes its own held config change
+      // (A4.6, no git), and only that one (M1).
+      const ownHeld = ownHeldChangeRequest(c, loaded, crId);
+      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH, undefined, undefined, ownHeld);
 
-      const cr = await readableCr(c, loaded, crId);
+      const cr = await readableCr(c, loaded, crId, ownHeld);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
       if (cr.status === 'merged') {
         return c.json({ error: 'Cannot close a merged change request', code: 'CR_NOT_OPEN', status: cr.status }, 409);

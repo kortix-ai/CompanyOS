@@ -38,7 +38,7 @@ import { SANDBOX_SERVICE_PORT } from './sandbox-env-transport';
 import { logger } from '../../lib/logger';
 import { TimeoutError, withTimeout } from '../../shared/with-timeout';
 import { resolveSandboxIngress } from '../../sandbox-proxy/backend';
-import { invalidateProjectMirror, type GitBackedProject } from '../git';
+import { expireProjectMirror, type GitBackedProject } from '../git';
 import { resolveCommitSha } from '../git/commits';
 import { refreshMirror } from '../git/mirror';
 import { loadedFilesChangedBetween } from '../git/loaded-files';
@@ -760,6 +760,13 @@ export async function reloadSessionConfig(input: {
    * the config convergence, which never touches the checkout and always runs.
    */
   refreshRepo?: boolean;
+  /**
+   * The caller already dropped the mirror's freshness for the change it reacts
+   * to (`notifyBaseBranchMoved`). A base move reloads every running session,
+   * one after another: each drop here cancelled the config read in flight, so
+   * no request could read the config until the last session was done.
+   */
+  mirrorInvalidated?: boolean;
   /** Reload even if a turn is running. It will be ended. */
   force?: boolean;
   /**
@@ -773,9 +780,9 @@ export async function reloadSessionConfig(input: {
   onPhase?: (phase: SessionReloadPhase) => void;
 }, deps: SessionReloadDeps = defaultReloadDeps()): Promise<SessionReloadResult> {
   // Before anything reads the mirror — the base_sha resolve, the compile inside
-  // the push, the etag compare. See `invalidateProjectMirror` above: a reload
+  // the push, the etag compare. See `expireProjectMirror`: a reload
   // served from a 60s cache can apply the pre-merge config and report success.
-  invalidateProjectMirror(input.projectId);
+  if (!input.mirrorInvalidated) expireProjectMirror(input.projectId);
 
   input.onPhase?.('checking-session');
   const before = await readSandboxConfigState(
@@ -1066,9 +1073,9 @@ export function convergeToReloadResult(
  * 409 = a convergence already runs (single flight). It is over in seconds to
  * ~90 s (the proven-check budget), so it is waited out.
  */
-async function convergeSandboxConfig(
+export async function convergeSandboxConfig(
   sessionId: string,
-  deps: SessionReloadDeps,
+  deps: SessionReloadDeps = defaultReloadDeps(),
 ): Promise<DaemonConvergeResponse | null> {
   try {
     const endpoint = await deps.endpoint(sessionId);

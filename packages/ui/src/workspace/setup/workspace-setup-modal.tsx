@@ -369,7 +369,7 @@ function SlackAction({ projectId, installUrl }: { projectId: string; installUrl:
     </Button>
   ) : (
     <Button asChild variant="outline">
-      <Link href={`/workspaces/${projectId}/admin/connectors?scope=channels`}>{t('connectSlack')}</Link>
+      <Link href={`/workspaces/${projectId}/settings/connectors?scope=channels`}>{t('connectSlack')}</Link>
     </Button>
   );
 }

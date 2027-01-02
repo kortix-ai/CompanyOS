@@ -70,6 +70,17 @@ export interface ChangeRequest {
      *  False when it needs a person. Absent on older records. */
     retryable?: boolean;
   };
+  /** Whether an open held config change still merges, on the single read of
+   *  the request: `can_merge` false with the files another write changed since
+   *  it was held in `conflicts` (a file the caller may not read is left out).
+   *  Absent in a list, on every other request, when the config volume does
+   *  not answer, and on older servers. */
+  held_merge?: { can_merge: boolean; conflicts: string[] };
+  /** `true` while a merge of an open held config change runs, also after
+   *  {@link mergeChangeRequest} threw `CR_HELD_MERGE_BUSY`. Absent once it
+   *  ended (the request is `merged`, or open and can merge again), on every
+   *  other request, and on older servers. */
+  merging?: true;
   /** The commit that undid this request's merge on its base branch. The
    *  request keeps `status: 'merged'`. Absent when it was not reverted, and
    *  on older servers. */
@@ -113,6 +124,13 @@ export interface ChangeRequestDiffResponse {
    *  then empty while `files` still lists what changed. Optional so clients
    *  keep working against an API that predates the flag. */
   patch_truncated?: boolean;
+  /** An open held config change: the `ref` to read its proposed files at
+   *  (`readWorkspaceFile`, `fetchWorkspaceFileRaw`). No version holds them yet,
+   *  so `head_sha` is '' and `head_ref` names none. It names what this diff
+   *  shows: once a later write changes the files, it answers 404 and a new
+   *  diff names the next one. Absent on every other request, and on older
+   *  servers. */
+  files_ref?: string;
 }
 
 export interface ChangeRequestMergePreview {
@@ -170,6 +188,8 @@ export interface ListChangeRequestsOptions {
    * filtering at the source instead.
    */
   originSessionId?: string;
+  /** Only the requests opened from a session of this agent (its name). An older API ignores it. */
+  agent?: string;
   /** Page size. The server's default is 50; above 500 it answers 400. */
   limit?: number;
   /** A previous page's `next_cursor`: continue the list after it. */
@@ -202,6 +222,7 @@ export async function listChangeRequests(
   const params = new URLSearchParams();
   if (status) params.set('status', status);
   if (options?.originSessionId) params.set('origin_session_id', options.originSessionId);
+  if (options?.agent) params.set('agent', options.agent);
   if (options?.held) params.set('held', options.held);
   if (options?.path) params.set('path', options.path);
   if (options?.limit != null) params.set('limit', String(options.limit));
@@ -221,18 +242,20 @@ export async function listChangeRequests(
   );
 }
 
-export async function getChangeRequest(projectId: string, crId: string) {
+export async function getChangeRequest(projectId: string, crId: string, options?: { showErrors?: boolean }) {
   return unwrap(
     await backendApi.get<ChangeRequestDetailResponse>(
       `/workspaces/${projectId}/change-requests/${crId}`,
+      { showErrors: options?.showErrors },
     ),
   );
 }
 
-export async function getChangeRequestDiff(projectId: string, crId: string) {
+export async function getChangeRequestDiff(projectId: string, crId: string, options?: { showErrors?: boolean }) {
   return unwrap(
     await backendApi.get<ChangeRequestDiffResponse>(
       `/workspaces/${projectId}/change-requests/${crId}/diff`,
+      { showErrors: options?.showErrors },
     ),
   );
 }
@@ -669,7 +692,9 @@ export async function listConfigSuggestions(
  *   (`expected_revision`); `revision` is the one it is at. Read it, then
  *   accept with that revision.
  * - `MERGE_CONFLICT` (409): another write changed `conflicts` since it was held. Reject it.
- * - `CR_HELD_MERGE_BUSY` (409): another person is accepting it right now.
+ * - `CR_HELD_MERGE_BUSY` (409): an accept of it runs right now, another
+ *   person's or this one past the API's 25-second limit. Read the request
+ *   until `merging` is gone.
  * - `CR_HELD_FILES_GONE` (409): it is closed; its files are gone.
  * - `CR_HELD_BASE_UNAVAILABLE` (409): the version it is based on is not served now. Reject it.
  */
@@ -761,6 +786,7 @@ export interface ChangeRequestDiffWithRevision {
  *   record. A git change request (no `held:` prefix) has no revision: only
  *   the diff is read. An empty `head_ref` is unknown: the record is read.
  * - Neither: the change request is read, then the diff.
+ * - `showErrors: false`: a refused read does not reach the host's `onError`.
  */
 export async function getChangeRequestDiffWithRevision(
   projectId: string,
@@ -768,12 +794,14 @@ export async function getChangeRequestDiffWithRevision(
   options?: {
     change_request?: Pick<ChangeRequest, 'head_ref' | 'origin_session_id' | 'metadata'>;
     head_ref?: string;
+    showErrors?: boolean;
   },
 ): Promise<ChangeRequestDiffWithRevision> {
   const known = options?.change_request;
   const git = !known && !!options?.head_ref && !options.head_ref.startsWith(HELD_HEAD_REF_PREFIX);
-  const record = known ?? (git ? null : (await getChangeRequest(projectId, crId)).change_request);
-  const diff = await getChangeRequestDiff(projectId, crId);
+  const quiet = { showErrors: options?.showErrors };
+  const record = known ?? (git ? null : (await getChangeRequest(projectId, crId, quiet)).change_request);
+  const diff = await getChangeRequestDiff(projectId, crId, quiet);
   const revision = record ? heldConfigChangeOf(record)?.revision : undefined;
   return revision === undefined ? { diff } : { diff, revision };
 }

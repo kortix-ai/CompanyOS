@@ -210,17 +210,25 @@ const TOOL_LABELS: Record<string, string> = {
   firecrawl: 'Reading web pages',
 };
 
-async function platformKeyRefusal(service: ProxyServiceConfig, response: Response): Promise<Response | null> {
+type PlatformKeyRefusal = {
+  response: Response;
+  status: number;
+  reason: string;
+};
+
+/**
+ * The refusal answer, without logging it: the caller logs an error only when
+ * the refusal is what the user receives. When the web fallback serves the
+ * request instead, the provider's refusal is expected and is recorded by the
+ * fallback's info line (KRTX-5993).
+ */
+async function platformKeyRefusal(service: ProxyServiceConfig, response: Response): Promise<PlatformKeyRefusal | null> {
   if (!PLATFORM_ACCOUNT_REFUSALS.has(response.status)) return null;
   const reason = (await response.text().catch(() => ''))
     .slice(0, 300)
     .replace(/https?:\/\/\S+/g, '<url>')
     .replace(/\s+/g, ' ')
     .trim();
-  appLogger.error(`[PROXY] ${service.name} refused Kortix's key: upstream ${response.status}`, {
-    upstream_status: response.status,
-    upstream_reason: reason || '(no body)',
-  });
   const tool = TOOL_LABELS[service.name] ?? `The ${service.name} tool`;
   const cause =
     response.status === 401
@@ -229,7 +237,7 @@ async function platformKeyRefusal(service: ProxyServiceConfig, response: Respons
   const headers = new Headers({ 'Content-Type': 'application/json' });
   const retryAfter = response.headers.get('retry-after');
   if (retryAfter) headers.set('Retry-After', retryAfter);
-  return new Response(
+  const refusal = new Response(
     JSON.stringify({
       error: 'tool_unavailable',
       service: service.name,
@@ -238,6 +246,7 @@ async function platformKeyRefusal(service: ProxyServiceConfig, response: Respons
     }),
     { status: 503, headers },
   );
+  return { response: refusal, status: response.status, reason: reason || '(no body)' };
 }
 
 // === Kortix User: match allowed route, inject our key, bill with route-specific pricing ===
@@ -313,7 +322,13 @@ export async function callKortixProxy(input: {
   const refusal = await platformKeyRefusal(service, response);
   if (!refusal) return response;
   // The provider refuses Kortix's account: serve the fallback (KRTX-5162).
-  return (await serveWebFallback(service, subPath, requestBody, `upstream ${response.status}`)) ?? refusal;
+  const fallback = await serveWebFallback(service, subPath, requestBody, `upstream ${refusal.status}`);
+  if (fallback) return fallback;
+  appLogger.error(`[PROXY] ${service.name} refused Kortix's key: upstream ${refusal.status}`, {
+    upstream_status: refusal.status,
+    upstream_reason: refusal.reason,
+  });
+  return refusal.response;
 }
 
 // === Kortix user with own key: passthrough, billed the tool price ===

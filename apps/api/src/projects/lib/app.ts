@@ -18,6 +18,7 @@ import {
   SessionTurnStatusSchema as ContractSessionTurnStatusSchema,
   TriggerListSchema as ContractTriggerListSchema,
   TriggerRunListSchema as ContractTriggerRunListSchema,
+  TriggerRunOutcomeSchema as ContractTriggerRunOutcomeSchema,
   TriggerRunSchema as ContractTriggerRunSchema,
   TriggerFireRequestSchema as ContractTriggerFireRequestSchema,
   TriggerDryRunResultSchema as ContractTriggerDryRunResultSchema,
@@ -76,6 +77,8 @@ export const TriggerListSchema = ContractTriggerListSchema.openapi('TriggerList'
 export const TriggerRunSchema = ContractTriggerRunSchema.openapi('TriggerRun');
 
 export const TriggerRunListSchema = ContractTriggerRunListSchema.extend({ runs: TriggerRunSchema.array() }).openapi('TriggerRunList');
+
+export const TriggerRunOutcomeSchema = ContractTriggerRunOutcomeSchema.openapi('TriggerRunOutcome');
 
 export const TriggerFireRequestSchema = ContractTriggerFireRequestSchema.openapi('TriggerFireRequest');
 

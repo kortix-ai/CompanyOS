@@ -375,6 +375,22 @@ describe('handleCall — policy layer', () => {
     });
   });
 
+  test('a passive read that a rule gates is refused: no approval request, no upstream call', async () => {
+    const { deps, records, fetchCalls } = makeDeps({
+      action: { ...CREATE_CHARGE, risk: 'read' },
+      policies: [{ match: '*', action: 'require_approval' }],
+    });
+    expect(await handleCall(deps, { ...baseInput, passive: true })).toEqual({ status: 'denied', reason: 'passive_read_gated' });
+    expect(records.map((r) => r.status)).toEqual(['denied']);
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  test('a passive call never writes, with every rule open', async () => {
+    const { deps, fetchCalls } = makeDeps();
+    expect(await handleCall(deps, { ...baseInput, passive: true })).toEqual({ status: 'denied', reason: 'passive_read_gated' });
+    expect(fetchCalls).toHaveLength(0);
+  });
+
   test('require_approval returns immediately without polling the decision row', async () => {
     const { deps, fetchCalls } = makeDeps({
       policies: [{ match: '*', action: 'require_approval' }],

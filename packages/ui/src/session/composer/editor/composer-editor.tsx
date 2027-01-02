@@ -8,6 +8,8 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import type { EditorView } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useAgentFaces } from '../../../internal/components/agent-faces';
+import { agentFaceImage, repaintAgentFaces } from './agent-face-image';
 import { attachChipHoverCard } from './chip-hover-card';
 
 import { textToParagraphs } from '../composer-logic';
@@ -22,7 +24,7 @@ import type { SlashFile } from '../menus/slash-files';
 import type { TrackedMention } from '../types';
 import { baseExtensions } from './extensions';
 import { isCursorOnFirstVisualLine, isCursorOnLastVisualLine } from './first-visual-line';
-import { MentionNode } from './mention-node';
+import { insertMention, MentionNode, type MentionAttrs } from './mention-node';
 import { serializeDocument } from './serialize';
 import { createSuggestionExtension } from './suggestion';
 import { UltracodeHighlight } from './ultracode';
@@ -86,6 +88,8 @@ export interface ComposerEditorHandle {
    * how to build plain text) and written back through this method.
    */
   setDocument(doc: JSONContent, focus?: boolean): void;
+  /** Puts a chip where the caret is, with the space its neighbours need, and focuses the editor. */
+  insertMention(attrs: MentionAttrs): void;
   /**
    * Insert literal text at the CURRENT cursor/selection — Task 13. The old
    * plain `<textarea>` gave this for free via `setRangeText`; nothing here
@@ -107,6 +111,8 @@ export interface ComposerEditorHandle {
    * before it when the caret sits right after a word, so the `@` menu opens.
    */
   typeTrigger?(trigger: string): void;
+  /** Put a command (`/remind `) before the draft, once, with the caret after it. The draft and its chips stay. */
+  insertAtStart?(text: string): void;
   clear(): void;
   focus(): void;
   isEmpty(): boolean;
@@ -177,6 +183,8 @@ export interface ComposerEditorProps {
   driveMentions?: DriveMentionSource | null;
   /** The project whose artifacts and Apps the `@` menu lists; null lists neither. */
   mentionProjectId?: string | null;
+  /** The agent the message goes to: its own work leads the `@` menu. */
+  mentionAgent?: string | null;
 
   /** `/` menu data + the two things a row selection can produce — see `menus/slash-controller.ts`. */
   commands?: Command[];
@@ -475,6 +483,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       spaceMentions,
       driveMentions,
       mentionProjectId,
+      mentionAgent,
       commands,
       onSelectCommand,
       onSelectAction,
@@ -517,6 +526,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     const spaceMentionsRef = useLatestRef(spaceMentions ?? null);
     const driveMentionsRef = useLatestRef(driveMentions ?? null);
     const mentionProjectIdRef = useLatestRef(mentionProjectId ?? null);
+    const mentionAgentRef = useLatestRef(mentionAgent ?? null);
     const currentSessionIdRef = useLatestRef(currentSessionId);
     const commandsRef = useLatestRef(commands ?? []);
 
@@ -615,13 +625,16 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       [disabledRef, onArrowDownAtEndRef, onArrowUpAtStartRef, onSubmitRef],
     );
 
+    const faces = useAgentFaces();
+    const facesRef = useLatestRef(faces);
+
     const editor = useEditor({
       immediatelyRender: false, // required: Next SSR
       autofocus: autoFocus,
       editable: !disabled,
       extensions: [
         ...baseExtensions(() => placeholderRef.current),
-        MentionNode,
+        MentionNode.configure({ agentFaceImage: (slug) => agentFaceImage(facesRef.current, slug) }),
         // `setUltracodeActive` is a state setter: stable, so freezing it at construction is safe.
         UltracodeHighlight.configure({ onActiveChange: setUltracodeActive }),
         // The one `@tiptap/suggestion` code path both `@` and `/` register
@@ -640,6 +653,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
             getSpaceMentions: () => spaceMentionsRef.current,
             getDriveMentions: () => driveMentionsRef.current,
             getProjectId: () => mentionProjectIdRef.current,
+            getAgentName: () => mentionAgentRef.current,
             getSkills: () =>
               commandsRef.current
                 .filter((command) => command.source === 'skill' && command.name)
@@ -696,6 +710,12 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       if (!editor || editor.isDestroyed) return;
       return attachChipHoverCard(editor.view.dom as HTMLElement);
     }, [editor]);
+
+    // A chip inserted before the faces arrived, or before a new avatar was saved.
+    useEffect(() => {
+      if (!editor || editor.isDestroyed) return;
+      repaintAgentFaces(editor.view.dom as HTMLElement, faces);
+    }, [editor, faces]);
 
     useEffect(() => {
       /**
@@ -770,6 +790,18 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
         getEditingState: () => editor?.state ?? null,
         setDocument: (doc, focus) => setEditorDocument(editor, doc, focus),
         insertAtCursor: (text) => insertTextAtCursor(editor, text),
+        insertMention: (attrs) => {
+          if (!editor || editor.isDestroyed) return;
+          const { from } = editor.state.selection;
+          const before = from > 1 ? editor.state.doc.textBetween(from - 1, from, '\n', ' ') : '';
+          if (before && !/\s/.test(before)) editor.commands.insertContent(' ');
+          insertMention(editor, attrs);
+        },
+        insertAtStart: (text) => {
+          if (!editor || editor.isDestroyed) return;
+          if (!editor.getText().startsWith(text)) editor.commands.insertContentAt(1, { type: 'text', text });
+          editor.commands.focus(1 + text.length);
+        },
         typeTrigger: (trigger) => {
           if (!editor || editor.isDestroyed) return;
           editor.commands.focus();

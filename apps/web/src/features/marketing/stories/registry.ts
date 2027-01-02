@@ -105,7 +105,11 @@ export const STORIES = [
     audience: 'For teams with a big AI bill',
     summary:
       'Connect the Claude or ChatGPT plans you already pay for, and your agents run on them. Kortix charges nothing for those model requests. Add as many plans as you want: when one reaches its limit, the next takes over.',
-    shows: ['Claude and ChatGPT plans', 'Several plans per workspace', 'The next plan at the limit'],
+    shows: [
+      'Claude and ChatGPT plans',
+      'Several plans per workspace',
+      'The next plan at the limit',
+    ],
   },
 ] as const satisfies readonly Story[];
 
@@ -145,7 +149,6 @@ export function getStory(slug: StorySlug): Story {
 /** The call to action every story shares: the bar and the last frame. */
 export const storyActions = {
   start: 'Sign up',
-  call: 'Book a call',
 } as const;
 
 /**

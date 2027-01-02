@@ -61,7 +61,7 @@ export interface AutomergeWorld {
   MANAGER: string;
   EDITOR: string;
   /** Turns the project flag `change_request_automerge` on or off. */
-  setFlag(on: boolean): Promise<void>;
+  setFlag(on: boolean, key?: 'change_request_automerge' | 'review_outcome'): Promise<void>;
   /**
    * A session of `agent`, started by `launcher`, minted by the production mint.
    * Its branch is `session-<8 hex>`, or its session id with `branchIsSessionId`
@@ -178,10 +178,13 @@ export async function createAutomergeWorld(label: string): Promise<AutomergeWorl
     OWNER,
     MANAGER,
     EDITOR,
-    async setFlag(on) {
+    async setFlag(on, key = 'change_request_automerge') {
+      // Merges into `experimental`, so one flag never turns another off.
       await db
         .update(projects)
-        .set({ metadata: sql`coalesce(${projects.metadata}, '{}'::jsonb) || ${JSON.stringify({ experimental: { change_request_automerge: on } })}::jsonb` })
+        .set({
+          metadata: sql`coalesce(${projects.metadata}, '{}'::jsonb) || jsonb_build_object('experimental', coalesce(${projects.metadata} -> 'experimental', '{}'::jsonb) || ${JSON.stringify({ [key]: on })}::jsonb)`,
+        })
         .where(eq(projects.projectId, project.project_id));
     },
     async session(agent, launcher, opts) {

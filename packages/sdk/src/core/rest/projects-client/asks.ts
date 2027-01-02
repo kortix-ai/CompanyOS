@@ -1,3 +1,4 @@
+import type { RuntimeQuestionFile, RuntimeQuestionOption } from '../../runtime/transcript-types';
 import { backendApi } from '../../http/api-client';
 import { querySuffix } from '../../http/url';
 import { unwrap } from './shared';
@@ -26,6 +27,8 @@ export interface SessionAsk {
   agent_name?: string | null;
   /** The runtime's request id; for an approval, the execution id `resolveApproval` takes. */
   request_id: string;
+  /** Its page in Review, to pass to whoever decides. It grants nothing. Absent from an older API. */
+  review_url?: string;
   /** One line: the question, the command, the connector action. */
   title: string;
   asked_at: string;
@@ -35,7 +38,9 @@ export interface SessionAsk {
     questions: Array<{
       question: string;
       header: string;
-      options: Array<{ label: string; description?: string }>;
+      options: Array<{ label: string; description?: string; preview?: RuntimeQuestionOption['preview'] }>;
+      /** What the question is about, shown above its options. */
+      files?: RuntimeQuestionFile[];
       multiple?: boolean;
       custom?: boolean;
       /** People who must pick the same option before it resolves (2-20). Absent: the first answer. */

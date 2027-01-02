@@ -175,7 +175,7 @@ export const TIERS: readonly CommandTier[] = [
           {
             name: 'agents',
             args: '<subcommand>',
-            blurb: 'Default agent, per-agent model pin, scope and full configuration',
+            blurb: 'Default agent, per-agent model pin, scope, full configuration and page tabs',
           },
           {
             name: 'tools',
@@ -248,6 +248,7 @@ export const TIERS: readonly CommandTier[] = [
             blurb: "Search the workspace's Files by name and text, beyond your session's mounts",
           },
           { name: 'config', args: '<subcommand>', blurb: 'Pull, edit and push the config (kortix.yaml, agents, skills) as files' },
+          { name: 'sync', args: '<subcommand>', blurb: 'GitHub sync: keep the repository, the config and /Project in step, both ways' },
           { name: 'cr', args: '<subcommand>', blurb: 'Open, review, merge change requests' },
           {
             name: 'review',
@@ -263,11 +264,6 @@ export const TIERS: readonly CommandTier[] = [
             name: 'events',
             args: '<subcommand>',
             blurb: 'The workspace event log: every occurrence in order. ls, show, emit a custom event, tail, types, and watch (emit an event when a command ends or a check passes)',
-          },
-          {
-            name: 'loops',
-            args: '<subcommand>',
-            blurb: 'A schedule into one session — a loop, a trigger that wakes its session (kortix loop "…" --in 24h; alias: reminders)',
           },
           {
             name: 'chrome',
@@ -304,6 +300,7 @@ export const TIERS: readonly CommandTier[] = [
             blurb: 'Run agents on Harbor-format tasks and score them: init, suites, tasks, run, jobs, show, compare, rerun, cancel',
             featureFlag: 'evals',
           },
+          { name: 'memory', args: '<subcommand>', blurb: 'Read, search and save workspace, agent and personal memory', featureFlag: 'memory_v2' },
           {
             name: 'artifacts',
             args: '<subcommand>',

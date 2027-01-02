@@ -5,19 +5,21 @@ import { resolveHomeLanding } from './home-landing';
 const base = { flagLoading: false, channelsOn: false, setupPending: false };
 
 describe('resolveHomeLanding', () => {
-  test('Review is the home, with Spaces off or on, and without waiting for a flag', () => {
-    expect(resolveHomeLanding(base)).toEqual({ kind: 'review' });
-    expect(resolveHomeLanding({ ...base, channelsOn: true })).toEqual({ kind: 'review' });
-    expect(resolveHomeLanding({ ...base, flagLoading: true })).toEqual({ kind: 'review' });
+  test('the workspace URL opens its home, never Review: Spaces off or on, a flag or the row still loading', () => {
+    expect(resolveHomeLanding(base)).toEqual({ kind: 'home' });
+    expect(resolveHomeLanding({ ...base, channelsOn: true })).toEqual({ kind: 'home' });
+    expect(resolveHomeLanding({ ...base, flagLoading: true })).toEqual({ kind: 'home' });
+    expect(resolveHomeLanding({ ...base, setupPending: null })).toEqual({ kind: 'home' });
   });
 
-  test('New session (`?new=1`): the composer, never Review or the space', () => {
+  test('New session (`?new=1`): the composer, never the space', () => {
     expect(resolveHomeLanding({ ...base, newSessionRequested: true })).toEqual({ kind: 'home' });
     expect(resolveHomeLanding({ ...base, channelsOn: true, newSessionRequested: true })).toEqual({ kind: 'home' });
     expect(resolveHomeLanding({ ...base, flagLoading: true, newSessionRequested: true })).toEqual({ kind: 'home' });
+    expect(resolveHomeLanding({ ...base, setupPending: null, newSessionRequested: true })).toEqual({ kind: 'home' });
   });
 
-  test('a prompt to send (`?q=`): the composer that sends it, never Review', () => {
+  test('a prompt to send (`?q=`): the composer that sends it, or the space with Spaces on', () => {
     expect(resolveHomeLanding({ ...base, promptPending: true })).toEqual({ kind: 'home' });
     expect(resolveHomeLanding({ ...base, channelsOn: true, promptPending: true })).toEqual({ kind: 'space' });
   });
@@ -33,8 +35,8 @@ describe('resolveHomeLanding', () => {
     expect(resolveHomeLanding({ ...setup, flagLoading: true, promptPending: true })).toEqual({ kind: 'home' });
   });
 
-  test('until the workspace row says whether its setup ran: wait, so Review never opens over a setup', () => {
-    expect(resolveHomeLanding({ ...base, setupPending: null })).toEqual({ kind: 'wait' });
-    expect(resolveHomeLanding({ ...base, setupPending: null, newSessionRequested: true })).toEqual({ kind: 'home' });
+  test('a prompt to send before the workspace row says whether its setup ran: wait, so the space never opens over a setup', () => {
+    expect(resolveHomeLanding({ ...base, setupPending: null, promptPending: true })).toEqual({ kind: 'wait' });
+    expect(resolveHomeLanding({ ...base, setupPending: null, channelsOn: true, promptPending: true })).toEqual({ kind: 'wait' });
   });
 });

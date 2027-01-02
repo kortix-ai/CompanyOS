@@ -14,7 +14,7 @@
 //     JSON, auto-resume on user intent)
 //   - the retry/wake machinery (502/503 invalidate+retry, connection-refused
 //     wake-once, a 400 passed through untouched, the Platinum not-running
-//     verdict erroring the row)
+//     verdict waking the box)
 //   - redirect rewriting and CORS/cookie handling for originMode vs path form
 //   - resolvePreviewWsUpstream end to end (it is only ever mocked elsewhere)
 //   - public-share delegation: {kind:'public_share'} vs the path form
@@ -49,15 +49,14 @@ let previewAccessAllowed = true;
 let sessionAccessAllowed = true;
 let authorizeCalls = 0;
 let ingress: Record<string, unknown> = { url: 'http://sandbox.local', headers: {} };
-/** Errors the next ingress resolutions throw, in order (the provider's expose call). */
-let ingressFailures: Error[] = [];
+/** Errors the next ingress resolutions throw, in order (the provider's expose call); null resolves. */
+let ingressFailures: (Error | null)[] = [];
 let upstreamAuthHeaders: Record<string, string> = {};
 let shareRow: Record<string, unknown> | null = null;
 const counts = {
   wakeSandbox: 0,
   invalidatePreviewLink: 0,
   markSandboxUsed: 0,
-  markSandboxErrored: 0,
   resumeStopped: 0,
   registerRuntimeFork: 0,
 };
@@ -192,9 +191,6 @@ mock.module('../backend', () => ({
   },
   markSandboxUsed: () => {
     counts.markSandboxUsed += 1;
-  },
-  markSandboxErrored: async () => {
-    counts.markSandboxErrored += 1;
   },
   wakeSandbox: async () => {
     counts.wakeSandbox += 1;
@@ -817,8 +813,6 @@ describe('forwardToSandbox retry and wake', () => {
     expect(fetchCalls).toBe(4);
     expect(counts.wakeSandbox).toBe(1);
     expect(counts.invalidatePreviewLink).toBe(3);
-    // A transient unreachable must never error a health-green row.
-    expect(counts.markSandboxErrored).toBe(0);
     const timeline = logs.find(
       (args) => typeof args[0] === 'string' && args[0].includes('[provision-timeline] proxy'),
     );
@@ -827,7 +821,7 @@ describe('forwardToSandbox retry and wake', () => {
     expect(timeline?.[1]).toEqual({ path: '/session', port: 8000, hop: 'daemon' });
   });
 
-  test('an upstream 400 passes through on the first answer: no wake, no retry, no errored row', async () => {
+  test('an upstream 400 passes through on the first answer: no wake, no retry', async () => {
     // The body is the old stopped-box text of a removed provider (Daytona,
     // since removed): it is no longer a wake signal.
     queueFetch(new Response('failed to get runner info: no IP address found', { status: 400 }));
@@ -837,18 +831,16 @@ describe('forwardToSandbox retry and wake', () => {
     expect(fetchCalls).toBe(1);
     expect(counts.wakeSandbox).toBe(0);
     expect(counts.invalidatePreviewLink).toBe(0);
-    expect(counts.markSandboxErrored).toBe(0);
   });
 
-  test('a Platinum not-running verdict followed by an unreachable network errors the row before the 502', async () => {
+  test('a Platinum not-running verdict wakes the box, and an unreachable network after it answers 502', async () => {
     ingressFailures = [platinumNotRunning()];
     queueFetch(refused(), refused(), refused());
     const res = await forward({ port: 3000, path: '/' });
     expect(res.status).toBe(502);
-    // The first attempt never dialled: its expose refused the box.
+    // The first attempt never dialled: its expose answered for a stopped box.
     expect(fetchCalls).toBe(3);
     expect(counts.wakeSandbox).toBe(1);
-    expect(counts.markSandboxErrored).toBe(1);
   });
 });
 
@@ -971,6 +963,49 @@ describe('forwardToSandbox authentication failures', () => {
     const retry = await forward(args);
     expect(await retry.json()).toEqual({ status: 'duplicate', deduplicated: true });
   });
+
+  test('a prompt the edge refused on every attempt is sent again later', async () => {
+    const args = {
+      method: 'POST',
+      path: '/session/sess-1/message',
+      port: 8000,
+      body: bodyOf({ parts: [{ type: 'text', text: 'hi' }] }),
+      headers: jsonHeaders({ 'idempotency-key': 'edge-every-attempt' }),
+    } as const;
+    const refusedByEdge = () => new Response('port not ready', { status: 503, headers: { 'x-pt-edge-verdict': 'upstream-unreachable' } });
+    queueFetch(refusedByEdge(), refusedByEdge(), refusedByEdge(), refusedByEdge());
+    expect((await forward(args)).status).toBe(503);
+    expect(fetchCalls).toBe(4);
+
+    queueFetch(new Response('{"info":{},"parts":[]}', { status: 200 }));
+    expect(await (await forward(args)).json()).toEqual({ info: {}, parts: [] });
+  });
+
+  // The first attempt proves the box never saw the prompt; the second fails before it dials (the provider's expose timed out).
+  for (const [name, first] of [
+    ['the edge refused the port', () => new Response('port not ready', { status: 503, headers: { 'x-pt-edge-verdict': 'upstream-unreachable' } })],
+    ['the edge had no route yet', () => new Response('no route', { status: 404, headers: { 'x-pt-edge-verdict': 'port-not-exposed' } })],
+    ['the box refused the connection', () => refused()],
+  ] as const) {
+    test(`a prompt is sent again when ${name} and the provider then timed out`, async () => {
+      const args = {
+        method: 'POST',
+        path: '/session/sess-1/message',
+        port: 8000,
+        body: bodyOf({ parts: [{ type: 'text', text: 'hi' }] }),
+        headers: jsonHeaders({ 'idempotency-key': `edge-${name}` }),
+      } as const;
+      const exposeTimedOut = () => new Error('platinum POST /v1/sandboxes/ext-1/expose timed out after 20000ms (default)');
+      ingressFailures = [null, exposeTimedOut(), exposeTimedOut(), exposeTimedOut()];
+      queueFetch(first());
+      expect((await forward(args)).status).toBe(502);
+      expect(fetchCalls).toBe(1);
+
+      queueFetch(new Response('{"info":{},"parts":[]}', { status: 200 }));
+      const retry = await forward(args);
+      expect(await retry.json()).toEqual({ info: {}, parts: [] });
+    });
+  }
 });
 
 // ── redirects, CORS, cookies — originMode vs the path form ───────────────────

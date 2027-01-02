@@ -25,12 +25,15 @@
 
 import { accessGrantRequests, connectorCalls, projectSessions, sessionColleagueAccess, sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
 import { and, desc, eq, gt, inArray, isNull, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
+import { dashboardBase } from '../../channels/core/display';
 import { isUnattendedSessionMetadata } from '../../channels/question-release';
+import { config } from '../../config';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { db } from '../../shared/db';
 import { isUnattendedSession } from '../session-lifecycle/unattended-runtime-recovery';
 import { describeColleagueAccess, listOpenColleagueAccessAsks } from './colleague-access';
 import { grantRequestTitle, listOpenGrantRequests } from './grant-requests';
+import { NEEDS_YOU_HREF, NEEDS_YOU_ID } from './needs-you/map';
 
 /** How long an ask holds its call while a person may be watching. Matches kortixd `DEFAULT_LIVE_WAIT_MS`. */
 export const ASK_LIVE_WAIT_MS = 180_000;
@@ -120,6 +123,37 @@ export async function surfaceSessionIdOf(sessionId: string, first?: AskSessionFa
     parent = (await readAskSessionFacts(parent))?.parentSessionId ?? null;
   }
   return current;
+}
+
+/**
+ * The surface of each session in `sessionIds`, as `surfaceSessionIdOf` walks
+ * it (`parent_session_id` up to {@link MAX_SURFACE_DEPTH} steps, a cycle
+ * stops, a parent with no row is the surface), in one recursive read.
+ */
+export async function surfaceSessionIds(sessionIds: readonly string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(sessionIds)];
+  const out = new Map<string, string>(ids.map((id) => [id, id]));
+  if (ids.length === 0) return out;
+  const rows = await db.execute<{ start_id: string; surface: string }>(sql`
+    with recursive up as (
+      select s.session_id as start_id, s.session_id, s.parent_session_id, 0 as depth, array[s.session_id] as seen
+        from ${projectSessions} s
+       where s.session_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
+      union all
+      select up.start_id, p.session_id, p.parent_session_id, up.depth + 1, up.seen || p.session_id
+        from up
+        join ${projectSessions} p on p.session_id = up.parent_session_id
+       where up.depth < ${MAX_SURFACE_DEPTH}
+         and not p.session_id = any(up.seen)
+    )
+    select distinct on (start_id) start_id,
+           case when parent_session_id is not null and depth < ${MAX_SURFACE_DEPTH} and not parent_session_id = any(seen)
+                then parent_session_id else session_id end as surface
+      from up
+     order by start_id, depth desc
+  `);
+  for (const row of rows) out.set(row.start_id, row.surface);
+  return out;
 }
 
 export const pendingAskNotExpired = (
@@ -242,11 +276,8 @@ export async function listOpenAsks(input: {
     listOpenGrantRequests({ projectId: input.projectId, sessionIds: input.sessionIds, withSession: true, limit, sessionFilter: (column) => open(column) }),
   ]);
 
-  // A connector call records only its own session: resolve the surface here.
-  const approvalSurfaces = new Map<string, string>();
-  for (const sessionId of new Set(approvals.map((a) => a.sessionId).filter((s): s is string => !!s))) {
-    approvalSurfaces.set(sessionId, await surfaceSessionIdOf(sessionId));
-  }
+  // A connector call records only its own session: resolve every surface here, in one read.
+  const approvalSurfaces = await surfaceSessionIds(approvals.map((a) => a.sessionId).filter((s): s is string => !!s));
 
   const asks: SessionAsk[] = [
     ...questions.map((q): Extract<SessionAsk, { kind: 'question' }> => ({
@@ -356,6 +387,18 @@ function toIso(value: unknown): string {
 export function parseAskId(askId: string): { kind: AskKind; id: string } | null {
   const match = /^(question|permission|approval|access|grant):([A-Za-z0-9_-]{1,128})$/.exec(askId);
   return match ? { kind: match[1] as AskKind, id: match[2]! } : null;
+}
+
+/**
+ * An ask's Review link: the workspace's Review page with the ask selected (a
+ * connector approval by its Review item, `call:<execution id>`). The agent
+ * passes it to whoever decides. It grants nothing: the reader signs in, and
+ * the asks routes decide what they may see and decide.
+ */
+export function askReviewUrl(projectId: string, askId: string): string {
+  const parsed = parseAskId(askId);
+  const reviewId = parsed?.kind === 'approval' ? NEEDS_YOU_ID.call(parsed.id) : askId;
+  return `${dashboardBase(config.FRONTEND_URL)}/workspaces/${projectId}${NEEDS_YOU_HREF.review(reviewId)}`;
 }
 
 /** Does this session have an ask that may still hold its call live (asked within the live window)? */

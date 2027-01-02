@@ -53,7 +53,18 @@ export class TurnClock {
     this.output = kind
   }
 
-  /** What the turn's end carries; undefined for a turn that never ran. */
+  /** Snapshot at the native end hook, after persistence and before begin ordering or relay work. */
+  ended(): TurnTiming | undefined {
+    const timing = this.timing()
+    if (!timing) return undefined
+    const elapsed = this.outputAt === undefined ? NaN : this.now() - this.outputAt
+    return {
+      ...timing,
+      ...(Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= 86_400_000 ? { first_output_to_native_end_ms: elapsed } : {}),
+    }
+  }
+
+  /** First-output steps; undefined for a turn that never ran. */
   timing(): TurnTiming | undefined {
     if (this.startedAt === undefined) return undefined
     return {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { buildMobileSessionHandoffUrl } from '@/lib/auth/mobile-handoff';
+import { createMobileHandoffUrl } from '@/lib/auth/mobile-handoff-server';
 import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
@@ -9,12 +9,12 @@ export const dynamic = 'force-dynamic';
 // GET /api/auth/mobile-handoff?state=<app state> — hand the web session this
 // browser already has to the Kortix mobile app.
 //
-// The session cookie is HttpOnly, so the /auth page can no longer read the
-// tokens and build the hand-off URL itself. The page navigates here instead and
-// this answers a 302 to the same hand-off URL (`mobile-handoff.ts`: the tokens
-// ride in the fragment). Only a top-level document navigation gets the
-// redirect: a `fetch` or a frame (`Sec-Fetch-Dest` other than `document`) is
-// refused, so no page script can read the tokens from the answer.
+// The session cookie is HttpOnly, so the /auth page cannot read the tokens.
+// The page navigates here instead and this answers a 303 to the hand-off URL
+// (`mobile-handoff.ts`): the API seals the session behind a one-time,
+// PKCE-bound handoff code, and the URL carries that code, never a session
+// token (KRTX-6025). Only a top-level document navigation gets the redirect:
+// a `fetch` or a frame (`Sec-Fetch-Dest` other than `document`) is refused.
 // ---------------------------------------------------------------------------
 
 const NO_STORE = {
@@ -39,14 +39,15 @@ export async function GET(request: NextRequest) {
   const supabase = await createClient();
   const { data } = await supabase.auth.getSession();
   const handoffUrl = data.session
-    ? buildMobileSessionHandoffUrl({
+    ? await createMobileHandoffUrl({
         origin: request.nextUrl.origin,
         state,
         accessToken: data.session.access_token,
         refreshToken: data.session.refresh_token,
+        forwardedFor: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip'),
       })
     : null;
-  if (!handoffUrl) return authPage(request, 'no_session');
+  if (!handoffUrl) return authPage(request, data.session ? 'mobile_handoff_unavailable' : 'no_session');
 
   return NextResponse.redirect(handoffUrl, { status: 303, headers: NO_STORE });
 }

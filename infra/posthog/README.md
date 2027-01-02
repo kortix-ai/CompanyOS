@@ -79,9 +79,10 @@ managed dashboard loses its position on the next apply. Add it here instead.
 
 ## Experiments
 
-| Flag | Arms | Running since | Asks | Primary metric |
+| Flag | Arms | Ran | Asks | Primary metric |
 | --- | --- | --- | --- | --- |
-| `signup-workspace-name-step` | `control`, `name_step` (50/50) | 2026-12-17 (v0.18.17) | Does asking for the workspace name on the last setup step, right before the signup-trial card, change how many people add the card? | `subscription_activated` with `signup_trial = true` |
+| `signup-workspace-name-step` | `control`, `name_step` (50/50) | 2026-12-17 (v0.18.17) to 2026-12-21: stopped early by decision, control stays | Does asking for the workspace name on the last setup step, right before the signup-trial card, change how many people add the card? | `subscription_activated` with `signup_trial = true` |
+| `signup-chat` | `control`, `chat` (50/50) | Not launched: draft, flag inactive | Does a setup that is one chat, starts the first job and holds the card form, make more people add a card, and do they stay? | `subscription_activated` with `signup_trial = true`. Secondary: first payment, a prompt on day 1 to 7, prompts and active days in 7 days, trials cancelled |
 
 - The web reads an arm with `useExperimentVariant`
   (`apps/web/src/lib/analytics/experiments.ts`); its `EXPERIMENTS` map holds
@@ -94,6 +95,10 @@ managed dashboard loses its position on the next apply. Add it here instead.
   inactive (`active = false`): everyone gets control. Launch = `active = true`
   on the flag and `running` on the experiment, in one apply, only after the
   code that reads the flag is live on kortix.com.
+- Stop without a winner = `active = false` on the flag and `stopped` with a
+  `conclusion` on the experiment, in one apply: everyone gets control at once.
+  Then remove the arm from the code. Keep both resources here: deleting them
+  deletes the results in PostHog.
 - Only the production project holds the flags: dev and staging send to the
   dev project, so they show control, and so does local. To see an arm on any
   host, sign in, then force it in the browser (a sign-in clears `kortix:`

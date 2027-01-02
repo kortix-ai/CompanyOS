@@ -3,8 +3,7 @@
 import { useParams } from 'next/navigation';
 
 import { SpaceDetailPage } from '@kortix/ui/workspace/session-spaces/space-detail-page';
-import { SpaceFileView } from '@/features/drives/space-file-view';
-import { DriveFolderAt } from '@/features/drives/space-folder-view';
+import { DriveFolderAt, SpaceFileView } from '@/features/drives/lazy-space-views';
 
 /**
  * /workspaces/[id]/space/[groupId] — one space (session group, flag

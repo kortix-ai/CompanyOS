@@ -14,6 +14,7 @@ import type {
   ShouldStartLoadRequest,
   WebViewErrorEvent,
   WebViewHttpErrorEvent,
+  WebViewMessageEvent,
 } from 'react-native-webview/lib/WebViewTypes';
 import { Text } from '@/components/ui/text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
@@ -50,13 +51,7 @@ export function constructHtmlPreviewUrl(
   return `${sandboxUrl}/${encodedPath}`;
 }
 
-/**
- * Space the host keeps clear at the bottom of a preview, for controls that float
- * over it (the session file sheet's pinned bar, the project drawer's approach).
- * Each renderer ends its content that far above the edge, so the last line of a
- * document rests above the controls. 0 (the default) changes nothing.
- */
-export const FilePreviewBottomInsetContext = React.createContext(0);
+export { FilePreviewBottomInsetContext } from './file-preview-inset-context';
 
 /**
  * onShouldStartLoadWithRequest handler for preview WebViews. Inline loads stay
@@ -107,6 +102,8 @@ export function PreviewWebView({
   loading,
   onError,
   onHttpError,
+  onMessage,
+  onRenderProcessGone,
 }: {
   source: { uri: string } | { html: string };
   onShouldStartLoadWithRequest: (request: ShouldStartLoadRequest) => boolean;
@@ -124,6 +121,10 @@ export function PreviewWebView({
   loading: React.ReactElement;
   onError?: (event: WebViewErrorEvent) => void;
   onHttpError?: (event: WebViewHttpErrorEvent) => void;
+  /** Without it the page gets no message bridge. */
+  onMessage?: (event: WebViewMessageEvent) => void;
+  /** Android: the page's process was killed (memory pressure) and the page is blank. */
+  onRenderProcessGone?: () => void;
 }) {
   return (
     <WebView
@@ -144,6 +145,8 @@ export function PreviewWebView({
       renderLoading={() => loading}
       onError={onError}
       onHttpError={onHttpError}
+      onMessage={onMessage}
+      onRenderProcessGone={onRenderProcessGone}
     />
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { SETTINGS_ROW_GROUP_CLASS } from '../../../primitives/settings-row';
 import type { UiTranslator } from '../../../i18n';
 import { useTranslations as useI18nTranslations } from '../../../i18n';
 /**
@@ -81,7 +82,7 @@ export function GrantSetField({
     .filter((id) => !optionIds.has(id))
     .map((id) => ({ id, label: id }));
   const rows = [...options, ...orphans];
-  // `flush` (the one agent editor, `kortix_v2_ux` on): hairlines only, no card,
+  // `flush` (the one agent editor, `kortix_v2_ux` on): the page's row group,
   // and each row's checkbox starts on the heading's text edge.
   const flush = useEditorSectionStyle() === 'flush';
   return (
@@ -92,8 +93,8 @@ export function GrantSetField({
       ) : (
         <ul
           className={cn(
-            'divide-border max-h-96 divide-y overflow-y-auto',
-            flush ? 'divide-border/40' : 'bg-popover rounded-lg border',
+            flush ? SETTINGS_ROW_GROUP_CLASS : 'divide-border bg-popover divide-y rounded-lg border',
+            'max-h-96 overflow-y-auto',
           )}
         >
           {rows.map((o) => {
@@ -103,7 +104,7 @@ export function GrantSetField({
               : box(o.id);
             const accessory = rowAccessory?.(o.id, control.checked);
             return (
-              <li key={o.id} className={cn('flex items-center gap-3 py-2.5', flush ? 'px-0' : 'px-4')}>
+              <li key={o.id} className="flex items-center gap-3 px-4 py-2.5">
                 <Checkbox variant="black" {...control} aria-label={o.label} />
                 <span className="min-w-0 flex-1">
                   <span className="text-foreground block truncate font-mono text-sm">{o.label}</span>

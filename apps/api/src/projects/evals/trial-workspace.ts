@@ -15,8 +15,8 @@
  *      account gets the Credits plan when the job's account may use the
  *      Kortix models, so the trial runs the models the job's workspace runs;
  *   4. the project, from the `minimal` starter (My Kortix and `worker`);
- *   5. the job workspace's feature flags plus the task's `requires_flags`;
- *   6. the task's `environment/workspace/` files, committed on top.
+ *   5. the task's `environment/workspace/` files, committed on top;
+ *   6. the job workspace's feature flags plus the task's `requires_flags`.
  *
  * When the trial ends, its unspent budget goes back at once: a job holds only
  * the budgets of the trials that run. Teardown waits {@link CLEANUP_DELAY_MS}
@@ -126,15 +126,16 @@ export async function prepareTrialWorkspace(input: PrepareInput, state: TrialWor
   }
   const project = await loadProjectRow(projectId);
   if (!project) throw new EvalTrialError('WorkspaceSetupError', 'The trial workspace was made but its project is gone.');
-  if (!current.flags_set) {
-    await copyFeatureFlags(input.jobProject, projectId, input.task.kortix.flags);
-    current = { ...current, flags_set: true };
-  }
+  // Enabling config_volume imports git's tree and then refuses config writes to git.
   if (!current.seeded) {
     if (input.seed.length > 0) {
       await commitMultipleFilesToBranch(await withProjectGitAuth(project), { files: input.seed, message: 'Eval: the task\'s workspace files' });
     }
     current = { ...current, seeded: true };
+  }
+  if (!current.flags_set) {
+    await copyFeatureFlags(input.jobProject, projectId, input.task.kortix.flags);
+    current = { ...current, flags_set: true };
   }
   return { state: current, project: (await loadProjectRow(projectId)) ?? project };
 }
@@ -207,6 +208,17 @@ async function copyFeatureFlags(jobProject: ProjectRow, projectId: string, requi
       throw new EvalTrialError('TaskUnsupportedError', `The task requires the flag ${key}, which only a platform operator sets: turn it on in the job's workspace first.`);
     }
     flags.set(key, true);
+  }
+  // Store the opt-out before config_volume can fold path_access on and split agents.
+  if (flags.get('path_access') === false) {
+    await writeProjectFeatureFlag(projectId, 'path_access', false, { operatorChecked: true });
+    flags.delete('path_access');
+  }
+  // path_access needs the volume head that enabling config_volume imports.
+  const configVolume = flags.get('config_volume');
+  if (configVolume !== undefined) {
+    await writeProjectFeatureFlag(projectId, 'config_volume', configVolume, { operatorChecked: true });
+    flags.delete('config_volume');
   }
   // Operator-only values here are the job workspace's own, which an operator set.
   for (const [key, value] of flags) await writeProjectFeatureFlag(projectId, key as Parameters<typeof writeProjectFeatureFlag>[1], value, { operatorChecked: true });

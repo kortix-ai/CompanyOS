@@ -4,10 +4,13 @@ import { IntlMessageFormat } from 'intl-messageformat';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { once } from 'node:events';
+import { Worker, parentPort, workerData } from 'node:worker_threads';
 import ts from 'typescript';
 import { defaultLocale, locales } from '../src/i18n/catalog.mjs';
 import {
   NON_LINGUISTIC_BINDING,
+  bindingsInSourceFile,
   nonLinguisticBindings,
   technicalValueKind,
 } from './i18n-technical-values.mjs';
@@ -84,6 +87,141 @@ const localizedDesignSystemText = generatedTranslationText(
   'i18n/design-system-translation-keys.generated.ts',
 );
 const localizedRemainingUiText = generatedTranslationText('i18n/ui-catalog/remaining-ui-translation-keys.generated.ts', uiSrcDir);
+
+const exemptionsIn = (dir, files) =>
+  Object.entries(files).map(([file, exemption]) => [path.join(dir, file), exemption]);
+
+// Exempt file → the top-level catalogs whose string literals skip the display-property check.
+// prettier-ignore
+const exemptCatalogRoots = new Map([
+  ...exemptionsIn(srcDir, {
+    // Localized source catalogs.
+    'features/workspace/settings/tabs/sessions-tab.tsx': ['SOUND_PACKS', 'SOUND_EVENTS', 'DEFAULT_SESSIONS_TAB_COPY', 'NOTIFICATION_TYPE_TOGGLES', 'NOTIFICATION_BEHAVIOR_TOGGLES'],
+    'components/iam/role-capability-model.ts': ['AREA_COPY'],
+    'lib/provisioning-stages.ts': ['STAGE_PROGRESS', 'STAGE_LABELS'],
+    'app/[locale]/admin/utils/_components/constants.ts': ['MAINTENANCE_LEVELS', 'AVAILABLE_SERVICES'],
+    'app/[locale]/a1o/content.ts': ['LAYERS', 'COPY'],
+    'features/marketing/download/content.ts': ['hero', 'DESKTOP_CARD', 'MOBILE_CARD', 'DESKTOP_ROWS', 'MOBILE_ROWS', 'TERMINAL'],
+    'features/layout/user-menu-shared.tsx': ['HELP_LINKS', 'LEGAL_LINKS', 'THEME_OPTIONS'],
+    'components/projects/project-access-boundary.tsx': ['GATE_COPY_KEYS'],
+    'features/workspace/settings/tabs/appearance-tab.tsx': ['DENSITY_OPTIONS', 'DEFAULT_APPEARANCE_TAB_COPY'],
+    'app/[locale]/admin/analytics/page.tsx': ['RANGES', 'sessionsConfig', 'accountsConfig', 'burnConfig'],
+    'features/accounts/settings/branding-tab.tsx': ['SLOTS'],
+    'features/marketing/hero-surfaces.tsx': ['SURFACES'],
+    'lib/kortix/task-meta.ts': ['STATUS_META'],
+    'lib/agent-discovery.ts': ['API_CATALOG', 'MCP_SERVER_CARD'],
+    'features/billing/cost-explorer/cost-chart.tsx': ['chartConfig'],
+    'features/sso-setup/setup-wizard.tsx': ['FLOW_CONFIG'],
+    'features/workspace/settings/tabs/account-memberships.tsx': ['DEFAULT_ACCOUNT_MEMBERSHIPS_COPY'],
+    'features/workspace/settings/tabs/credits-tab.tsx': ['DEFAULT_BUCKET_COPY'],
+    'features/workspace/settings/tabs/profile-tab.tsx': ['DEFAULT_PROFILE_TAB_COPY'],
+    // Technical catalogs.
+    'components/home/navbar.tsx': ['DRAWER_SOCIALS'],
+    'features/marketing/landing/code-panels.tsx': ['TOKEN_CLASS'],
+    'features/workspace/settings/tabs/preferences-tab.tsx': ['MODIFIER_OPTIONS'],
+    // Localized leaf catalogs.
+    'features/billing/billing-return.tsx': ['RETURNS'],
+    // Ledger badge labels, localized through
+    // localizeUiCatalog(TRANSACTION_BADGES, …, APP_REGISTRY_TRANSLATION_KEYS).
+    'features/billing/transactions-table.tsx': ['TRANSACTION_BADGES'],
+    'features/workspace/command-palette.tsx': ['DENSITY_PAGE_OPTIONS'],
+    'app/[locale]/admin/workspaces/page.tsx': ['STATUS_OPTIONS'],
+    'components/iam/api-keys-card.tsx': ['STATUS_BADGE'],
+    'components/iam/github-app-setup-card.tsx': ['SETUP_METHODS'],
+    'features/marketing/how-it-work/step/step-models.tsx': ['BILLING'],
+  }),
+  ...exemptionsIn(uiSrcDir, {
+    // Localized source catalogs.
+    'customize/settings/rail.ts': ['STATIC_GROUPS', 'RETIRED_RAIL_ITEMS'],
+    // The foreign-harness sample payloads (Codex / Claude Code session-log
+    // fixtures) are synthetic DATA, not UI copy: they render as sample tool
+    // content in tests and /debug/session-fixture, and translating what a
+    // foreign harness sent would falsify the fixture.
+    'session/tool/foreign-tool-calls.ts': ['FOREIGN_TOOL_CALLS'],
+    'customize/settings/tabs/snapshots-tab.tsx': ['DEFAULT_SNAPSHOTS_COPY'],
+    'customize/settings/tabs/experimental-tab.tsx': ['DEFAULT_EXPERIMENTAL_COPY'],
+    'session/composer/menus/slash-actions.ts': ['SLASH_ACTIONS'],
+    'session/actions/session-label.ts': ['SESSION_SOURCE_FILTERS', 'SESSION_STATUS_FILTERS'],
+    'changes/change-vocabulary.ts': ['CHANGE_KIND', 'DIFF_LAYOUT_LABEL', 'PROPOSED_CHANGE_STATE'],
+    'customize/triggers/schedule/schedule-copy.ts': ['KIND_COPY', 'TRIGGERS_COPY'],
+    'access/sharing-intent.ts': ['DEFAULT_COPY'],
+    'workspace/projects/policies-panel.tsx': ['ACTION_META', 'DEFAULT_OPTIONS'],
+    'access/access/role-select.tsx': ['ACCOUNT_ROLE_DESCRIPTORS', 'PROJECT_ROLE_DESCRIPTORS'],
+    'customize/sections/view/gateway/_metrics.tsx': ['RANGES', 'chartConfig'],
+    'customize/connectors/catalog/connector-categories.ts': ['CURATED_SECTIONS'],
+    'workspace/sidebar/modal/share-session-modal.tsx': ['SESSION_SHARING_COPY'],
+    'internal/lib/capability-tab-routes.ts': ['CAPABILITY_TABS', 'FLAGGED_CAPABILITY_TABS'],
+    'customize/sections/connectors-view.tsx': ['POLICY_CHOICES', 'POLICY_LABEL'],
+    'customize/sections/gateway-view.tsx': ['LLM_TABS'],
+    'customize/settings/tabs/sandbox-tab.tsx': ['TEMPLATE_STATE_LABEL'],
+    'customize/sections/view/gateway/gateway-budgets.tsx': ['PERIODS', 'ACTIONS'],
+    'internal/hooks/projects/session-reload-progress.ts': ['RELOAD_PROGRESS_STEPS'],
+    'markdown/setup-links/setup-link-button.tsx': ['COPY'],
+    'files/renderers/show-content-renderer.tsx': ['SHOW_TYPE_LABELS'],
+    'files/project/components/drive-grid-view.tsx': ['ELEVATED_DIR_META'],
+    'customize/skills/skills-page.tsx': ['SCOPE_FILTERS'],
+    'customize/sections/view/agent-editor-catalog.ts': ['PERMISSION_ACTION_LABEL', 'PERMISSION_RULE_GROUPS'],
+    'customize/sections/view/grant-mode-field.tsx': ['GRANT_MODES'],
+    'internal/lib/site-metadata.ts': ['siteMetadata'],
+    // Technical catalogs.
+    'artifacts/artifact-downloads.ts': ['FORMAT_OF'],
+    'internal/lib/attachment-mime.ts': ['MIME_BY_EXTENSION'],
+    // Agent action → stored connector-rule action (`ask: 'require_approval'`): codes, never shown.
+    'customize/shared/tool-rules.ts': ['CHOICE_OF'],
+    // File extension → icon family (`markdown: 'text'`): an internal kind, never shown.
+    'icons/file-type-icon.tsx': ['KIND_BY_EXTENSION'],
+    'internal/lib/web-notifications.ts': ['TYPE_TO_KIND', 'TYPE_TO_SOUND', 'NOTIFICATION_TOAST_VARIANT'],
+    'internal/lib/codemirror-pierre-theme.ts': ['dark', 'light'],
+    // Attribute value kinds ('string?', 'number?') of the doc editor's schema check: code, never shown.
+    'markdown/doc-editor/doc-attrs.ts': ['NODE_ATTRS', 'MARK_ATTRS'],
+    // Section id ↔ old account-hub tab id maps (`help: 'help'`): route ids, never shown.
+    'customize/project-settings/project-admin-sections.ts': ['ACCOUNT_TAB_FOR_SECTION', 'SECTION_FOR_ACCOUNT_TAB'],
+    // Localized leaf catalogs.
+    // Message keys of spaces.view.tabEdit, read through t(copy.title) and friends.
+    'workspace/spaces/space-tabs.tsx': ['TARGET_COPY'],
+    'session/header/session-config-indicator.tsx': ['BUSY_COPY'],
+    'session/panel/mobile-tool-drawer.tsx': ['TOOL_META'],
+    'session/outcomes/change-request-outcomes.ts': ['CR_STATUS_WORD', 'FALLBACK_STATUS'],
+    'session/status/session-starting-loader.tsx': ['STEPS'],
+    'session/tool/shared/patch-helpers.tsx': ['PATCH_TYPE_STYLE'],
+    // File extensions by print kind, read by code only.
+    'files/actions/file-paths.ts': ['PRINT_KINDS'],
+    'customize/shared/allow-ask-block-labels.ts': ['POLICY_SEGMENTS'],
+    'customize/sections/view/gateway/gateway-overview.tsx': ['METRICS'],
+    'files/renderers/image-renderer.tsx': ['BACKDROPS'],
+    'session/header/session-site-header.tsx': ['DEV_TOOLS'],
+    'session/panel/session-changes-shared.tsx': ['CHANGE_STATUS_META'],
+    'session/panel/session-files-panel.tsx': ['STATUS_BADGE'],
+    'customize/agents/agents-page.tsx': ['MODE_FILTERS'],
+    'customize/sections/component/slack-byo-wizard.tsx': ['STEPS'],
+    'customize/sections/view/channels-view.tsx': ['CONVERSATION_POLICIES'],
+    'customize/sections/view/gateway/gateway-api-reference.tsx': ['ENDPOINT_TABS'],
+    'customize/sections/view/gateway/gateway-logs.tsx': ['FILTERS'],
+  }),
+]);
+
+// Exempt file → whether one string literal skips it, by its text and top-level catalog.
+const exemptCatalogText = new Map(
+  exemptionsIn(srcDir, {
+    'features/sso-setup/guides.ts': (text) => localizedGuideText.has(text),
+    'lib/menu-registry.ts': (text) => localizedMenuText.has(text),
+    'lib/site-config.ts': (text) => localizedSiteConfigText.has(text),
+    'components/iam/audit-display-helpers.ts': (text) => localizedAuditTitleText.has(text),
+    'lib/seo/public-content.ts': (text) => localizedPublicMetadataText.has(text),
+    'lib/wallpaper-downloads.ts': (text) => localizedDesignSystemText.has(text),
+    'app/[locale]/(public)/(marketing)/design-system/page.tsx': (text, root) =>
+      root === 'SHADOW_SCALE' && /^shadow-/.test(text),
+    'features/marketing/how-it-work/step/step-source-of-truth.tsx': (text, root) =>
+      root === 'NODES' && localizedRemainingUiText.has(text),
+    'features/marketing/faq/content.ts': (text, root) =>
+      root === 'faq' && localizedRemainingUiText.has(text),
+    'features/marketing/open-source/content.ts': (text, root) =>
+      root === 'openSource' && localizedRemainingUiText.has(text),
+    'features/marketing/how-it-work/step/step-computer.tsx': (text, root) =>
+      root === 'TOOL_CALLS' &&
+      ['Run the billing suite', 'bun test apps/api/src/billing'].includes(text),
+  }),
+);
 
 // Machine translation can alter sentinel spelling instead of preserving it.
 // Reject the Latin form and the Cyrillic transliteration observed in production catalogs.
@@ -187,6 +325,8 @@ const ignoredPathParts = [
   // files, so the rest of the marketing tree stays audited. Move the copy into
   // i18n keys and delete each line when its page is translated.
   '/src/app/[locale]/(public)/(marketing)/contact/page.tsx',
+  // The /contact booking copy (#14584), English like the page that renders it.
+  '/src/features/contact/working-session-copy.ts',
   '/src/app/[locale]/(public)/(marketing)/enterprise/page.tsx',
   '/src/app/[locale]/(public)/(marketing)/pricing/page.tsx',
   '/src/app/[locale]/(public)/(marketing)/security/page.tsx',
@@ -203,6 +343,7 @@ const ignoredPathParts = [
   '/src/features/marketing/landing-hero/sand-band-hero.tsx',
   // The hero's "Set up with your coding agent" dialog (KRTX-5433), English like the hero.
   '/src/features/marketing/agent-setup/agent-setup-cta.tsx',
+  '/src/features/marketing/agent-setup/agent-setup-dialog.tsx',
   '/src/features/marketing/landing-hero/session-window.tsx',
   '/src/features/marketing/landing-sections/content.ts',
   '/src/features/marketing/landing-sections/faq-section.tsx',
@@ -210,6 +351,7 @@ const ignoredPathParts = [
   // Stashed from the home page by founder call (2026-10-27); the component stays.
   '/src/features/marketing/landing-sections/problem-solution.tsx',
   '/src/features/marketing/landing-sections/trust-band.tsx',
+  '/src/features/marketing/landing-sections/unified-platform.tsx',
   '/src/features/marketing/landing-sections/use-case-teams.ts',
   '/src/features/marketing/landing-sections/works-with-strip.tsx',
   // The /pricing compare table, moved out of pricing/page.tsx (#12072); it renders for `en` alone.
@@ -615,18 +757,17 @@ function getLine(sourceFile, pos) {
   return sourceFile.getLineAndCharacterOfPosition(pos).line + 1;
 }
 
-function scanFile(file) {
-  const source = readSource(file);
-  const sourceFile = ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+function scanFile(file, sourceFile) {
   const findings = [];
   const recordedNodes = new Set();
   const localizedCatalogRoots = new Set();
+  const exemptRoots = exemptCatalogRoots.get(file);
+  const isExemptText = exemptCatalogText.get(file);
+  const isRoleFile = file.includes(
+    `${path.sep}features${path.sep}marketing${path.sep}solutions${path.sep}roles${path.sep}`,
+  );
+  const isGeneratedCatalog =
+    file.includes(`${path.sep}i18n${path.sep}`) && file.endsWith('.generated.ts');
 
   function collectLocalizedCatalogRoots(node) {
     if (
@@ -651,7 +792,7 @@ function scanFile(file) {
   }
 
   collectLocalizedCatalogRoots(sourceFile);
-  let expandedCatalogRoots = true;
+  let expandedCatalogRoots = localizedCatalogRoots.size > 0;
   while (expandedCatalogRoots) {
     expandedCatalogRoots = false;
     function expandLocalizedCatalogRoots(node) {
@@ -947,277 +1088,20 @@ function scanFile(file) {
       }
     }
 
-    if (ts.isStringLiteralLike(node) && ts.isPropertyAssignment(node.parent)) {
+    if (
+      ts.isStringLiteralLike(node) &&
+      ts.isPropertyAssignment(node.parent) &&
+      displayPropertyNames.has(propertyName(node.parent.name)) &&
+      !isInsideTranslationCall(node)
+    ) {
       const name = propertyName(node.parent.name);
-      const coveredGuideText =
-        file === path.join(srcDir, 'features/sso-setup/guides.ts') &&
-        localizedGuideText.has(node.text);
-      const coveredMenuText =
-        file === path.join(srcDir, 'lib/menu-registry.ts') && localizedMenuText.has(node.text);
       const catalogRoot = topLevelVariableName(node);
-      const coveredUiCatalogText = catalogRoot && localizedCatalogRoots.has(catalogRoot);
-      const coveredRoleText =
-        file.includes(
-          `${path.sep}features${path.sep}marketing${path.sep}solutions${path.sep}roles${path.sep}`,
-        ) && localizedRoleText.has(node.text);
-      const coveredSiteConfigText =
-        file === path.join(srcDir, 'lib/site-config.ts') && localizedSiteConfigText.has(node.text);
-      const coveredAuditTitleText =
-        file === path.join(srcDir, 'components/iam/audit-display-helpers.ts') &&
-        localizedAuditTitleText.has(node.text);
-      const coveredSessionsCopy =
-        file === path.join(srcDir, 'features/workspace/settings/tabs/sessions-tab.tsx') &&
-        [
-          'SOUND_PACKS',
-          'SOUND_EVENTS',
-          'DEFAULT_SESSIONS_TAB_COPY',
-          'NOTIFICATION_TYPE_TOGGLES',
-          'NOTIFICATION_BEHAVIOR_TOGGLES',
-        ].includes(catalogRoot);
-      const coveredSettingsRail =
-        file === path.join(uiSrcDir, 'customize/settings/rail.ts') &&
-        ['STATIC_GROUPS', 'RETIRED_RAIL_ITEMS'].includes(catalogRoot);
-      // The foreign-harness sample payloads (Codex / Claude Code session-log
-      // fixtures) are synthetic DATA, not UI copy: they render as sample tool
-      // content in tests and /debug/session-fixture, and translating what a
-      // foreign harness sent would falsify the fixture.
-      const coveredForeignToolFixture =
-        file === path.join(uiSrcDir, 'session/tool/foreign-tool-calls.ts') &&
-        catalogRoot === 'FOREIGN_TOOL_CALLS';
-      const coveredRoleCapabilityCopy =
-        file === path.join(srcDir, 'components/iam/role-capability-model.ts') &&
-        catalogRoot === 'AREA_COPY';
-      const coveredSnapshotsFallbackCopy =
-        file === path.join(uiSrcDir, 'customize/settings/tabs/snapshots-tab.tsx') &&
-        catalogRoot === 'DEFAULT_SNAPSHOTS_COPY';
-      const coveredExperimentalFallbackCopy =
-        file === path.join(uiSrcDir, 'customize/settings/tabs/experimental-tab.tsx') &&
-        catalogRoot === 'DEFAULT_EXPERIMENTAL_COPY';
-      const coveredPublicMetadata =
-        file === path.join(srcDir, 'lib/seo/public-content.ts') &&
-        localizedPublicMetadataText.has(node.text);
-      const coveredWallpaperDownload =
-        file === path.join(srcDir, 'lib/wallpaper-downloads.ts') &&
-        localizedDesignSystemText.has(node.text);
-      const coveredDesignToken =
-        file === path.join(srcDir, 'app/[locale]/(public)/(marketing)/design-system/page.tsx') &&
-        catalogRoot === 'SHADOW_SCALE' &&
-        /^shadow-/.test(node.text);
-      const coveredLocalizedSourceCatalog =
-        (file === path.join(uiSrcDir, 'session/composer/menus/slash-actions.ts') &&
-          catalogRoot === 'SLASH_ACTIONS') ||
-        (file === path.join(uiSrcDir, 'session/actions/session-label.ts') &&
-          ['SESSION_SOURCE_FILTERS', 'SESSION_STATUS_FILTERS'].includes(catalogRoot)) ||
-        (file === path.join(uiSrcDir, 'changes/change-vocabulary.ts') &&
-          ['CHANGE_KIND', 'DIFF_LAYOUT_LABEL', 'PROPOSED_CHANGE_STATE'].includes(catalogRoot)) ||
-        (file === path.join(uiSrcDir, 'customize/triggers/schedule/schedule-copy.ts') &&
-          ['KIND_COPY', 'TRIGGERS_COPY'].includes(catalogRoot)) ||
-        (file === path.join(uiSrcDir, 'access/sharing-intent.ts') &&
-          catalogRoot === 'DEFAULT_COPY') ||
-        (file === path.join(srcDir, 'lib/provisioning-stages.ts') &&
-          ['STAGE_PROGRESS', 'STAGE_LABELS'].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'app/[locale]/admin/utils/_components/constants.ts') &&
-          ['MAINTENANCE_LEVELS', 'AVAILABLE_SERVICES'].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'app/[locale]/a1o/content.ts') &&
-          ['LAYERS', 'COPY'].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'features/marketing/download/content.ts') &&
-          [
-            'hero',
-            'DESKTOP_CARD',
-            'MOBILE_CARD',
-            'DESKTOP_ROWS',
-            'MOBILE_ROWS',
-            'TERMINAL',
-          ].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'features/layout/user-menu-shared.tsx') &&
-          ['HELP_LINKS', 'LEGAL_LINKS', 'THEME_OPTIONS'].includes(catalogRoot)) ||
-        (file === path.join(uiSrcDir, 'workspace/projects/policies-panel.tsx') &&
-          ['ACTION_META', 'DEFAULT_OPTIONS'].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'components/projects/project-access-boundary.tsx') &&
-          catalogRoot === 'GATE_COPY_KEYS') ||
-        (file === path.join(uiSrcDir, 'access/access/role-select.tsx') &&
-          ['ACCOUNT_ROLE_DESCRIPTORS', 'PROJECT_ROLE_DESCRIPTORS'].includes(catalogRoot)) ||
-        (file ===
-          path.join(uiSrcDir, 'customize/sections/view/gateway/_metrics.tsx') &&
-          ['RANGES', 'chartConfig'].includes(catalogRoot)) ||
-        (file ===
-          path.join(uiSrcDir, 'customize/connectors/catalog/connector-categories.ts') &&
-          catalogRoot === 'CURATED_SECTIONS') ||
-        (file ===
-          path.join(uiSrcDir, 'workspace/sidebar/modal/share-session-modal.tsx') &&
-          catalogRoot === 'SESSION_SHARING_COPY') ||
-        (file === path.join(srcDir, 'features/workspace/settings/tabs/appearance-tab.tsx') &&
-          ['DENSITY_OPTIONS', 'DEFAULT_APPEARANCE_TAB_COPY'].includes(catalogRoot)) ||
-        (file ===
-          path.join(srcDir, 'features/marketing/how-it-work/step/step-source-of-truth.tsx') &&
-          catalogRoot === 'NODES' &&
-          localizedRemainingUiText.has(node.text)) ||
-        (file ===
-          path.join(uiSrcDir, 'internal/lib/capability-tab-routes.ts') &&
-          ['CAPABILITY_TABS', 'FLAGGED_CAPABILITY_TABS'].includes(catalogRoot)) ||
-        (file === path.join(uiSrcDir, 'customize/sections/connectors-view.tsx') &&
-          ['POLICY_CHOICES', 'POLICY_LABEL'].includes(catalogRoot)) ||
-        (file === path.join(uiSrcDir, 'customize/sections/gateway-view.tsx') &&
-          catalogRoot === 'LLM_TABS') ||
-        (file === path.join(uiSrcDir, 'customize/settings/tabs/sandbox-tab.tsx') &&
-          catalogRoot === 'TEMPLATE_STATE_LABEL') ||
-        (file === path.join(srcDir, 'app/[locale]/admin/analytics/page.tsx') &&
-          ['RANGES', 'sessionsConfig', 'accountsConfig', 'burnConfig'].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'features/accounts/settings/branding-tab.tsx') &&
-          catalogRoot === 'SLOTS') ||
-        (file === path.join(srcDir, 'features/marketing/hero-surfaces.tsx') &&
-          catalogRoot === 'SURFACES') ||
-        (file ===
-          path.join(uiSrcDir, 'customize/sections/view/gateway/gateway-budgets.tsx') &&
-          ['PERIODS', 'ACTIONS'].includes(catalogRoot)) ||
-        (file === path.join(uiSrcDir, 'internal/hooks/projects/session-reload-progress.ts') &&
-          catalogRoot === 'RELOAD_PROGRESS_STEPS') ||
-        (file === path.join(srcDir, 'lib/kortix/task-meta.ts') && catalogRoot === 'STATUS_META') ||
-        (file === path.join(srcDir, 'lib/agent-discovery.ts') &&
-          ['API_CATALOG', 'MCP_SERVER_CARD'].includes(catalogRoot)) ||
-        (file === path.join(uiSrcDir, 'markdown/setup-links/setup-link-button.tsx') &&
-          catalogRoot === 'COPY') ||
-        (file === path.join(srcDir, 'features/billing/cost-explorer/cost-chart.tsx') &&
-          catalogRoot === 'chartConfig') ||
-        (file === path.join(uiSrcDir, 'files/renderers/show-content-renderer.tsx') &&
-          catalogRoot === 'SHOW_TYPE_LABELS') ||
-        (file === path.join(srcDir, 'features/marketing/faq/content.ts') &&
-          catalogRoot === 'faq' &&
-          localizedRemainingUiText.has(node.text)) ||
-        (file === path.join(srcDir, 'features/marketing/open-source/content.ts') &&
-          catalogRoot === 'openSource' &&
-          localizedRemainingUiText.has(node.text)) ||
-        (file === path.join(srcDir, 'features/marketing/how-it-work/step/step-computer.tsx') &&
-          catalogRoot === 'TOOL_CALLS' &&
-          node.text === 'Run the billing suite') ||
-        (file === path.join(uiSrcDir, 'files/project/components/drive-grid-view.tsx') &&
-          catalogRoot === 'ELEVATED_DIR_META') ||
-        (file === path.join(srcDir, 'features/sso-setup/setup-wizard.tsx') &&
-          catalogRoot === 'FLOW_CONFIG') ||
-        (file === path.join(uiSrcDir, 'customize/skills/skills-page.tsx') &&
-          catalogRoot === 'SCOPE_FILTERS') ||
-        (file ===
-          path.join(uiSrcDir, 'customize/sections/view/agent-editor-catalog.ts') &&
-          ['PERMISSION_ACTION_LABEL', 'PERMISSION_RULE_GROUPS'].includes(catalogRoot)) ||
-        (file ===
-          path.join(uiSrcDir, 'customize/sections/view/grant-mode-field.tsx') &&
-          catalogRoot === 'GRANT_MODES') ||
-        (file === path.join(srcDir, 'features/workspace/settings/tabs/account-memberships.tsx') &&
-          catalogRoot === 'DEFAULT_ACCOUNT_MEMBERSHIPS_COPY') ||
-        (file === path.join(srcDir, 'features/workspace/settings/tabs/credits-tab.tsx') &&
-          catalogRoot === 'DEFAULT_BUCKET_COPY') ||
-        (file === path.join(srcDir, 'features/workspace/settings/tabs/profile-tab.tsx') &&
-          catalogRoot === 'DEFAULT_PROFILE_TAB_COPY') ||
-        (file === path.join(uiSrcDir, 'internal/lib/site-metadata.ts') && catalogRoot === 'siteMetadata');
-      const coveredTechnicalCatalog =
-        (file === path.join(srcDir, 'components/home/navbar.tsx') &&
-          catalogRoot === 'DRAWER_SOCIALS') ||
-        (file === path.join(srcDir, 'features/marketing/landing/code-panels.tsx') &&
-          catalogRoot === 'TOKEN_CLASS') ||
-        (file === path.join(srcDir, 'features/marketing/how-it-work/step/step-computer.tsx') &&
-          catalogRoot === 'TOOL_CALLS' &&
-          node.text === 'bun test apps/api/src/billing') ||
-        (file === path.join(uiSrcDir, 'artifacts/artifact-downloads.ts') &&
-          catalogRoot === 'FORMAT_OF') ||
-        (file === path.join(uiSrcDir, 'internal/lib/attachment-mime.ts') &&
-          catalogRoot === 'MIME_BY_EXTENSION') ||
-        // Agent action → stored connector-rule action (`ask: 'require_approval'`): codes, never shown.
-        (file === path.join(uiSrcDir, 'customize/shared/tool-rules.ts') && catalogRoot === 'CHOICE_OF') ||
-        // File extension → icon family (`markdown: 'text'`): an internal kind, never shown.
-        (file === path.join(uiSrcDir, 'icons/file-type-icon.tsx') &&
-          catalogRoot === 'KIND_BY_EXTENSION') ||
-        (file === path.join(uiSrcDir, 'internal/lib/web-notifications.ts') &&
-          ['TYPE_TO_KIND', 'TYPE_TO_SOUND', 'NOTIFICATION_TOAST_VARIANT'].includes(catalogRoot)) ||
-        (file === path.join(srcDir, 'features/workspace/settings/tabs/preferences-tab.tsx') &&
-          catalogRoot === 'MODIFIER_OPTIONS') ||
-        (file.includes(`${path.sep}i18n${path.sep}`) && file.endsWith('.generated.ts')) ||
-        (file === path.join(uiSrcDir, 'internal/lib/codemirror-pierre-theme.ts') &&
-          ['dark', 'light'].includes(catalogRoot)) ||
-        // Attribute value kinds ('string?', 'number?') of the doc editor's schema check: code, never shown.
-        (file === path.join(uiSrcDir, 'markdown/doc-editor/doc-attrs.ts') &&
-          ['NODE_ATTRS', 'MARK_ATTRS'].includes(catalogRoot)) ||
-        // Section id ↔ old account-hub tab id maps (`help: 'help'`): route ids, never shown.
-        (file === path.join(uiSrcDir, 'customize/project-settings/project-admin-sections.ts') &&
-          ['ACCOUNT_TAB_FOR_SECTION', 'SECTION_FOR_ACCOUNT_TAB'].includes(catalogRoot));
-      const coveredLocalizedLeafCatalog =
-        (file === path.join(srcDir, 'features/billing/billing-return.tsx') &&
-          catalogRoot === 'RETURNS') ||
-        // Ledger badge labels, localized through
-        // localizeUiCatalog(TRANSACTION_BADGES, …, APP_REGISTRY_TRANSLATION_KEYS).
-        (file === path.join(srcDir, 'features/billing/transactions-table.tsx') &&
-          catalogRoot === 'TRANSACTION_BADGES') ||
-        // Message keys of spaces.view.tabEdit, read through t(copy.title) and friends.
-        (file === path.join(uiSrcDir, 'workspace/spaces/space-tabs.tsx') &&
-          catalogRoot === 'TARGET_COPY') ||
-        (file === path.join(uiSrcDir, 'session/header/session-config-indicator.tsx') &&
-          catalogRoot === 'BUSY_COPY') ||
-        (file === path.join(uiSrcDir, 'session/panel/mobile-tool-drawer.tsx') &&
-          catalogRoot === 'TOOL_META') ||
-        (file === path.join(uiSrcDir, 'session/outcomes/change-request-outcomes.ts') &&
-          ['CR_STATUS_WORD', 'FALLBACK_STATUS'].includes(catalogRoot)) ||
-        (file === path.join(uiSrcDir, 'session/status/session-starting-loader.tsx') &&
-          catalogRoot === 'STEPS') ||
-        (file === path.join(uiSrcDir, 'session/tool/shared/patch-helpers.tsx') &&
-          catalogRoot === 'PATCH_TYPE_STYLE') ||
-        (file === path.join(uiSrcDir, 'customize/shared/allow-ask-block-labels.ts') &&
-          catalogRoot === 'POLICY_SEGMENTS') ||
-        (file === path.join(srcDir, 'features/workspace/command-palette.tsx') &&
-          catalogRoot === 'DENSITY_PAGE_OPTIONS') ||
-        (file ===
-          path.join(uiSrcDir, 'customize/sections/view/gateway/gateway-overview.tsx') &&
-          catalogRoot === 'METRICS') ||
-        (file === path.join(srcDir, 'app/[locale]/admin/workspaces/page.tsx') &&
-          catalogRoot === 'STATUS_OPTIONS') ||
-        (file === path.join(srcDir, 'components/iam/api-keys-card.tsx') &&
-          catalogRoot === 'STATUS_BADGE') ||
-        (file === path.join(srcDir, 'components/iam/github-app-setup-card.tsx') &&
-          catalogRoot === 'SETUP_METHODS') ||
-        (file === path.join(uiSrcDir, 'files/renderers/image-renderer.tsx') &&
-          catalogRoot === 'BACKDROPS') ||
-        (file === path.join(srcDir, 'features/marketing/how-it-work/step/step-models.tsx') &&
-          catalogRoot === 'BILLING') ||
-        (file === path.join(uiSrcDir, 'session/header/session-site-header.tsx') &&
-          catalogRoot === 'DEV_TOOLS') ||
-        (file === path.join(uiSrcDir, 'session/panel/session-changes-shared.tsx') &&
-          catalogRoot === 'CHANGE_STATUS_META') ||
-        (file === path.join(uiSrcDir, 'session/panel/session-files-panel.tsx') &&
-          catalogRoot === 'STATUS_BADGE') ||
-        (file === path.join(uiSrcDir, 'customize/agents/agents-page.tsx') &&
-          catalogRoot === 'MODE_FILTERS') ||
-        (file ===
-          path.join(uiSrcDir, 'customize/sections/component/slack-byo-wizard.tsx') &&
-          catalogRoot === 'STEPS') ||
-        (file ===
-          path.join(uiSrcDir, 'customize/sections/view/channels-view.tsx') &&
-          catalogRoot === 'CONVERSATION_POLICIES') ||
-        (file ===
-          path.join(uiSrcDir, 'customize/sections/view/gateway/gateway-api-reference.tsx') &&
-          catalogRoot === 'ENDPOINT_TABS') ||
-        (file ===
-          path.join(uiSrcDir, 'customize/sections/view/gateway/gateway-logs.tsx') &&
-          catalogRoot === 'FILTERS');
       if (
-        name &&
-        displayPropertyNames.has(name) &&
-        !isInsideTranslationCall(node) &&
-        !coveredGuideText &&
-        !coveredMenuText &&
-        !coveredUiCatalogText &&
-        !coveredRoleText &&
-        !coveredSiteConfigText &&
-        !coveredAuditTitleText &&
-        !coveredSessionsCopy &&
-        !coveredSettingsRail &&
-        !coveredForeignToolFixture &&
-        !coveredRoleCapabilityCopy &&
-        !coveredSnapshotsFallbackCopy &&
-        !coveredExperimentalFallbackCopy &&
-        !coveredPublicMetadata &&
-        !coveredWallpaperDownload &&
-        !coveredDesignToken &&
-        !coveredLocalizedSourceCatalog &&
-        !coveredLocalizedLeafCatalog &&
-        !coveredTechnicalCatalog
+        !exemptRoots?.includes(catalogRoot) &&
+        !isExemptText?.(node.text, catalogRoot) &&
+        !localizedCatalogRoots.has(catalogRoot) &&
+        !(isRoleFile && localizedRoleText.has(node.text)) &&
+        !isGeneratedCatalog
       ) {
         add(`display-property:${name}`, node, node.text);
       }
@@ -1226,25 +1110,15 @@ function scanFile(file) {
     if (ts.isStringLiteralLike(node) && !isInsideTranslationCall(node)) {
       const collectionName = displayCollectionName(node);
       const catalogRoot = topLevelVariableName(node);
-      const coveredUiCatalogText = catalogRoot && localizedCatalogRoots.has(catalogRoot);
       const coveredGuideText =
         file === path.join(srcDir, 'features/sso-setup/guides.ts') &&
         localizedGuideText.has(node.text);
-      const coveredRoleText =
-        file.includes(
-          `${path.sep}features${path.sep}marketing${path.sep}solutions${path.sep}roles${path.sep}`,
-        ) && localizedRoleText.has(node.text);
-      const coveredRoleExampleCode =
-        file.includes(
-          `${path.sep}features${path.sep}marketing${path.sep}solutions${path.sep}roles${path.sep}`,
-        ) && collectionName === 'lines';
       if (
         collectionName &&
         displayCollectionPropertyNames.has(collectionName) &&
-        !coveredUiCatalogText &&
+        !localizedCatalogRoots.has(catalogRoot) &&
         !coveredGuideText &&
-        !coveredRoleText &&
-        !coveredRoleExampleCode
+        !(isRoleFile && (collectionName === 'lines' || localizedRoleText.has(node.text)))
       ) {
         add(`display-collection:${collectionName}`, node, node.text);
       }
@@ -1279,15 +1153,7 @@ function scanFile(file) {
   return findings;
 }
 
-function scanHardcodedTranslationReferences(file, messages) {
-  const source = readSource(file);
-  const sourceFile = ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+function scanHardcodedTranslationReferences(file, sourceFile, messages) {
   const findings = [];
 
   function hasMessage(key) {
@@ -1329,8 +1195,10 @@ function scanHardcodedTranslationReferences(file, messages) {
 }
 
 function auditTranslations() {
-  const english = flatten(readJson(path.join(translationsDir, `${defaultLocale}.json`)));
+  const english = flatten(defaultMessages);
   const report = [];
+  const technicalKeys = Object.entries(english).filter(([, value]) => technicalValueKind(value));
+  const mismatches = [];
   let failures = 0;
 
   for (const locale of locales) {
@@ -1341,7 +1209,7 @@ function auditTranslations() {
       continue;
     }
 
-    const messages = flatten(readJson(file));
+    const messages = locale === defaultLocale ? english : flatten(readJson(file));
     const missing = Object.keys(english).filter((key) => !(key in messages));
     const extra = Object.keys(messages).filter((key) => !(key in english));
     const invalid = messageIssues(english, messages, locale);
@@ -1354,21 +1222,7 @@ function auditTranslations() {
       extra,
       invalid,
     });
-  }
-
-  return { report, failures };
-}
-
-/** Rule 1 of i18n-technical-values.mjs: technical values equal English. */
-function auditTechnicalValues() {
-  const english = flatten(readJson(path.join(translationsDir, `${defaultLocale}.json`)));
-  const mismatches = [];
-  const technicalKeys = Object.entries(english).filter(([, value]) => technicalValueKind(value));
-  for (const locale of locales) {
     if (locale === defaultLocale) continue;
-    const file = path.join(translationsDir, `${locale}.json`);
-    if (!fs.existsSync(file)) continue;
-    const messages = flatten(readJson(file));
     for (const [key, value] of technicalKeys) {
       if (key in messages && messages[key] !== value) {
         mismatches.push({
@@ -1381,104 +1235,137 @@ function auditTechnicalValues() {
       }
     }
   }
-  return { checked: technicalKeys.length, mismatches };
+  return { report, failures, checked: technicalKeys.length, mismatches };
 }
 
-/** Rule 2 of i18n-technical-values.mjs: no machine-read value comes from a catalog. */
-function scanNonLinguisticBindings(file) {
-  if (!/\.[cm]?[jt]sx?$/.test(file) || ignoredFilePattern.test(file)) return [];
-  return nonLinguisticBindings(readSource(file), file).map((finding) => ({
-    file: displayPath(file),
-    ...finding,
-  }));
-}
-
-const translationAudit = auditTranslations();
-const technicalValueAudit = auditTechnicalValues();
-const sourceFiles = [...walkFiles(srcDir), ...walkFiles(uiSrcDir)];
-const hardcodedFindings = sourceFiles.flatMap(scanFile);
 const defaultMessages = readJson(path.join(translationsDir, `${defaultLocale}.json`));
-const missingTranslationReferences = sourceFiles.flatMap((file) =>
-  scanHardcodedTranslationReferences(file, defaultMessages),
-);
-const nonLinguisticBindingFindings = sourceFiles.flatMap(scanNonLinguisticBindings);
-const byFile = new Map();
 
-for (const finding of hardcodedFindings) {
-  byFile.set(finding.file, (byFile.get(finding.file) ?? 0) + 1);
-}
-
-const topFiles = [...byFile.entries()]
-  .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-  .slice(0, 30);
-
-console.log('i18n translation key audit');
-for (const item of translationAudit.report) {
-  if (item.missingFile) {
-    console.log(`- ${item.locale}: missing translation file`);
-    continue;
+function scanSources(sourceFiles) {
+  const hardcodedFindings = [];
+  const missingTranslationReferences = [];
+  const nonLinguisticBindingFindings = [];
+  for (const file of sourceFiles) {
+    const source = readSource(file);
+    const sourceFile = ts.createSourceFile(
+      file,
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    for (const finding of scanFile(file, sourceFile)) hardcodedFindings.push(finding);
+    for (const finding of scanHardcodedTranslationReferences(file, sourceFile, defaultMessages)) {
+      missingTranslationReferences.push(finding);
+    }
+    // The binding rule historically parses even .ts as TSX (angle brackets can differ).
+    const bindings = file.endsWith('.tsx')
+      ? bindingsInSourceFile(sourceFile)
+      : nonLinguisticBindings(source, file);
+    for (const finding of bindings) {
+      nonLinguisticBindingFindings.push({ file: displayPath(file), ...finding });
+    }
   }
+  return { hardcodedFindings, missingTranslationReferences, nonLinguisticBindingFindings };
+}
+
+if (parentPort && workerData?.auditFiles) {
+  parentPort.postMessage(scanSources(workerData.auditFiles));
+} else {
+  await runAudit();
+}
+
+async function runAudit() {
+  const files = [...walkFiles(srcDir), ...walkFiles(uiSrcDir)];
+  // Contiguous chunks keep the original file order, independent of completion order.
+  const middle = Math.ceil(files.length / 2);
+  const scans = [files.slice(0, middle), files.slice(middle)].map((auditFiles) => {
+    const worker = new Worker(new URL(import.meta.url), { workerData: { auditFiles } });
+    return once(worker, 'message');
+  });
+  const translationAudit = auditTranslations();
+  const results = await Promise.all(scans);
+  const hardcodedFindings = results.flatMap(([result]) => result.hardcodedFindings);
+  const missingTranslationReferences = results.flatMap(([result]) => result.missingTranslationReferences);
+  const nonLinguisticBindingFindings = results.flatMap(([result]) => result.nonLinguisticBindingFindings);
+
+  const byFile = new Map();
+
+  for (const finding of hardcodedFindings) {
+    byFile.set(finding.file, (byFile.get(finding.file) ?? 0) + 1);
+  }
+
+  const topFiles = [...byFile.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 30);
+
+  console.log('i18n translation key audit');
+  for (const item of translationAudit.report) {
+    if (item.missingFile) {
+      console.log(`- ${item.locale}: missing translation file`);
+      continue;
+    }
+    console.log(
+      `- ${item.locale}: ${item.leafKeys} leaf keys, ${item.missing.length} missing, ${item.extra.length} extra, ${item.invalid.length} invalid`,
+    );
+    if (item.missing.length) console.log(`  missing: ${item.missing.slice(0, 30).join(', ')}`);
+    if (item.extra.length) console.log(`  extra: ${item.extra.slice(0, 30).join(', ')}`);
+    if (item.invalid.length) console.log(`  invalid: ${item.invalid.slice(0, 30).join(', ')}`);
+  }
+
+  console.log('\nhardcoded UI text audit');
+  console.log(`- findings: ${hardcodedFindings.length}`);
+  for (const [file, count] of topFiles) {
+    console.log(`- ${file}: ${count}`);
+  }
+
+  console.log('\ntranslation reference audit');
+  console.log(`- unresolved: ${missingTranslationReferences.length}`);
+  for (const finding of missingTranslationReferences.slice(0, 30)) {
+    console.log(`- ${finding.file}:${finding.line}: ${finding.key}`);
+  }
+
+  console.log('\nnon-linguistic value audit');
   console.log(
-    `- ${item.locale}: ${item.leafKeys} leaf keys, ${item.missing.length} missing, ${item.extra.length} extra, ${item.invalid.length} invalid`,
+    `- technical values: ${translationAudit.checked}, locale mismatches: ${translationAudit.mismatches.length}`,
   );
-  if (item.missing.length) console.log(`  missing: ${item.missing.slice(0, 30).join(', ')}`);
-  if (item.extra.length) console.log(`  extra: ${item.extra.slice(0, 30).join(', ')}`);
-  if (item.invalid.length) console.log(`  invalid: ${item.invalid.slice(0, 30).join(', ')}`);
-}
+  for (const item of translationAudit.mismatches.slice(0, 30)) {
+    console.log(
+      `- ${item.locale}: ${item.key} (${item.kind}) ${JSON.stringify(item.value)} != ${JSON.stringify(item.english)}`,
+    );
+  }
+  console.log(`- translated non-linguistic bindings: ${nonLinguisticBindingFindings.length}`);
+  for (const finding of nonLinguisticBindingFindings.slice(0, 30)) {
+    console.log(`- ${finding.file}:${finding.line}: ${finding.name} <- ${finding.key}`);
+  }
 
-console.log('\nhardcoded UI text audit');
-console.log(`- findings: ${hardcodedFindings.length}`);
-for (const [file, count] of topFiles) {
-  console.log(`- ${file}: ${count}`);
-}
+  if (args.get('json')) {
+    const outputFile = path.resolve(root, args.get('json'));
+    fs.writeFileSync(
+      outputFile,
+      JSON.stringify(
+        {
+          translations: translationAudit.report,
+          hardcoded: hardcodedFindings,
+          missingTranslationReferences,
+          topFiles: Object.fromEntries(topFiles),
+        },
+        null,
+        2,
+      ),
+    );
+    console.log(`\nwrote ${path.relative(root, outputFile)}`);
+  }
 
-console.log('\ntranslation reference audit');
-console.log(`- unresolved: ${missingTranslationReferences.length}`);
-for (const finding of missingTranslationReferences.slice(0, 30)) {
-  console.log(`- ${finding.file}:${finding.line}: ${finding.key}`);
-}
+  let failed = translationAudit.failures > 0;
+  if (missingTranslationReferences.length > 0) failed = true;
+  if (translationAudit.mismatches.length > 0) failed = true;
+  if (nonLinguisticBindingFindings.length > 0) failed = true;
+  if (hardcodedFindings.length > maxHardcoded) {
+    console.error(
+      `\nHardcoded UI text findings (${hardcodedFindings.length}) exceed --max-hardcoded=${maxHardcoded}.`,
+    );
+    failed = true;
+  }
 
-console.log('\nnon-linguistic value audit');
-console.log(
-  `- technical values: ${technicalValueAudit.checked}, locale mismatches: ${technicalValueAudit.mismatches.length}`,
-);
-for (const item of technicalValueAudit.mismatches.slice(0, 30)) {
-  console.log(
-    `- ${item.locale}: ${item.key} (${item.kind}) ${JSON.stringify(item.value)} != ${JSON.stringify(item.english)}`,
-  );
+  if (failed) process.exit(1);
 }
-console.log(`- translated non-linguistic bindings: ${nonLinguisticBindingFindings.length}`);
-for (const finding of nonLinguisticBindingFindings.slice(0, 30)) {
-  console.log(`- ${finding.file}:${finding.line}: ${finding.name} <- ${finding.key}`);
-}
-
-if (args.get('json')) {
-  const outputFile = path.resolve(root, args.get('json'));
-  fs.writeFileSync(
-    outputFile,
-    JSON.stringify(
-      {
-        translations: translationAudit.report,
-        hardcoded: hardcodedFindings,
-        missingTranslationReferences,
-        topFiles: Object.fromEntries(topFiles),
-      },
-      null,
-      2,
-    ),
-  );
-  console.log(`\nwrote ${path.relative(root, outputFile)}`);
-}
-
-let failed = translationAudit.failures > 0;
-if (missingTranslationReferences.length > 0) failed = true;
-if (technicalValueAudit.mismatches.length > 0) failed = true;
-if (nonLinguisticBindingFindings.length > 0) failed = true;
-if (hardcodedFindings.length > maxHardcoded) {
-  console.error(
-    `\nHardcoded UI text findings (${hardcodedFindings.length}) exceed --max-hardcoded=${maxHardcoded}.`,
-  );
-  failed = true;
-}
-
-if (failed) process.exit(1);

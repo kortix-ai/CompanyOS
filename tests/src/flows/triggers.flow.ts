@@ -2229,6 +2229,7 @@ flow(
       'POST /v1/workspaces/:projectId/triggers',
       'POST /v1/workspaces/:projectId/triggers/:slug/fire',
       'GET /v1/workspaces/:projectId/triggers/:slug/runs',
+      'GET /v1/workspaces/:projectId/triggers/:slug/runs/:run_id/outcome',
       'GET /v1/workspaces/:projectId/trigger-runs',
     ],
   },
@@ -2257,6 +2258,18 @@ flow(
       if (run.session_id !== null || run.cost_usd !== null || run.payload_verified !== true || run.payload.source !== 'manual') {
         throw new Error(`run fields are wrong: ${JSON.stringify(run)}`);
       }
+    });
+
+    await ctx.step('the exact failed receipt carries no payload or cost; invalid IDs and wrong slugs reveal nothing', async () => {
+      const route = '/v1/workspaces/:projectId/triggers/:slug/runs/:run_id/outcome';
+      const runParams = { ...params, slug: 'digest', run_id: runId };
+      const receipt = (await owner.get(route, { params: runParams })).status(200).json<Record<string, unknown>>();
+      if (receipt.run_id !== runId || receipt.outcome !== 'failed' || !receipt.error || receipt.cleanup_session_id !== null || 'payload' in receipt || 'cost_usd' in receipt) {
+        throw new Error(`unexpected exact receipt: ${JSON.stringify(receipt)}`);
+      }
+      (await owner.get(route, { params: { ...runParams, slug: 'wrong-slug' } })).status(404);
+      (await owner.get(route, { params: { ...runParams, run_id: 'invalid' } })).status(404);
+      (await ctx.client.as(ctx.P.ANON).get(route, { params: runParams })).status(401);
     });
 
     await ctx.step('the project runs list it under ?status=failed with its slug, not under ?status=fired', async () => {
@@ -3564,6 +3577,7 @@ flow('TRG-44', {
     'POST /v1/workspaces/:projectId/sessions/:sessionId/recover',
     'POST /v1/workspaces/:projectId/sessions/:sessionId/prompts',
     'GET /v1/workspaces/:projectId/triggers/:slug/runs',
+    'POST /v1/workspaces/:projectId/triggers/session-readers/reconcile',
   ],
 }, async (ctx) => {
   const team = await ctx.fixtures.team({ enterprise: true });
@@ -3595,6 +3609,25 @@ flow('TRG-44', {
     for (const r of refusals) r.status(403).body().has('$.code', 'session_read_only');
     const unknown = { projectId: project.id, sessionId: crypto.randomUUID() };
     (await client.post('/v1/workspaces/:projectId/sessions/:sessionId/start', {}, { params: unknown })).status(404);
+  });
+  const owner = ctx.client.as(ctx.P.OWNER);
+  const reconcile = (as: typeof owner, body: object) =>
+    as.post('/v1/workspaces/:projectId/triggers/session-readers/reconcile', body, { params: { projectId: project.id } });
+  const readAs = (as: typeof owner) => as.get('/v1/workspaces/:projectId/sessions/:sessionId', { params: { projectId: project.id, sessionId } });
+  await ctx.step('no trigger grants that read any more: the owner previews one run, and a member may not run it', async () => {
+    (await readAs(owner)).status(200).body().has('$.trigger_readers.humans', 'members').has('$.sharing.mode', 'private');
+    (await reconcile(client, { dry_run: false })).status(403);
+    (await reconcile(owner, {})).status(400);
+    (await reconcile(owner, { dry_run: true })).status(200).body().has('$.sessions', 1).has('$.triggers[0].slug', 'reader-proof');
+    (await readAs(client)).status(200);
+  });
+  await ctx.step('the owner applies it: the member no longer reads or lists the run, the owner still does, and a repeat changes nothing', async () => {
+    (await reconcile(owner, { dry_run: false })).status(200).body().has('$.sessions', 1);
+    (await readAs(client)).status(404);
+    const list = await client.get('/v1/workspaces/:projectId/sessions', { params: { projectId: project.id } });
+    if (JSON.stringify(list.status(200).json()).includes(sessionId)) throw new Error('the member still lists the revoked run');
+    (await readAs(owner)).status(200).body().has('$.trigger_readers.humans', 'none');
+    (await reconcile(owner, { dry_run: false })).status(200).body().has('$.sessions', 0);
   });
 });
 

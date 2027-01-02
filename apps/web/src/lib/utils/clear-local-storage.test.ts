@@ -69,6 +69,7 @@ const EXPECTED_KEEP_KEYS = [
   'kortix-user-preferences',
   'kortix-web-notifications',
   'kortix.mobileAppPromo',
+  'kortix.promos',
   'kortix:marko-welcome-dismissed',
   // The /signup answer, written before the account exists; the workspace setup reads it after sign-in.
   'kortix:signup-channel',

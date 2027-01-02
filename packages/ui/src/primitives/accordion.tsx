@@ -5,6 +5,7 @@ import { CaretDownIcon as ChevronDownIcon } from '@phosphor-icons/react';
 import * as React from 'react';
 
 import { asChildRender, openState, stateRender } from '../lib/base-ui-compat';
+import { DisclosureInPlaceContext } from '../lib/disclosure-in-place';
 import { cn } from '../lib/utils';
 
 type AccordionBaseProps = Omit<
@@ -143,12 +144,17 @@ function AccordionContent({
   style,
   ...props
 }: React.ComponentPropsWithoutRef<'div'> & { forceMount?: true }) {
+  // In a transcript turn the panel takes its height in one layout, as a `Disclosure` does there.
+  const inPlace = React.useContext(DisclosureInPlaceContext);
   return (
     <AccordionPrimitive.Panel
       data-slot="accordion-content"
       {...props}
       keepMounted={forceMount}
-      className="data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down overflow-hidden text-sm"
+      className={cn(
+        'overflow-hidden text-sm',
+        !inPlace && 'data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down',
+      )}
       // The keyframes in theme.css read the Radix variable name.
       style={
         {

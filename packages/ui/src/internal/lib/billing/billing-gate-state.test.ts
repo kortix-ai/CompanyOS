@@ -10,6 +10,7 @@ import {
   billingStateNeedsTopUp,
   freeGrantUnspentElsewhere,
   resolveBillingState,
+  walletAlertCopy,
   walletSeverity,
 } from './billing-gate-state';
 
@@ -203,6 +204,25 @@ describe('billingGateCopy — the gate never contradicts the modal it opens', ()
     const copy = billingGateCopy('payment_failed', testUiTranslator);
     expect(copy.ctaLabel).toBe('Fix payment');
     expect(copy.message).not.toContain('unaffected');
+  });
+});
+
+// KRTX-5777: the sidebar row named "Add credits" on plans that sell no one-off
+// credits, where the dialog it opens raises the plan instead.
+describe('walletAlertCopy — the row names the action the account has', () => {
+  test('low and blocked say their state in words', () => {
+    expect(walletAlertCopy('low', testUiTranslator, true).label).toBe('Low balance');
+    expect(walletAlertCopy('blocked', testUiTranslator, true).label).toBe('Out of credits');
+  });
+
+  test('a plan that buys one-off credits adds credits', () => {
+    expect(walletAlertCopy('low', testUiTranslator, true).action).toBe('Add credits');
+    expect(walletAlertCopy('blocked', testUiTranslator, true).action).toBe('Add credits');
+  });
+
+  test('any other plan upgrades the plan', () => {
+    expect(walletAlertCopy('low', testUiTranslator, false).action).toBe('Upgrade plan');
+    expect(walletAlertCopy('blocked', testUiTranslator, false).action).toBe('Upgrade plan');
   });
 });
 

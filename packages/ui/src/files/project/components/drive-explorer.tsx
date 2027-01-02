@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '../../../primitives/alert-dialog';
+import { desktopHasFiles } from '../../../internal/lib/desktop';
 import { Button } from '../../../primitives/button';
 import { ActionBar, ActionBarDock } from '../../../primitives/action-bar';
 import {
@@ -24,6 +25,7 @@ import { errorToast, successToast } from '../../../primitives/toast';
 import { DRAG_MIME } from '../../tree/components/file-tree-item';
 import { useFilesStore, useFilesStoreApi } from '../../../internal/stores/files-store';
 import type { FileNode } from '../../../internal/files/types';
+import { assertFilesScope, currentFilesScope, FilesScopeChangedError } from '../../../internal/files/session-drive-files';
 import { EmptyState } from '../../../primitives/empty-state';
 import { EmptyArt } from '../../../primitives/empty-art';
 import { ErrorState } from '../../../primitives/error-state';
@@ -39,7 +41,7 @@ import {
   CheckSquareIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
-import { Download } from '../../../internal/icons/download';
+import { DownloadIcon } from '../../../icons/download';
 import { useLocale, useTranslations } from '../../../i18n';
 import { formatStorageBytes } from '../../drives/drive-storage';
 import {
@@ -78,6 +80,7 @@ import {
 } from './drive-create-dialog';
 import { DriveGridView } from './drive-grid-view';
 import { DriveListView } from './drive-list-view';
+import { DriveRowsSkeleton, DriveRowsView } from './drive-rows-view';
 import { type DriveUpload, useDriveUploads } from '../store/upload-store';
 import {
   DriveActionRow,
@@ -126,6 +129,7 @@ import { ListingSkeleton, useSortedListing } from './explorer-listing';
  */
 export function DriveExplorer({
   embedded = false,
+  rows = false,
   shareContext,
   leading,
   trailing,
@@ -137,6 +141,7 @@ export function DriveExplorer({
   pathLabel,
   searchInToolbar,
   onOpenFolder,
+  onOpenFile,
   onTeamFolderCreated,
   onShare,
   canShare,
@@ -145,6 +150,11 @@ export function DriveExplorer({
   children,
 }: {
   embedded?: boolean;
+  /**
+   * A narrow panel beside a chat: one row an item whatever view the Drive page
+   * uses, one bar that holds the path and its quiet icon buttons.
+   */
+  rows?: boolean;
   shareContext?: { projectId: string; sessionId: string };
   /**
    * Host chrome for the START of the action row — the session panel's tab
@@ -182,6 +192,8 @@ export function DriveExplorer({
    * once the user has left). Absent: the button only works while mounted.
    */
   onOpenFolder?: (path: string) => void;
+  /** Opens a file in the host's own place (a panel's tab), not in this explorer's preview. */
+  onOpenFile?: (path: string) => void;
   /**
    * Drive: a folder made at the top is a team folder, and the create dialog
    * asks who can open it. Called once it exists.
@@ -216,6 +228,7 @@ export function DriveExplorer({
     ? { ...source.capabilities, write: false, search: false }
     : source.capabilities;
   const canWrite = capabilities.write;
+  const { followsSession } = capabilities;
   const uploadLimit = capabilities.maxUploadBytes === undefined ? MAX_UPLOAD_BYTES : capabilities.maxUploadBytes;
   const locale = useLocale();
   // A file over the limit is refused before any byte moves, in the reader's language.
@@ -415,11 +428,15 @@ export function DriveExplorer({
         setListedTarget(node);
         return;
       }
+      if (onOpenFile) {
+        onOpenFile(node.path);
+        return;
+      }
       const allFiles = fileItems.map((f) => f.path);
       const index = allFiles.indexOf(node.path);
       openFileWithList(node.path, allFiles, Math.max(0, index));
     },
-    [fileItems, openFileWithList, listedAccess],
+    [fileItems, openFileWithList, listedAccess, onOpenFile],
   );
 
   const handlePreviewFile = handleOpenFile;
@@ -428,7 +445,8 @@ export function DriveExplorer({
     async (node: FileNode) => {
       try {
         await downloadFile(node.path, node.name);
-        successToast(tHardcodedUi('i18nComplete.text7eca5e05f915', { value0: node.name }));
+        // The desktop app says it itself, with Open and Show in Finder.
+        if (!desktopHasFiles()) successToast(tHardcodedUi('i18nComplete.text7eca5e05f915', { value0: node.name }));
       } catch {
         errorToast(tHardcodedUi('i18nComplete.textc85c359673e0', { value0: node.name }));
       }
@@ -929,42 +947,55 @@ export function DriveExplorer({
     setPasting(true);
     try {
       const destDir = normalizedCurrentPath;
+      const owner = currentFilesScope();
       const taken = new Set((files ?? []).map((f) => f.name.toLowerCase()));
       const isCut = clipboardItems[0]!.operation === 'cut';
       let pasted = 0;
-      for (const item of clipboardItems) {
-        let destName = item.name;
-        const sourceDir = item.path.substring(0, item.path.lastIndexOf('/'));
-        if (isCut && sourceDir === destDir) continue; // already here
-        if (taken.has(destName.toLowerCase())) {
-          if (isCut) {
-            errorToast(tHardcodedUi('i18nComplete.textf445afc1e6ed', { value0: destName }));
-            continue;
-          }
-          const ext = destName.includes('.') ? destName.substring(destName.lastIndexOf('.')) : '';
-          const baseName = ext ? destName.substring(0, destName.lastIndexOf('.')) : destName;
-          let n = 1;
-          let candidate = `${baseName} (copy)${ext}`;
-          while (taken.has(candidate.toLowerCase())) candidate = `${baseName} (copy ${++n})${ext}`;
-          destName = candidate;
-        }
-        taken.add(destName.toLowerCase());
-        const destPath = destDir ? `${destDir}/${destName}` : destName;
+      let stopped: FilesScopeChangedError | null = null;
+      let notStarted: typeof clipboardItems = [];
+      const showFailure = (err: unknown) =>
+        errorToast(
+          tHardcodedUi('i18nComplete.texta619e901f9c0', {
+            value0: err instanceof Error ? err.message : tHardcodedUi.raw('i18nComplete.text27c2ccd962c2'),
+          }),
+        );
+      for (const [index, item] of clipboardItems.entries()) {
         try {
+          if (followsSession) assertFilesScope(owner);
+          let destName = item.name;
+          const sourceDir = item.path.substring(0, item.path.lastIndexOf('/'));
+          if (isCut && sourceDir === destDir) continue; // already here
+          if (taken.has(destName.toLowerCase())) {
+            if (isCut) {
+              errorToast(tHardcodedUi('i18nComplete.textf445afc1e6ed', { value0: destName }));
+              continue;
+            }
+            const ext = destName.includes('.') ? destName.substring(destName.lastIndexOf('.')) : '';
+            const baseName = ext ? destName.substring(0, destName.lastIndexOf('.')) : destName;
+            let n = 1;
+            let candidate = `${baseName} (copy)${ext}`;
+            while (taken.has(candidate.toLowerCase())) candidate = `${baseName} (copy ${++n})${ext}`;
+            destName = candidate;
+          }
+          taken.add(destName.toLowerCase());
+          const destPath = destDir ? `${destDir}/${destName}` : destName;
           if (!isCut && item.type === 'file') await copyMutation.mutateAsync({ sourcePath: item.path, destPath });
           else if (!isCut) await mkdirMutation.mutateAsync({ dirPath: destPath });
           else await renameMutation.mutateAsync({ from: item.path, to: destPath });
           pasted++;
         } catch (err) {
-          errorToast(
-            tHardcodedUi('i18nComplete.texta619e901f9c0', {
-              value0: err instanceof Error ? err.message : tHardcodedUi.raw('i18nComplete.text27c2ccd962c2'),
-            }),
-          );
+          if (err instanceof FilesScopeChangedError) {
+            stopped = err;
+            notStarted = clipboardItems.slice(index);
+            break;
+          }
+          showFailure(err);
         }
       }
       if (pasted > 0) successToast(tDrives('pasted', { count: pasted }));
-      if (isCut) clearClipboard();
+      // Last, so "Pasted 1 item" does not cover why the rest was left.
+      if (stopped) showFailure(stopped);
+      if (isCut) setClipboardItems(notStarted, 'cut');
     } finally {
       setPasting(false);
     }
@@ -976,7 +1007,8 @@ export function DriveExplorer({
     copyMutation,
     renameMutation,
     mkdirMutation,
-    clearClipboard,
+    followsSession,
+    setClipboardItems,
     tDrives,
     tHardcodedUi,
   ]);
@@ -1179,7 +1211,7 @@ export function DriveExplorer({
         return (
           <>
             <Item onClick={() => void bulkDownload(nodes)} disabled={zippingRef.current}>
-              <Download />
+              <DownloadIcon />
               {tDrives('downloadZipCount', { count })}
             </Item>
             {canWrite ? (
@@ -1224,6 +1256,8 @@ export function DriveExplorer({
         e.preventDefault();
         selectAll();
       } else if (e.key === 'Escape' && selectionStore.mode()) {
+        // Taken here: a panel around the explorer must not close on it too.
+        e.preventDefault();
         exitSelect();
       }
     };
@@ -1347,6 +1381,13 @@ export function DriveExplorer({
     dirs.length === 0 &&
     fileItems.length === 0;
 
+  const focusFirstRow = useRef(false);
+  const pathBar = (as: 'inline' | 'row') => (
+    <DrivePathBar as={as} rootLabel={rootLabel} rootIcon={rootIcon} base={pathBase} labelPath={pathLabel} />
+  );
+  // A panel with nothing of its own at the start of the bar puts the path there.
+  const pathInBar = rows && !leading;
+
   return (
     <DriveSelectionContext.Provider value={selectionValue}>
     <DriveRenameContext.Provider value={canWrite ? requestRename : null}>
@@ -1359,14 +1400,16 @@ export function DriveExplorer({
     >
       {/* An empty folder's empty state carries Upload and New folder itself, so the
           New and view menus would only repeat it: the row keeps just what the host adds. */}
-      {isEmpty && !parked && !leading && !trailing ? null : (
+      {isEmpty && !parked && !leading && !trailing && !rows ? null : (
       <DriveActionRow
-        leading={leading}
+        leading={pathInBar ? pathBar('inline') : leading}
         className={actionRowClassName}
-        actions={isEmpty && !parked ? trailing : (() => {
+        // Nothing to search in an empty folder of a panel.
+        actions={isEmpty && !parked ? (rows ? undefined : trailing) : (() => {
           const newMenu = (
             <DriveNewMenu
-              compact={embedded}
+              compact={embedded || rows}
+              variant={rows ? 'ghost' : 'secondary'}
               onUpload={canWrite && filesAllowedHere ? handleUpload : undefined}
               onUploadFolder={canWrite ? handlePickFolder : undefined}
               onNewFile={
@@ -1378,7 +1421,8 @@ export function DriveExplorer({
           );
           const viewMenu = (
             <DriveViewMenu
-              variant="secondary"
+              variant={rows ? 'ghost' : 'secondary'}
+              showLayout={!rows}
               showSearch={capabilities.search && !searchInToolbar}
               showHiddenToggle={capabilities.hiddenToggle}
               onRefresh={() => refetchFiles()}
@@ -1395,7 +1439,14 @@ export function DriveExplorer({
             />
           );
           // One secondary group whether or not the host adds actions.
-          return (
+          // A panel's bar starts with the host's search, as every other section's does.
+          return rows ? (
+            <>
+              {trailing}
+              {newMenu}
+              {viewMenu}
+            </>
+          ) : (
             <>
               {newMenu}
               {viewMenu}
@@ -1406,10 +1457,10 @@ export function DriveExplorer({
       />
       )}
 
-      <DrivePathBar as="row" rootLabel={rootLabel} rootIcon={rootIcon} base={pathBase} labelPath={pathLabel} />
+      {pathInBar ? null : pathBar('row')}
 
       {/* Search overlay */}
-      {capabilities.search && isSearchOpen && <FileSearch />}
+      {capabilities.search && isSearchOpen && <FileSearch pathLabel={pathLabel} onOpenFile={onOpenFile} />}
 
       {/* Hidden file input for uploads */}
       <input
@@ -1452,7 +1503,7 @@ export function DriveExplorer({
                 aria-hidden
                 className="border-kortix-base bg-kortix-base/15 pointer-events-none absolute top-0 left-0 z-20 hidden rounded-md border"
               />
-              {isLoading && showSkeleton && <ListingSkeleton viewMode={viewMode} />}
+              {isLoading && showSkeleton && (rows ? <DriveRowsSkeleton /> : <ListingSkeleton viewMode={viewMode} />)}
 
               {!!error &&
                 !isLoading &&
@@ -1533,9 +1584,40 @@ export function DriveExplorer({
 
               {!isLoading && !error && files && !isEmpty && (
                 <>
-                  {viewMode === 'grid' ? (
+                  {rows ? (
+                    <DriveRowsView
+                      dirs={dirs}
+                      files={fileItems}
+                      pathLabel={pathLabel}
+                      focusFirst={focusFirstRow}
+                      onNavigateToDir={handleNavigateToDir}
+                      onOpenFile={handleOpenFile}
+                      onPreviewFile={handlePreviewFile}
+                      onDownload={handleDownload}
+                      onDownloadDir={handleDownloadDir}
+                      onRename={handleRename}
+                      onDelete={handleDelete}
+                      onHistory={handleHistory}
+                      onShare={handleShare}
+                      canShare={canShare}
+                      onCopy={handleCopy}
+                      onCut={handleCut}
+                      onDropMove={handleDropMove}
+                      onDropUpload={handleRowDropUpload}
+                      gitStatusMap={gitStatusMap}
+                      clipboardPath={clipboard?.path}
+                      clipboardOperation={clipboard?.operation}
+                      isDirDownloading={isDirDownloading}
+                      readOnly={!canWrite}
+                      isFixed={capabilities.fixedAt}
+                      isDrive={capabilities.driveAt}
+                      onRequestAccess={listedAccess ? setListedTarget : undefined}
+                      uploadingPaths={uploadingPaths}
+                    />
+                  ) : viewMode === 'grid' ? (
                     <DriveGridView
                       dirs={dirs}
+                      pathLabel={pathLabel}
                       files={fileItems}
                       onNavigateToDir={handleNavigateToDir}
                       onOpenFile={handleOpenFile}
@@ -1564,6 +1646,7 @@ export function DriveExplorer({
                   ) : (
                     <DriveListView
                       dirs={dirs}
+                      pathLabel={pathLabel}
                       files={fileItems}
                       sortDisabled={partial}
                       onNavigateToDir={handleNavigateToDir}
@@ -1709,7 +1792,8 @@ export function DriveExplorer({
             icon: rootIcon,
             crumbs: [
               ...(rootLabel ? [rootLabel] : []),
-              ...normalizedCurrentPath.split('/').filter(Boolean),
+              // The root's name stands for /workspace: never both.
+              ...normalizedCurrentPath.replace(rootLabel ? /^\/?workspace(?=\/|$)/ : '', '').split('/').filter(Boolean),
             ],
           }
         }
@@ -1737,7 +1821,7 @@ export function DriveExplorer({
       ) : null}
 
       {/* File preview modal */}
-      <ExplorerFilePreview embedded={embedded} shareContext={shareContext} />
+      <ExplorerFilePreview embedded={embedded} shareContext={shareContext} pathLabel={pathLabel} />
 
       {/* History popover */}
       {historyPopoverPath && (

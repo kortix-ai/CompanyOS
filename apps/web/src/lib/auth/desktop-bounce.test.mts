@@ -82,7 +82,7 @@ test('buildMobileDeepLink keeps the auth code, state, and registration marker', 
   );
 });
 
-test('buildMobileBounceHtml keeps a state-validated callback safe without an automatic custom-scheme redirect', () => {
+test('buildMobileBounceHtml keeps a state-validated callback safe without a script or custom-scheme navigation', () => {
   const sp = new URLSearchParams();
   sp.set('mobile_callback', '1');
   sp.set('code', 'abc123');
@@ -91,11 +91,9 @@ test('buildMobileBounceHtml keeps a state-validated callback safe without an aut
 
   const html = buildMobileBounceHtml(sp);
 
-  // One script, our own: it adds the page's fragment to the link and navigates nowhere.
-  assert.equal((html.match(/<script/gi) ?? []).length, 1);
-  assert.equal((html.match(/<\/script>/gi) ?? []).length, 1);
+  assert.equal((html.match(/<script/gi) ?? []).length, 0);
+  assert.equal((html.match(/<\/script>/gi) ?? []).length, 0);
   assert.ok(!/location\.(replace|assign)|location\.href\s*=/.test(html), 'no automatic custom-scheme navigation');
-  assert.ok(html.includes('location.hash'));
   assert.ok(
     html.includes(
       'kortix://auth/callback?mobile_callback=1&amp;code=abc123&amp;state=native-state',
@@ -104,33 +102,34 @@ test('buildMobileBounceHtml keeps a state-validated callback safe without an aut
   assert.ok(html.includes('Open Kortix'));
 });
 
-// CASA ADA 2.1.1: session tokens never ride a query, not even the deep link's.
-test('buildMobileDeepLink moves session tokens from the query into the fragment', () => {
+// KRTX-6025: session tokens are dropped from the deep link, never moved around.
+test('buildMobileDeepLink drops session tokens from the query', () => {
   const sp = new URLSearchParams();
   sp.set('mobile_callback', '1');
   sp.set('state', 'native-state');
   sp.set('access_token', 'at 1');
   sp.set('refresh_token', 'rt1');
+  sp.set('handoff_code', 'one-time-code');
 
   const link = buildMobileDeepLink(sp);
 
-  assert.equal(link, 'kortix://auth/callback?mobile_callback=1&state=native-state#access_token=at+1&refresh_token=rt1');
-  const parsed = new URL(link);
-  assert.equal(parsed.searchParams.has('access_token'), false);
-  assert.equal(new URLSearchParams(parsed.hash.slice(1)).get('access_token'), 'at 1');
+  assert.equal(link, 'kortix://auth/callback?mobile_callback=1&state=native-state&handoff_code=one-time-code');
+  assert.equal(new URL(link).hash, '');
 });
 
-test('buildMobileBounceHtml renders tokens it was given in the deep link fragment only', () => {
+test('buildMobileBounceHtml never renders session tokens it was given', () => {
   const sp = new URLSearchParams();
   sp.set('mobile_callback', '1');
   sp.set('state', 'native-state');
   sp.set('access_token', 'at1');
   sp.set('refresh_token', 'rt1');
+  sp.set('handoff_code', 'one-time-code');
 
   const html = buildMobileBounceHtml(sp);
 
-  assert.ok(html.includes('kortix://auth/callback?mobile_callback=1&amp;state=native-state#access_token=at1&amp;refresh_token=rt1'));
-  assert.ok(!html.includes('state=native-state&amp;access_token'), 'no token in the query');
+  assert.ok(html.includes('kortix://auth/callback?mobile_callback=1&amp;state=native-state&amp;handoff_code=one-time-code'));
+  assert.ok(!html.includes('access_token'));
+  assert.ok(!html.includes('refresh_token'));
 });
 
 // ── buildDesktopBounceHtml: end-to-end, with a malicious payload ────────────
@@ -165,14 +164,26 @@ test('buildDesktopBounceHtml renders a normal deep link cleanly', () => {
   assert.equal((html.match(/<\/script>/gi) ?? []).length, 1);
 });
 
-// A fragment never reaches the server, so the page forwards its own
-// `location.hash` to the deep link in the browser.
-test('the bounce pages forward the page fragment to the deep link', () => {
+
+// KRTX-6025: no session token ever rides a custom-scheme deep link.
+test('a ban on session tokens holds for both deep link builders', () => {
   const sp = new URLSearchParams();
-  sp.set('desktop', 'true');
-  sp.set('code', 'abc123');
-  const desktop = buildDesktopBounceHtml(sp);
-  assert.match(desktop, /location\.hash/);
+  sp.set('mobile_callback', '1');
+  sp.set('state', 'native-state');
+  sp.set('access_token', 'at-secret');
+  sp.set('refresh_token', 'rt-secret');
+  for (const link of [buildMobileDeepLink(sp), buildDesktopDeepLink(sp)]) {
+    assert.ok(!link.includes('access_token'), 'no access token in the link');
+    assert.ok(!link.includes('refresh_token'), 'no refresh token in the link');
+    assert.ok(!link.includes('at-secret'));
+    assert.ok(!link.includes('rt-secret'));
+  }
+});
+
+// A fragment is never forwarded: it may hold credentials from a legacy link.
+test('bounce pages do not copy a page fragment into a custom-scheme link', () => {
+  const desktop = buildDesktopBounceHtml(new URLSearchParams({ desktop: 'true', code: 'abc123' }));
   const mobile = buildMobileBounceHtml(new URLSearchParams({ mobile_callback: '1', state: 's' }));
-  assert.match(mobile, /location\.hash/);
+  assert.ok(!desktop.includes('location.hash'));
+  assert.ok(!mobile.includes('location.hash'));
 });

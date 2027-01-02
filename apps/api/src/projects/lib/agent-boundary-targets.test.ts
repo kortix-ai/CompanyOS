@@ -136,6 +136,13 @@ test('pausing or resuming every automation crosses no boundary (the handler refu
   }
 });
 
+test('previewing or applying the reader change crosses no boundary (the handler refuses an agent that applies it); any other body is every agent', async () => {
+  const project = '00000000-0000-4000-8000-000000000000';
+  const targets = (args: Record<string, unknown>) => agentBoundaryTargets('triggers.session_readers.reconcile', args, project);
+  for (const dry_run of [true, false]) expect(await targets({ dry_run })).toEqual({ kind: 'configure', targets: [] });
+  expect(await targets({})).toEqual({ kind: 'configure', targets: ['*'] });
+});
+
 test("an agent's name is the one the session handlers run: `meta` is My Kortix", async () => {
   const project = '00000000-0000-4000-8000-000000000000';
   expect(await agentBoundaryTargets('sessions.agent.set', { agent_name: 'meta' }, project)).toEqual({ kind: 'call', targets: ['mykortix'] });

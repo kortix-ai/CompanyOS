@@ -45,8 +45,8 @@ test('the params stay until PostHog has the event, across the door, and it is se
   expect(captured).toHaveLength(0);
   expect(win.location.search).toContain('auth_event=signup');
 
-  // The door's soft navigation carries the query on.
-  win.history.replaceState({}, '', `/workspaces${win.location.search}`);
+  // The door's soft navigation carries the query on. Next marks its history entry.
+  win.history.replaceState({ __NA: true }, '', `/workspaces${win.location.search}`);
   pathname = '/workspaces';
   await act(async () => root.render(<AuthEventTracker />));
   expect(win.location.search).toContain('auth_event=signup');
@@ -59,4 +59,7 @@ test('the params stay until PostHog has the event, across the door, and it is se
     ['auth_completed', { kind: 'signup', method: 'google' }],
   ]);
   expect(win.location.pathname + win.location.search).toBe('/workspaces?plan=x');
+  // Next reads a `replaceState` without its own mark as a navigation, and drops
+  // the one in flight: a new sign-up stayed on the `/settings/billing` loader.
+  expect(win.history.state).toEqual({ __NA: true });
 });

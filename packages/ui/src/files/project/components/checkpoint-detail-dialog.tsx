@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from '../../../i18n';
+import { useLocale, useTranslations } from '../../../i18n';
 
 import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';
@@ -9,6 +9,7 @@ import { Input } from '../../../primitives/input';
 import Loading from '../../../primitives/loading';
 import { ScrollArea } from '../../../primitives/scroll-area';
 import { Skeleton } from '../../../primitives/skeleton';
+import { timeAgo } from '../../../internal/lib/relative-time';
 import { cn } from '../../../lib/utils';
 import type { ProjectCommitFile } from '@kortix/sdk';
 import {
@@ -38,8 +39,6 @@ import { Copy } from '../../../icons';
 // helpers
 // ---------------------------------------------------------------------------
 
-const relativeDateFormatter = new Intl.DateTimeFormat();
-
 const fullDateFormatter = new Intl.DateTimeFormat(undefined, {
   year: 'numeric',
   month: 'short',
@@ -47,19 +46,6 @@ const fullDateFormatter = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit',
   minute: '2-digit',
 });
-
-function formatRelative(timestamp: number): string {
-  const diff = Date.now() - timestamp;
-  const seconds = Math.floor(diff / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-  if (seconds < 60) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  if (hours < 24) return `${hours}h ago`;
-  if (days < 7) return `${days}d ago`;
-  return relativeDateFormatter.format(timestamp);
-}
 
 function formatFull(timestamp: number): string {
   return fullDateFormatter.format(timestamp);
@@ -262,6 +248,7 @@ export function CheckpointDetailDialog({
   onClose,
 }: CheckpointDetailDialogProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
+  const locale = useLocale();
   const ctx = useProjectContext();
   // A config volume version is on no branch: the dialog names none for it.
   const activeRef = isConfigVersionId(sha) ? '' : (ctx?.ref ?? '');
@@ -481,7 +468,7 @@ export function CheckpointDetailDialog({
                 title={formatFull(ts)}
               >
                 <Calendar className="h-3 w-3" />
-                {formatRelative(ts)}
+                {timeAgo(ts, locale)}
               </span>
 
               {/* hash copy */}

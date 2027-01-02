@@ -47,6 +47,8 @@ export const PROJECT_ACTIONS = {
   PROJECT_COMMAND_WRITE: 'project.command.write',
   PROJECT_FILE_READ: 'project.file.read',
   PROJECT_FILE_WRITE: 'project.file.write',
+  PROJECT_MEMORY_READ: 'project.memory.read',
+  PROJECT_MEMORY_WRITE: 'project.memory.write',
   // Project settings: name, description, icon, sandbox provider, feature
   // flags, the connected repository.
   /** Project settings: name, branch, manifest path, icon, sandbox provider, feature flags. */
@@ -192,6 +194,8 @@ export const WORKSPACE_ACTION_BY_LEGACY = {
   'project.command.write': 'workspace.command.write',
   'project.file.read': 'workspace.file.read',
   'project.file.write': 'workspace.file.write',
+  'project.memory.read': 'workspace.memory.read',
+  'project.memory.write': 'workspace.memory.write',
   'project.settings.write': 'workspace.settings.write',
   'project.sandbox.write': 'workspace.sandbox.write',
   'project.model.read': 'workspace.model.read',

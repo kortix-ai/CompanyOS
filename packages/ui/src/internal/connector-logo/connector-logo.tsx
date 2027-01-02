@@ -24,6 +24,8 @@ const TILE = {
   xl: 'size-14 rounded-2xl',
 } as const;
 
+/** A brand logo on the muted tile. */
+const BRAND_ON_TILE = { xs: 'size-2.5', sm: 'size-3', md: 'size-3.5', lg: 'size-5.5', xl: 'size-6' } as const;
 const MARK = { xs: 'size-3', sm: 'size-3.5', md: 'size-4', lg: 'size-5', xl: 'size-7' } as const;
 
 /**
@@ -44,7 +46,7 @@ export type ConnectorLogoSize = keyof typeof TILE;
  * so this is a list, not a measurement: add a slug when a new dark mark shows up.
  */
 const DARK_MONO_LOGOS: ReadonlySet<string> = new Set([
-  'github', 'notion', 'vercel', 'cursor', 'cal', 'calcom', 'render', 'wordpress', 'threads', 'nextjs', 'railway',
+  'github', 'notion', 'vercel', 'cursor', 'cal', 'calcom', 'render', 'wordpress', 'threads', 'nextjs', 'railway', 'unsplash',
 ]);
 
 function isDarkMonoLogo(slug: string | null | undefined, src: string): boolean {
@@ -114,7 +116,7 @@ function MarkTile({
  * and shows the neutral fallback, so "missing" and "broken" look identical.
  *
  * `bare` draws the logo alone, with no tile behind it in either theme: the
- * mark or image fills the box with no inset. For a row whose own surface is
+ * mark or image fills the box with no inset. A plain line glyph keeps a muted tile. For a row whose own surface is
  * the ground (the colleague access card). A near-black single-colour logo
  * inverts on the dark theme (`DARK_MONO_LOGOS`) so it never disappears.
  */
@@ -122,17 +124,30 @@ export function ConnectorLogo({
   source,
   size = 'lg',
   bare = false,
+  muted = false,
   className,
 }: {
   source: ConnectorLogoSource;
   size?: ConnectorLogoSize;
   bare?: boolean;
+  /** A Kortix-built mark on the muted tile, brand logos too: a list where every row's icon is one shape. */
+  muted?: boolean;
   className?: string;
 }) {
   const logo = resolveConnectorLogo(source);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (logo.kind === 'native') {
     const { Mark, brand } = NATIVE_MARK[logo.app];
+    // A brand logo has a shape of its own. A plain line glyph (Email, Phone) has none: blown up to fill
+    // the box it reads heavier than the logos beside it, so it keeps an icon's size on a quiet tile.
+    if (muted || (bare && !brand)) {
+      return (
+        <MarkTile size={size} className={cn('bg-muted', className)}>
+          {/* A logo fills its box; a line glyph keeps a margin inside it. One step smaller, the logo's ink matches the glyph's. */}
+          <Mark className={cn('shrink-0', brand ? BRAND_ON_TILE[size] : cn(MARK[size], 'text-foreground'))} />
+        </MarkTile>
+      );
+    }
     return (
       <MarkTile size={size} bare={bare} className={className}>
         <Mark className={cn('shrink-0', bare ? 'size-full' : MARK[size], !brand && 'text-muted-foreground')} />

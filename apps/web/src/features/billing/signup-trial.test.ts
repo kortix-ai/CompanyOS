@@ -17,6 +17,7 @@ const calls = {
 };
 let trialResult: { status: 'checkout_created'; checkout_url: string } | { status: 'unavailable' } = { status: 'unavailable' };
 let subscriptionStatus = 'no_subscription';
+let trialOffer: object | null = null;
 /** What each `listWorkspaces` call answers, in order; the last one repeats. */
 let workspaceLists: Row[][] = [[]];
 let listCalls = 0;
@@ -41,7 +42,7 @@ mock.module('@kortix/sdk', () => ({
     return { project_id: workspaceId };
   },
   syncSubscription: async () => ({ success: true }),
-  getAccountState: async () => ({ subscription: { status: subscriptionStatus } }),
+  getAccountState: async () => ({ subscription: { status: subscriptionStatus }, signup_trial: trialOffer }),
   // As the API does (KRTX-5732): the stamp is written once, and only the
   // request that wrote it is told `onboarding_completed_now: true`.
   setWorkspaceOnboardingProfile: async (projectId: string, profile: { use_case?: string }) => {
@@ -173,6 +174,13 @@ describe('readySignupTrialWorkspace', () => {
 });
 
 describe('waitForTrialStart', () => {
+  test('an account that may still start the trial has not started it, whatever its status says', async () => {
+    subscriptionStatus = 'active';
+    trialOffer = { days: 7, credits: 500, monthly_usd: 50 };
+    expect(await waitForTrialStart('acc-1', { attempts: 2, intervalMs: 0 })).toBe(false);
+    trialOffer = null;
+    expect(await waitForTrialStart('acc-1', { attempts: 2, intervalMs: 0 })).toBe(true);
+  });
   test('true once the subscription is trialing; false when it never is', async () => {
     subscriptionStatus = 'trialing';
     expect(await waitForTrialStart('acc-1', { attempts: 2, intervalMs: 0 })).toBe(true);

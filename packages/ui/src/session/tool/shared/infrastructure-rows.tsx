@@ -254,12 +254,9 @@ function CollapsibleToolRow({
     <Disclosure open={open} onOpenChange={onOpenChange}>
       {hasBody ? <DisclosureTrigger>{row}</DisclosureTrigger> : row}
 
-      {/* `DisclosureContent`, not a bare `{open && <div>}`. The raw conditional
-          is why an expanding tool row POPPED while a thinking row in the same
-          chain unfurled: `DisclosureContent` animates `height: 0 → auto` with
-          opacity through `AnimatePresence` (see `ui/disclosure.tsx`), and
-          `ThoughtChainStep` has always used it. Two presentations of one
-          gesture, and this was the half that had drifted.
+      {/* `DisclosureContent`, not a bare `{open && <div>}`: a tool row and a
+          thinking row in the same chain open the same way, in place inside a
+          transcript turn and with an animated height elsewhere.
 
           The 4px seam is PADDING on a child of the animated element, never a
           margin on it. A margin sits outside the animated height, so a

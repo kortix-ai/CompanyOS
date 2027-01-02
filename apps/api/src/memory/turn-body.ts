@@ -7,6 +7,7 @@
 import { MEMORY_TURN_SYSTEM_MAX_CHARS } from '@kortix/api-contract';
 import { eq } from 'drizzle-orm';
 import { driveStorageAvailable } from '../drives/volumes';
+import { projectMetadataOf } from '../feature-flags/for-project';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { classifyRuntimeRequest } from '../sandbox-proxy/runtime-request';
 import { db } from '../shared/db';
@@ -26,20 +27,23 @@ export const memoryChannelsOn = ttlMemo({
   },
 });
 
+const memoryProjectMetadata = ttlMemo({
+  ttlMs: 30_000,
+  keyFn: (projectId: string) => projectId,
+  loader: (projectId: string) => driveStorageAvailable() ? projectMetadataOf(projectId) : Promise.resolve(undefined),
+});
+
+export async function memoryV2Metadata(projectId: string): Promise<unknown | undefined> {
+  const metadata = await memoryProjectMetadata(projectId);
+  return resolveFeatureFlag(metadata, 'memory_v2') ? metadata : undefined;
+}
+
 /**
  * `config_volume` of a project where the platform stores a Drive, memoized
  * 30 s: a thread that mounts the project folder lists workspace memory, its
  * `Memory/` (`memoryTurnContext`), whether or not `chat` is on.
  */
-export const workspaceMemoryOn = ttlMemo({
-  ttlMs: 30_000,
-  keyFn: (projectId: string) => projectId,
-  loader: async (projectId: string) => {
-    if (!driveStorageAvailable()) return false;
-    const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-    return resolveFeatureFlag(row?.metadata, 'config_volume');
-  },
-});
+export const workspaceMemoryOn = async (projectId: string) => resolveFeatureFlag(await memoryProjectMetadata(projectId), 'config_volume');
 
 /**
  * `kortix_v2_ux` of a project where the platform stores a Drive, memoized

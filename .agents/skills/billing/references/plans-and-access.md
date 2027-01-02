@@ -48,6 +48,11 @@ own workspace after a person approves it; the person must still hold
 billing writes retain their existing caller requirements, and Stripe Checkout
 and customer portal links stay on person-facing routes.
 
+A subscription can still carry a Stripe subscription schedule from the retired
+"schedule downgrade" control. Stripe refuses a cancelation change on it, so
+cancel and reactivate release the schedule first (`updateCancelation`). The
+price in effect stays; the scheduled change is gone.
+
 ## Billing plan
 
 | | Free | Credits |
@@ -99,6 +104,9 @@ at the flat 100 credits per dollar, with no bonus.
 - A raise is granted per proration line at that line's own rate, so the grant
   is exactly the remaining share of (new credits − old credits)
   (`proration-grants.ts`).
+- A paid annual-to-monthly switch grants the full billed monthly allowance once
+  per invoice, using the normal paid-period grant and rollover rule. The unused
+  annual-time credit does not reduce that monthly entitlement.
 - The rollover cap is last month's credits, bonus included.
 - Store (RevenueCat) products grant their listed amount, no bonus: the store
   keeps its own cut.
@@ -243,6 +251,9 @@ runs and new workspaces stay on Free.
   "converted"` with the full amount due now. The Plan card reads "500 trial
   credits, then 5,000 credits / month" and offers "Upgrade now · pay $50"
   with the terms before the click, also in the out-of-credits modal.
+- A late trial webhook for a removed account skips only its default-model
+  seed when PostgreSQL reports the model preference's account foreign key.
+  Other database failures still reject delivery so Stripe can retry.
 - The customer sees it: `subscription.status: "trialing"` and
   `current_period_end` (the first charge); the Plan card reads "Free trial ·
   first charge <date>".
@@ -254,7 +265,23 @@ runs and new workspaces stay on Free.
   model (the trial's credits run Kortix models, and the first chat offers the
   ChatGPT and Claude plans), and the last button is "Start free trial", which
   opens this Checkout instead of stamping the workspace onboarded.
-- Before the card nothing costs money or leaves the workspace: an unpaid
+- Experiment `signup-chat`, arm `chat`: the same setup as one chat
+  (`apps/web/src/features/workspace/signup-chat/`). It asks its questions,
+  suggests jobs (`POST /v1/workspaces/:id/onboarding/suggest`) and streams
+  part one of a document (`.../onboarding/draft`). Kortix pays for both, so
+  a workspace has a fixed number of them in its life (`429
+  onboarding_chat_limit`), and only while it may still start the trial. All
+  workspaces together have a daily total in `kortix.platform_settings`
+  (`onboarding_chat_spend`, `DAILY_LIMIT_USD` in
+  `apps/api/src/projects/lib/onboarding-chat/spend.ts`): past it the calls
+  answer `429 onboarding_chat_daily_limit` until midnight UTC, the usual setup
+  takes over, and a Better Stack incident opens. The
+  card form is the same Checkout with `embedded`, inside the chat; when
+  Stripe's script cannot load, the button opens the hosted page. A failed
+  captcha or 3-D Secure offers that page too, and opening it expires the
+  embedded Checkout. The return
+  is the one below, with the job and part one as the kickoff.
+- Before the card no session runs and nothing leaves the workspace: an unpaid
   workspace has 0 credits, so no session starts, and teammates named on the
   invite step wait in the browser (`onboarding-draft.ts`) until the trial
   runs. Leaving Checkout comes back to the step the person left, unstamped.
@@ -264,6 +291,14 @@ runs and new workspaces stay on Free.
   opens the same chat) with the kickoff sent.
 - With no trial for this person (flag off, or used before) the wizard ends on
   "Open workspace", as for every other new workspace.
+- No model to run (KRTX-6076): the Models dialog, the composer, the model
+  picker and the CLI (`kortix sessions new|chat`) name the trial instead of a
+  paid plan while the person can start it. On a further workspace they name the
+  first one (`credits.free_grant.claimed_workspace_id`, whose own account state
+  carries `signup_trial`) and link to
+  `/workspaces/<first>?signup_trial_resume=<account>`, which opens its
+  Checkout. `trial_reminder=<step>` in that link marks a reminder email's
+  click; only that is counted as one. Free still gets no managed model.
 - A create by a person whose claim account is still unused provisions into
   that account (`unusedTrialAccount`, `new-workspace.ts`), so a person who
   left at the card keeps the trial. `POST /v1/workspaces/trial` (an account,

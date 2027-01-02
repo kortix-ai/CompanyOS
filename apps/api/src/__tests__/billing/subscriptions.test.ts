@@ -54,14 +54,14 @@ beforeEach(() => {
   // Customer repo defaults
   mockRegistry.getCustomerByAccountId = async () => ({
     id: 'cus_test_123',
-    accountId: 'acc_test_123',
+    accountId: '11111111-1111-4111-8111-111111111111',
     email: 'test@example.com',
     provider: 'stripe',
     active: true,
   });
   mockRegistry.getCustomerByStripeId = async () => ({
     id: 'cus_test_123',
-    accountId: 'acc_test_123',
+    accountId: '11111111-1111-4111-8111-111111111111',
     email: 'test@example.com',
     provider: 'stripe',
     active: true,
@@ -87,14 +87,14 @@ const { resolveFreePriceId } = await import('../../billing/services/tiers');
 
 describe('getOrCreateStripeCustomer', () => {
   test('returns existing customer ID', async () => {
-    const customerId = await getOrCreateStripeCustomer('acc_test_123', 'test@example.com');
+    const customerId = await getOrCreateStripeCustomer('11111111-1111-4111-8111-111111111111', 'test@example.com');
     expect(customerId).toBe('cus_test_123');
   });
 
   test('creates new customer when not found', async () => {
     mockRegistry.getCustomerByAccountId = async () => null;
 
-    const customerId = await getOrCreateStripeCustomer('acc_test_123', 'new@example.com');
+    const customerId = await getOrCreateStripeCustomer('11111111-1111-4111-8111-111111111111', 'new@example.com');
     expect(customerId).toBe('cus_new_123');
     expect(upsertCustomerCalls.length).toBe(1);
     expect(upsertCustomerCalls[0].email).toBe('new@example.com');
@@ -109,7 +109,7 @@ describe('cancelSubscription', () => {
       return createMockStripeSubscription({ ...params, cancel_at: Date.now() / 1000 + 86400 * 30 });
     };
 
-    const result = await cancelSubscription('acc_test_123');
+    const result = await cancelSubscription('11111111-1111-4111-8111-111111111111');
     expect(result.success).toBe(true);
     expect(updateParams.cancel_at_period_end).toBe(true);
   });
@@ -122,7 +122,7 @@ describe('cancelSubscription', () => {
       });
 
     try {
-      await cancelSubscription('acc_test_123');
+      await cancelSubscription('11111111-1111-4111-8111-111111111111');
       expect(true).toBe(false);
     } catch (err: any) {
       expect(err.name).toBe('SubscriptionError');
@@ -134,7 +134,7 @@ describe('cancelSubscription', () => {
     mockRegistry.stripeClient.subscriptions.update = async (id: string, params: any) =>
       createMockStripeSubscription({ ...params, cancel_at: Date.now() / 1000 + 86400 * 30 });
 
-    await cancelSubscription('acc_test_123');
+    await cancelSubscription('11111111-1111-4111-8111-111111111111');
 
     const mirror = updateCreditAccountCalls.find((call) => 'paymentStatus' in call.data);
     expect(mirror?.data.paymentStatus).toBe('cancelling');
@@ -150,7 +150,7 @@ describe('cancelSubscription', () => {
     mockRegistry.stripeClient.subscriptions.update = async (id: string, params: any) =>
       createMockStripeSubscription({ cancel_at: Date.now() / 1000 + 86400 * 30 });
 
-    const result = await cancelSubscription('acc_test_123');
+    const result = await cancelSubscription('11111111-1111-4111-8111-111111111111');
     expect(result.success).toBe(true);
   });
 });
@@ -163,16 +163,97 @@ describe('reactivateSubscription', () => {
       return createMockStripeSubscription(params);
     };
 
-    const result = await reactivateSubscription('acc_test_123');
+    const result = await reactivateSubscription('11111111-1111-4111-8111-111111111111');
     expect(result.success).toBe(true);
     expect(updateParams.cancel_at_period_end).toBe(false);
   });
 
   test('mirrors the reactivation into paymentStatus for the account state', async () => {
-    await reactivateSubscription('acc_test_123');
+    await reactivateSubscription('11111111-1111-4111-8111-111111111111');
 
     const mirror = updateCreditAccountCalls.find((call) => 'paymentStatus' in call.data);
     expect(mirror?.data.paymentStatus).toBe('active');
+  });
+});
+
+// A subscription that got a Stripe schedule from the retired "schedule
+// downgrade" control keeps it. Stripe refuses every cancelation change until
+// the schedule is released, and refuses a second release.
+describe('a subscription managed by a Stripe subscription schedule', () => {
+  let schedule: string | null;
+  let cancelAtPeriodEnd: boolean;
+
+  beforeEach(() => {
+    schedule = 'sub_sched_test_123';
+    cancelAtPeriodEnd = false;
+    const { subscriptions, subscriptionSchedules } = mockRegistry.stripeClient;
+    const current = () => createMockStripeSubscription({ schedule, cancel_at_period_end: cancelAtPeriodEnd });
+    subscriptions.retrieve = async () => current();
+    subscriptions.update = async (_id: string, params: { cancel_at_period_end: boolean }) => {
+      if (schedule) {
+        throw new Error(
+          `The subscription is managed by the subscription schedule \`${schedule}\`, and updating any cancelation behavior directly is not allowed. Please update the schedule instead.`,
+        );
+      }
+      cancelAtPeriodEnd = params.cancel_at_period_end;
+      return current();
+    };
+    subscriptionSchedules.release = async (id: string) => {
+      if (id !== schedule) throw new Error('You cannot release a subscription schedule that is currently in the `released` status.');
+      schedule = null;
+      return { id, status: 'released' };
+    };
+  });
+
+  test('cancels at the period end', async () => {
+    const result = await cancelSubscription('11111111-1111-4111-8111-111111111111');
+
+    expect(result.success).toBe(true);
+    expect(cancelAtPeriodEnd).toBe(true);
+    expect(updateCreditAccountCalls.at(-1)?.data.paymentStatus).toBe('cancelling');
+  });
+
+  test('reactivates', async () => {
+    cancelAtPeriodEnd = true;
+
+    const result = await reactivateSubscription('11111111-1111-4111-8111-111111111111');
+
+    expect(result.success).toBe(true);
+    expect(cancelAtPeriodEnd).toBe(false);
+  });
+
+  test('two cancels at the same time both succeed', async () => {
+    const results = await Promise.all([cancelSubscription('11111111-1111-4111-8111-111111111111'), cancelSubscription('11111111-1111-4111-8111-111111111111')]);
+
+    expect(results.map((r) => r.success)).toEqual([true, true]);
+    expect(cancelAtPeriodEnd).toBe(true);
+  });
+
+  test('a failed release fails the cancel, leaves the account as it was, and the next cancel succeeds', async () => {
+    const { subscriptionSchedules } = mockRegistry.stripeClient;
+    const release = subscriptionSchedules.release;
+    subscriptionSchedules.release = async () => {
+      throw new Error('Stripe is down');
+    };
+
+    await expect(cancelSubscription('11111111-1111-4111-8111-111111111111')).rejects.toThrow('Stripe is down');
+    expect(cancelAtPeriodEnd).toBe(false);
+    expect(updateCreditAccountCalls).toEqual([]);
+
+    subscriptionSchedules.release = release;
+    await cancelSubscription('11111111-1111-4111-8111-111111111111');
+    expect(cancelAtPeriodEnd).toBe(true);
+  });
+
+  test('a cancel the commitment refuses keeps the schedule', async () => {
+    mockRegistry.getCreditAccount = async () =>
+      createMockCreditAccount({
+        commitmentType: 'yearly_commitment',
+        commitmentEndDate: new Date(Date.now() + 86400000).toISOString(),
+      });
+
+    await expect(cancelSubscription('11111111-1111-4111-8111-111111111111')).rejects.toThrow('commitment');
+    expect(schedule).toBe('sub_sched_test_123');
   });
 });
 
@@ -184,7 +265,7 @@ describe('cancelFreeSubscriptionForUpgrade', () => {
       return {};
     };
 
-    await cancelFreeSubscriptionForUpgrade('sub_old_free', 'acc_test_123');
+    await cancelFreeSubscriptionForUpgrade('sub_old_free', '11111111-1111-4111-8111-111111111111');
     //@ts-ignore
     expect(cancelledId).toBe('sub_old_free');
   });
@@ -198,7 +279,7 @@ describe('cancelFreeSubscriptionForUpgrade', () => {
     };
 
     // Should not throw — 404/resource_missing is silently ignored
-    await cancelFreeSubscriptionForUpgrade('sub_old_free', 'acc_test_123');
+    await cancelFreeSubscriptionForUpgrade('sub_old_free', '11111111-1111-4111-8111-111111111111');
   });
 
   test('re-throws non-404 cancel errors', async () => {
@@ -207,7 +288,7 @@ describe('cancelFreeSubscriptionForUpgrade', () => {
     };
 
     await expect(
-      cancelFreeSubscriptionForUpgrade('sub_old_free', 'acc_test_123')
+      cancelFreeSubscriptionForUpgrade('sub_old_free', '11111111-1111-4111-8111-111111111111')
     ).rejects.toThrow('Stripe internal error');
   });
 });
@@ -236,7 +317,7 @@ describe('checkout session retrieval: missing session maps to a typed 404', () =
     mockRegistry.stripeClient.checkout.sessions.retrieve = throwNoSuchCheckoutSession;
 
     const { getCheckoutSessionDetails } = await import('../../billing/services/subscriptions');
-    const err: unknown = await getCheckoutSessionDetails('acc_test_123', 'cs_missing_123').then(
+    const err: unknown = await getCheckoutSessionDetails('11111111-1111-4111-8111-111111111111', 'cs_missing_123').then(
       () => null,
       (e: unknown) => e,
     );
@@ -253,7 +334,7 @@ describe('checkout session retrieval: missing session maps to a typed 404', () =
 
     const { getCheckoutSessionDetails } = await import('../../billing/services/subscriptions');
     await expect(
-      getCheckoutSessionDetails('acc_test_123', 'cs_missing_123'),
+      getCheckoutSessionDetails('11111111-1111-4111-8111-111111111111', 'cs_missing_123'),
     ).rejects.toThrow('Stripe internal error');
   });
 });
@@ -267,7 +348,7 @@ describe('syncSubscription', () => {
       });
     };
 
-    const error = await syncSubscription('acc_test_123').catch((err: unknown) => err);
+    const error = await syncSubscription('11111111-1111-4111-8111-111111111111').catch((err: unknown) => err);
     expect(error).toBeInstanceOf(BillingError);
     expect(error).toMatchObject({ message: 'Subscription not found in the current Stripe account', statusCode: 404 });
     expect(updateCreditAccountCalls).toEqual([]);
@@ -277,17 +358,17 @@ describe('syncSubscription', () => {
   test('preserves transient Stripe failures without changing billing state', async () => {
     const failure = Object.assign(new Error('Stripe unavailable'), { statusCode: 503 });
     mockRegistry.stripeClient.subscriptions.retrieve = async () => { throw failure; };
-    await expect(syncSubscription('acc_test_123')).rejects.toBe(failure);
+    await expect(syncSubscription('11111111-1111-4111-8111-111111111111')).rejects.toBe(failure);
     expect(updateCreditAccountCalls).toEqual([]);
   });
 
   test('syncs an existing subscription status and billing anchor', async () => {
     const subscription = createMockStripeSubscription();
     mockRegistry.stripeClient.subscriptions.retrieve = async () => subscription;
-    expect(await syncSubscription('acc_test_123')).toEqual({ success: true, message: 'Subscription synced' });
+    expect(await syncSubscription('11111111-1111-4111-8111-111111111111')).toEqual({ success: true, message: 'Subscription synced' });
     expect(updateCreditAccountCalls).toHaveLength(1);
     expect(updateCreditAccountCalls[0]).toMatchObject({
-      accountId: 'acc_test_123',
+      accountId: '11111111-1111-4111-8111-111111111111',
       data: {
         stripeSubscriptionStatus: subscription.status,
         billingCycleAnchor: new Date(subscription.billing_cycle_anchor * 1000).toISOString(),
@@ -303,10 +384,10 @@ describe('syncSubscription', () => {
       createMockCreditAccount({ tier: 'credits', planMonthlyUsd: '50', stripeSubscriptionId: 'sub_test_123' });
     mockRegistry.stripeClient.subscriptions.retrieve = async () => createMockStripeSubscription({
       items: { data: [{ id: 'si_test_123', quantity: 5000, price: { id: resolveFreePriceId(), unit_amount: 0, currency: 'usd' } }] },
-      metadata: { account_id: 'acc_test_123', plan_key: 'credits', tier_key: 'credits' },
+      metadata: { account_id: '11111111-1111-4111-8111-111111111111', plan_key: 'credits', tier_key: 'credits' },
     });
 
-    await syncSubscription('acc_test_123');
+    await syncSubscription('11111111-1111-4111-8111-111111111111');
 
     expect(updateCreditAccountCalls).toHaveLength(1);
     expect(updateCreditAccountCalls[0].data).toMatchObject({

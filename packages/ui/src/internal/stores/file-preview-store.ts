@@ -1,4 +1,7 @@
+import { useOpensInPanel, useOverPage } from '../../files/viewer/over-page';
 import { openInChatSidePanel } from './chat-side-panel-store';
+import { openFileOverPage } from './file-over-page-store';
+import { useFilePreviewRequested } from './file-preview-requested';
 import { getActivePanelSessionId, openFileInSessionPanel } from './session-browser-store';
 import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
 import { sessionDriveMountPath } from '../files/session-drive-files';
@@ -40,6 +43,16 @@ export function fileOwnerScope({ projectId, sessionId }: FileOwner): string {
   return `session:${projectId}:${sessionId}`;
 }
 
+/** The query key prefix of every read of `owner`'s files, text and bytes. */
+export function sessionFilesKey({ projectId, sessionId }: FileOwner): readonly unknown[] {
+  return ['session-file', projectId, sessionId];
+}
+
+/** The query key of `owner`'s bytes at `path`. */
+export function sessionBlobKey(owner: FileOwner, path: string | null): readonly unknown[] {
+  return [...sessionFilesKey(owner), 'blob', path];
+}
+
 interface FilePreviewState {
   /** Explicit owner for a file opened from an embedded session. Never the active runtime. */
   owner: FileOwner | null;
@@ -56,8 +69,12 @@ interface FilePreviewState {
    */
   captions: Record<string, FileCaption>;
 
-  /** Open the preview dialog with the given file; `caption` shows under it in the viewer. */
-  openPreview: (filePath: string, lineNumber?: number, caption?: FileCaption, owner?: FileOwner) => void;
+  /**
+   * Open the preview dialog with the given file; `caption` shows under it in the viewer.
+   * `from`: the session whose chat names it. The file opens over the page beside that
+   * chat (`FileOverPage`) where the page can show one; absent, it opens in the panel.
+   */
+  openPreview: (filePath: string, lineNumber?: number, caption?: FileCaption, owner?: FileOwner, from?: FileOwner) => void;
   /** Close the preview dialog */
   closePreview: () => void;
 }
@@ -69,8 +86,9 @@ export const useFilePreviewStore = create<FilePreviewState>((set) => ({
   lineNumber: undefined,
   captions: {},
 
-  openPreview: (filePath, lineNumber, caption, owner) => {
+  openPreview: (filePath, lineNumber, caption, owner, from) => {
     if (caption) set((s) => ({ captions: { ...s.captions, [fileCaptionKey(filePath, owner && fileOwnerScope(owner))]: caption } }));
+    if (from && openFileOverPage({ target: { kind: 'file', path: filePath, line: lineNumber, ...(owner ? { owner } : {}) }, from })) return;
     // Inside a session the file opens in the panel's detail layer — the THING,
     // not the file manager around it (see easy-panel.tsx's handleOpenOutput).
     // `…Silently` because Easy must never write `viewBySession`: that key is
@@ -91,6 +109,10 @@ export const useFilePreviewStore = create<FilePreviewState>((set) => ({
     set({ isOpen: false, filePath: null, lineNumber: undefined, owner: null });
   },
 }));
+
+useFilePreviewStore.subscribe((state) => {
+  if (state.isOpen) useFilePreviewRequested.setState(true);
+});
 
 /**
  * The caption the viewer shows under `filePath`, when it was opened with one.
@@ -121,16 +143,34 @@ export function postedFileOwner(path: string, owner: FileOwner | undefined): Fil
  */
 export function useFilePreview() {
   const open = useFilePreviewStore((s) => s.openPreview);
-  const { projectId, sessionId } = useSessionIds();
+  const { projectId, sessionId, embedded: scoped } = useSessionIds();
   const active = useKortixComputerStore((s) => s._activeProjectSessionId);
   const posted = useContext(PostedFileOwnerContext);
   const embedded = useMemo<FileOwner | undefined>(
-    () => (projectId && sessionId && active && sessionId !== active ? { projectId, sessionId } : undefined),
-    [projectId, sessionId, active],
+    () => (projectId && sessionId && (scoped || (active && sessionId !== active)) ? { projectId, sessionId } : undefined),
+    [scoped, projectId, sessionId, active],
   );
   const owner = embedded ?? posted;
+  // The chat this stands in: another session's, the one on screen, or the one beside a file over the page.
+  const inPanel = useOpensInPanel();
+  const beside = useOverPage()?.from;
+  const here = useMemo<FileOwner | undefined>(
+    () => (projectId && sessionId && sessionId === active ? { projectId, sessionId } : undefined),
+    [projectId, sessionId, active],
+  );
+  const from = inPanel ? undefined : (beside ?? owner ?? here);
+  const ownerOf = useCallback(
+    // A session whose own panel is not on this page (a tab of the Agent's panel) names itself: with no
+    // owner its `/workspace` file would be looked for in the Drive.
+    (path: string) => embedded ?? postedFileOwner(path, posted ?? (getActivePanelSessionId() === null ? here : undefined)),
+    [embedded, posted, here],
+  );
+  /** Straight to the page's right panel. */
+  const openInPanel = useCallback((path: string, line?: number, caption?: FileCaption) => {
+    open(path, line, caption, ownerOf(path));
+  }, [open, ownerOf]);
   const openPreview = useCallback((path: string, line?: number, caption?: FileCaption) => {
-    open(path, line, caption, embedded ?? postedFileOwner(path, posted));
-  }, [open, embedded, posted]);
-  return { openPreview, embedded: !!owner, owner };
+    open(path, line, caption, ownerOf(path), from);
+  }, [open, ownerOf, from]);
+  return { openPreview, openInPanel, embedded: !!owner, owner };
 }

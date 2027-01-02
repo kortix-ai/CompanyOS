@@ -1,3 +1,5 @@
+import { withCacheLease } from '../shared/cache-leases';
+import { repoCachePath } from '../projects/surface';
 /**
  * Config release builder.
  *
@@ -15,6 +17,7 @@
  * `./builder` import path keeps working.
  */
 
+import { failureText } from '../shared/error-cause';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { toolAllowed, type CompiledAgentSet } from '@kortix/api-contract/runtime-relay';
@@ -26,7 +29,7 @@ import {
   faultInFromGitError,
   refreshMirror,
   runGitCapture,
-} from '../projects/git/mirror';
+} from '../projects/surface';
 import {
   agentConfigEtag,
   CompileAgentConfigError,
@@ -36,13 +39,13 @@ import {
   resolveSelectedAgentConfigForSession,
 } from '../projects/lib/compile-agent-config';
 import { buildMyKortixConfig } from '../projects/lib/my-kortix-agent';
-import type { GitBackedProject } from '../projects/git/types';
+import type { GitBackedProject } from '../projects/surface';
 import { __clearOverLimitMemoForTests, isObjectFetchTooLarge, noteOverLimit, recentOverLimit } from '../shared/over-limit-memo';
 import { bumpBounded } from '../shared/ttl-memo';
 import { configArchiveKey, configArchiveProjectPrefix, getConfigArchiveStore, type ConfigArchiveStore } from './store';
 import type { AgentFileListInput, ConfigReleaseFile, ConfigReleaseVariant } from './release-tree';
 import { ConfigArchiveTooLargeError, ConfigListTimeoutError, HEX40, isViewVariant, MAX_CONFIG_ARCHIVE_BYTES, variantAgent, viewAgent } from './release-tree';
-import { agentFilePath, ConfigVersionInvalidError, isVersionNotInVolume, rethrowConfigVolumeUnavailable, VOLUME_VERSION_ID } from '../projects/surface';
+import { agentFilePath, configOneTreeFlag, ConfigVersionInvalidError, isRuntimeConfigPath, isVersionNotInVolume, levelReadRules, rethrowConfigVolumeUnavailable, VOLUME_VERSION_ID } from '../projects/surface';
 import { RUNTIME_BUILTIN_AGENTS } from '@kortix/manifest-schema';
 import { logger } from '../lib/logger';
 import {
@@ -50,6 +53,7 @@ import {
   readVolumeAgentFiles,
   readVolumeTree,
   readVolumeViewFiles,
+  volumeFilesWith,
   withVolumeBuildSlot,
   VolumeReleaseTooLargeError,
   volumeReleaseId,
@@ -394,7 +398,7 @@ export async function storeConfigArchive(
   try {
     outcome = await store.putIfAbsent(key, archive);
   } catch (error) {
-    console.warn(`[config-releases] store put ${key} failed; the archive route streams from the mirror: ${(error as Error).message}`);
+    console.warn(`[config-releases] store put ${key} failed; the archive route streams from the mirror: ${failureText(error)}`);
     return 'failed';
   }
   // 0 = the bucket's own lifecycle rule owns retention (AWS: the API task role
@@ -409,7 +413,7 @@ export async function storeConfigArchive(
         console.log(`[config-releases] pruned ${deleted.length} archive(s) of project ${projectId}, keeping ${keep}`);
       }
     } catch (error) {
-      console.warn(`[config-releases] prune of project ${projectId} failed: ${(error as Error).message}`);
+      console.warn(`[config-releases] prune of project ${projectId} failed: ${failureText(error)}`);
     }
   }
   return outcome;
@@ -617,54 +621,56 @@ async function build(
   store: ConfigArchiveStore,
   archiveLimit?: number,
 ): Promise<ConfigRelease> {
-  // A commit the mirror holds needs no fetch (`freshRef`).
-  let mirror = await refreshMirror(project, false, { freshRef: commit });
-  // A commit the warm mirror has not fetched yet: fetch once, then give up.
-  if ((await runGitCapture(['cat-file', '-e', `${commit}^{commit}`], mirror)).exitCode !== 0) {
-    mirror = await refreshMirror(project, true);
+  return withCacheLease(repoCachePath(project), async () => {
+    // A commit the mirror holds needs no fetch (`freshRef`).
+    let mirror = await refreshMirror(project, false, { freshRef: commit });
+    // A commit the warm mirror has not fetched yet: fetch once, then give up.
     if ((await runGitCapture(['cat-file', '-e', `${commit}^{commit}`], mirror)).exitCode !== 0) {
-      throw new ConfigReleaseCommitNotFoundError(commit);
+      mirror = await refreshMirror(project, true);
+      if ((await runGitCapture(['cat-file', '-e', `${commit}^{commit}`], mirror)).exitCode !== 0) {
+        throw new ConfigReleaseCommitNotFoundError(commit);
+      }
     }
-  }
-  const base: ConfigRelease = {
-    release_id: null,
-    source_commit: commit,
-    config_dir: null,
-    config_tree_id: null,
-    archive: null,
-    files: null,
-    compiled_governance: null,
-    compiled_governance_etag: null,
-    reason: null,
-  };
+    const base: ConfigRelease = {
+      release_id: null,
+      source_commit: commit,
+      config_dir: null,
+      config_tree_id: null,
+      archive: null,
+      files: null,
+      compiled_governance: null,
+      compiled_governance_etag: null,
+      reason: null,
+    };
 
-  // Governance first: a selected-agent compile failure means no release. The
-  // session keeps its running config rather than run without its agent.
-  let governance: string | null;
-  try {
-    governance = await compileGovernance(project, commit, variant);
-  } catch (error) {
-    return { ...base, reason: `${COMPILED_GOVERNANCE_FAILED}: ${(error as Error).message}` };
-  }
-  const etag = agentConfigEtag(governance);
-  const withGovernance: ConfigRelease = {
-    ...base,
-    compiled_governance: governance,
-    compiled_governance_etag: etag,
-  };
+    // Governance first: a selected-agent compile failure means no release. The
+    // session keeps its running config rather than run without its agent.
+    let governance: string | null;
+    try {
+      governance = await compileGovernance(project, commit, variant);
+    } catch (error) {
+      return { ...base, reason: `${COMPILED_GOVERNANCE_FAILED}: ${(error as Error).message}` };
+    }
+    const etag = agentConfigEtag(governance);
+    const withGovernance: ConfigRelease = {
+      ...base,
+      compiled_governance: governance,
+      compiled_governance_etag: etag,
+    };
 
-  // The meta coordinator gets a governance-only release: its box holds no
-  // project checkout.
-  const governanceOnly = configReleaseId(null, etag);
-  if (variant === 'mykortix') return { ...withGovernance, release_id: governanceOnly };
-  try {
-    if (variant !== 'project') return await agentRelease(project, mirror, commit, variant, withGovernance, store, archiveLimit);
-    return await projectRelease(project, mirror, commit, withGovernance, store, archiveLimit);
-  } catch (error) {
-    // No release ID: nothing caches it, and the next convergence asks again.
-    if (treeJobDeferred(error)) return deferredRelease(withGovernance, variant, error.message);
-    throw error;
-  }
+    // The meta coordinator gets a governance-only release: its box holds no
+    // project checkout.
+    const governanceOnly = configReleaseId(null, etag);
+    if (variant === 'mykortix') return { ...withGovernance, release_id: governanceOnly };
+    try {
+      if (variant !== 'project') return await agentRelease(project, mirror, commit, variant, withGovernance, store, archiveLimit);
+      return await projectRelease(project, mirror, commit, withGovernance, store, archiveLimit);
+    } catch (error) {
+      // No release ID: nothing caches it, and the next convergence asks again.
+      if (treeJobDeferred(error)) return deferredRelease(withGovernance, variant, error.message);
+      throw error;
+    }
+  });
 }
 
 /**
@@ -927,6 +933,15 @@ export async function agentReleaseClosure(project: GitBackedProject, mirror: str
   return listed.files;
 }
 
+/**
+ * {@link agentReleaseClosure} of config volume version `version` with the
+ * files `extra` added: every path an agent's release would load then.
+ */
+export async function volumeReleaseClosureWith(project: GitBackedProject, version: string, extra: ReadonlyMap<string, Uint8Array>): Promise<Set<string>> {
+  const governance = await compileGovernance(project, version, 'project');
+  return volumeFilesWith(project, version, agentFileInput(governance, 'repo-agent:*', project.manifestPath), extra);
+}
+
 /** What `agentReleaseFiles` starts from for a one-agent variant: what its compiled set names. */
 function agentFileInput(compiledGovernance: string | null, variant: ConfigReleaseVariant, manifestPath: string): AgentFileListInput {
   const compiled = JSON.parse(compiledGovernance ?? '{}') as Partial<CompiledAgentSet>;
@@ -1089,14 +1104,31 @@ async function volumeReleaseItems(
   governance: string | null,
   readable?: ViewReader | null,
 ): Promise<Array<{ file: ConfigReleaseFile; bytes: Buffer }>> {
-  if (variant === 'project') return [...(await readVolumeTree(project, version)).files.values()];
+  const ships = await runtimeShips(project);
+  if (variant === 'project') return [...(await readVolumeTree(project, version)).files.values()].filter(({ file }) => ships(file[0]));
   if (isViewVariant(variant)) {
     // view = U ∪ R (`view.ts`): an agent's use set ships whatever its read level is (OQ1, `VIEW_SHIPS_USE_SET`).
-    // `view:*` has no agent and no use set: R alone.
+    // `view:*` has no agent and no use set: R alone. With one tree, R keeps runtime config only.
     const use = VIEW_SHIPS_USE_SET && viewAgent(variant) ? agentFileInput(governance, variant, project.manifestPath) : null;
-    return readVolumeViewFiles(project, version, use, readerOrThrow(variant, readable));
+    const reader = readerOrThrow(variant, readable);
+    return readVolumeViewFiles(project, version, use, (path) => reader(path) && ships(path));
   }
   return readVolumeAgentFiles(project, version, agentFileInput(governance, variant, project.manifestPath));
+}
+
+/**
+ * Which files of the volume a release may ship besides an agent's use set
+ * (One Tree Plan P1). With `config_one_tree`, the volume holds every
+ * repository file, and a release ships only what a config reader reads
+ * (`isRuntimeConfigPath` under the served manifest's rules): a tree file a
+ * view may read reaches the box another way, so editing one moves no
+ * release. Without the flag every file of the volume is config: all ship.
+ */
+async function runtimeShips(project: GitBackedProject): Promise<(path: string) => boolean> {
+  // The flag first: a workspace without it reads nothing more (the flag is in the row it carries, or one indexed read).
+  if (!(await configOneTreeFlag(project))) return () => true;
+  const rules = await levelReadRules(project);
+  return rules.oneTree ? (path) => isRuntimeConfigPath(path, rules) : () => true;
 }
 
 /** A view variant is built only with its view's read test: a caller that lost it has a bug, never a whole tree. */

@@ -82,6 +82,9 @@ export function useChromeConnect({ fresh = false }: { fresh?: boolean } = {}) {
       ? connections.data?.find((chrome) => chrome.id === status.chromeId && chrome.online)
       : undefined);
 
+  /** The person went to the Web Store from here. */
+  const [storeOpened, setStoreOpened] = useState(false);
+
   const connect = useMutation({
     // A retry would open the sign-in window again.
     retry: false,
@@ -91,8 +94,8 @@ export function useChromeConnect({ fresh = false }: { fresh?: boolean } = {}) {
         // `unavailable`: the page could not reach the extension.
         errorToast(t(result.error === 'unavailable' ? 'extensionMissing' : 'connectFailed'));
       }
-      void ping.refetch();
-      void connections.refetch();
+      // Awaited: the button stays busy until the new browser is in the list.
+      return Promise.all([ping.refetch(), connections.refetch()]);
     },
   });
 
@@ -107,28 +110,62 @@ export function useChromeConnect({ fresh = false }: { fresh?: boolean } = {}) {
     signedIn: status?.connected === true || Boolean(connected),
     connected,
     connect,
+    storeOpened,
+    openStore: () => setStoreOpened(true),
   };
 }
 
-/** The Chrome mark on a small white tile, for a button label. */
+/**
+ * Settings → Kortix in Chrome with no browser yet: the step that is next, as
+ * one line and the one button that does it. The steps after it are not shown.
+ */
+export function ChromeNextStep({ state }: { state: ChromeConnectState }) {
+  const t = useTranslations('chrome');
+  const { environment, checking, installed, storeOpened } = state;
+  const step = installed ? 'connect' : 'install';
+  // Safari, Firefox and the desktop app cannot run the extension. The button
+  // still opens the store; the line names the browsers that can.
+  const description =
+    step === 'install' && storeOpened
+      ? t('finishInChrome')
+      : step === 'install' && environment === 'unsupported'
+        ? t('next.install.otherBrowsers')
+        : t(`next.${step}.description`);
+  return (
+    <div
+      className={cn(
+        'flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6',
+        // Its place is kept until the first answer, so a wrong step never flashes.
+        checking && 'invisible',
+      )}
+    >
+      <div className="min-w-0 space-y-0.5" aria-live="polite">
+        <p className="text-sm font-medium">{t(`next.${step}.title`)}</p>
+        <p className="text-muted-foreground text-sm text-pretty">
+          {description}
+        </p>
+      </div>
+      <ChromeInstallActions state={state} note={false} className="shrink-0" />
+    </div>
+  );
+}
+
+/** The Chrome logo, for a button label. */
 export function ChromeButtonMark() {
-  return <BrowserLogoTile brand="chrome" className="size-5 shrink-0 ring-0" iconClassName="size-3.5" />;
+  return <BrowserIcon brand="chrome" />;
 }
 
 function StepTile({
   done,
   icon: StepIcon,
   brand,
-  showBrand = false,
 }: {
   done: boolean;
   icon: Icon;
   brand?: string;
-  showBrand?: boolean;
 }) {
-  // The last step shows the connected browser's own mark; the "open in
-  // Chrome" step shows Chrome's before anything is done.
-  if (brand && (done || showBrand)) return <BrowserLogoTile brand={brand} className="size-10" />;
+  // The last step shows the connected browser's own mark.
+  if (brand && done) return <BrowserLogoTile brand={brand} className="size-10" />;
   return (
     <span
       className={cn(
@@ -156,23 +193,15 @@ export function ChromeOnlineDot({ online, className }: { online: boolean; classN
   );
 }
 
-/** Copies the link that opens Settings → Kortix in Chrome, for a browser that cannot run the extension. */
-export function ChromeCopyLink({
-  size = 'sm',
-  variant = 'secondary',
-  className,
-}: {
-  size?: 'sm' | 'lg';
-  variant?: 'secondary' | 'outline';
-  className?: string;
-}) {
+/** Copies the link that opens Settings → Kortix in Chrome, to open in the other browser. */
+function ChromeCopyLink() {
   const t = useTranslations('chrome');
   const { copy, copied } = useCopy({ toast: false });
   return (
     <Button
-      variant={variant}
-      size={size === 'lg' ? 'lg' : 'default'}
-      className={cn('gap-1.5', className)}
+      variant="secondary"
+      size="lg"
+      className="w-full gap-1.5"
       onClick={async () => {
         if (!(await copy(chromeSettingsLink(window.location.origin)))) errorToast(t('copyFailed'));
       }}
@@ -191,15 +220,17 @@ export function ChromeCopyLink({
 export function ChromeInstallActions({
   state,
   size = 'sm',
+  note = true,
   className,
 }: {
   state: ChromeConnectState;
   size?: 'sm' | 'lg';
+  /** The line under the button once the store is open. Off where the step's own line says it. */
+  note?: boolean;
   className?: string;
 }) {
   const t = useTranslations('chrome');
-  const { checking, installed, connected, connect } = state;
-  const [openedStore, setOpenedStore] = useState(false);
+  const { checking, installed, connected, connect, storeOpened, openStore } = state;
   if (connected) return null;
   const full = size === 'lg' ? 'w-full' : '';
 
@@ -219,13 +250,13 @@ export function ChromeInstallActions({
           href={KORTIX_EXTENSION_STORE_URL}
           target="_blank"
           rel="noreferrer"
-          onClick={() => setOpenedStore(true)}
+          onClick={openStore}
         >
           <ChromeButtonMark />
           {t('addToChrome')}
         </a>
       </Button>
-      {openedStore ? (
+      {note && storeOpened ? (
         <p className="text-muted-foreground text-center text-xs text-pretty">{t('finishInChrome')}</p>
       ) : null}
     </div>
@@ -233,48 +264,26 @@ export function ChromeInstallActions({
 }
 
 /**
- * The three steps and the one action that moves them. Used in the connect
- * dialog and, with no browser connected yet, inline in Settings → Kortix in
- * Chrome (`showActions={false}`: the page header holds the action there).
+ * The three steps and the one action that moves them, in the connect dialog.
+ * The settings page draws only the next step (`ChromeNextStep`).
  */
 export function ChromeConnectSteps({
   state,
   onDone,
-  showActions = true,
 }: {
   state: ChromeConnectState;
   onDone?: () => void;
-  showActions?: boolean;
 }) {
   const t = useTranslations('chrome');
-  const { environment, installed, signedIn, connected } = state;
-  // This browser cannot run the extension (Safari, Firefox, the desktop app):
-  // the path starts one step earlier, in a browser that can, and the link to
-  // get there is the action on that step's own row.
-  const unsupported = environment === 'unsupported';
+  const { installed, signedIn, connected } = state;
 
   const steps: {
-    key: 'open' | 'install' | 'connect' | 'done';
+    key: 'install' | 'connect' | 'done';
     icon: Icon;
     done: boolean;
     brand?: string;
-    showBrand?: boolean;
-    action?: React.ReactNode;
     description: React.ReactNode;
   }[] = [
-    ...(unsupported
-      ? [
-          {
-            key: 'open' as const,
-            icon: AppWindowIcon,
-            done: false,
-            brand: 'chrome',
-            showBrand: true,
-            action: <ChromeCopyLink />,
-            description: t('steps.open.description'),
-          },
-        ]
-      : []),
     {
       key: 'install',
       icon: PuzzlePieceIcon,
@@ -306,32 +315,28 @@ export function ChromeConnectSteps({
   return (
     <>
       <ol className="divide-border divide-y">
-        {steps.map(({ key, icon, done, brand, showBrand, action, description }) => (
+        {steps.map(({ key, icon, done, brand, description }) => (
           <li key={key} className="flex items-center gap-3 py-3">
-            <StepTile done={done} icon={icon} brand={brand} showBrand={showBrand} />
+            <StepTile done={done} icon={icon} brand={brand} />
             <div className="min-w-0 flex-1 space-y-0.5">
               <p className="text-sm font-medium">{t(`steps.${key}.title`)}</p>
               <div className="text-muted-foreground line-clamp-2 text-xs text-pretty">{description}</div>
             </div>
-            {action ? <div className="shrink-0">{action}</div> : null}
           </li>
         ))}
       </ol>
 
-      {/* Unsupported: the one action (copy the link) is on the first row. */}
-      {!unsupported && (showActions || connected) ? (
-        <div className="mt-auto space-y-2">
-          {connected ? (
-            onDone ? (
-              <Button size="lg" className="w-full" onClick={onDone}>
-                {t('done')}
-              </Button>
-            ) : null
-          ) : (
-            <ChromeInstallActions state={state} size="lg" />
-          )}
-        </div>
-      ) : null}
+      <div className="mt-auto space-y-2">
+        {connected ? (
+          onDone ? (
+            <Button size="lg" className="w-full" onClick={onDone}>
+              {t('done')}
+            </Button>
+          ) : null
+        ) : (
+          <ChromeInstallActions state={state} size="lg" />
+        )}
+      </div>
     </>
   );
 }
@@ -372,7 +377,7 @@ function ChromeAddAnother({ onDone }: { onDone?: () => void }) {
             </Button>
           ) : null
         ) : (
-          <ChromeCopyLink size="lg" className="w-full" />
+          <ChromeCopyLink />
         )}
       </div>
     </>
@@ -414,7 +419,7 @@ export function ChromeConnectModal({
           >
             <BeamsShader />
             <span className="bg-foreground text-background relative flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium">
-              <BrowserIcon brand="chrome" tone="current" className="size-4" />
+              <BrowserIcon brand="chrome" />
               {t('pill')}
             </span>
           </div>

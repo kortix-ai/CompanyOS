@@ -5,7 +5,7 @@ import { useTranslations } from '../../../i18n';
 import { translateUiCatalogText } from '../../../i18n/ui-catalog/localize-ui-catalog';
 import { REMAINING_UI_TRANSLATION_KEYS } from '../../../i18n/ui-catalog/remaining-ui-translation-keys.generated';
 import { Badge } from '../../../primitives/badge';
-import { changeRequestOutcome } from '../change-request-outcome';
+import { changeRequestOutcome } from '../../../internal/lib/change-request-outcome';
 
 /**
  * The word for what happened to a finished change request: "Applied", or
@@ -43,7 +43,7 @@ export function ChangeRequestStatusBadge({
   }
   if (outcome.kind === 'merged' && outcome.auto) {
     return (
-      <Badge variant="badgeSuccess" className="mt-0.5 shrink-0">
+      <Badge variant="royal" className="mt-0.5 shrink-0">
         {t('mergedAutomatically')}
       </Badge>
     );
@@ -69,7 +69,7 @@ export function ChangeRequestStatusBadge({
   }
 
   return (
-    <Badge variant={cr.status === 'merged' ? 'badgeSuccess' : 'secondary'} className="mt-0.5 shrink-0">
+    <Badge variant={cr.status === 'merged' ? 'royal' : 'secondary'} className="mt-0.5 shrink-0">
       {translateUiCatalogText(
         cr.status === 'merged' ? 'Applied' : 'Dismissed',
         tI18nComplete,

@@ -966,8 +966,7 @@ flow(
     const legacyToken = `kps_${legacyShareId.replaceAll('-', '')}`;
     const legacyHash = new Bun.CryptoHasher('sha256').update(legacyToken).digest('hex');
     const { Client } = await import('pg');
-    const databaseUrl = ctx.env.databaseUrl as string;
-    const db = new Client({ connectionString: databaseUrl, ssl: /localhost|127\.0\.0\.1/.test(databaseUrl) ? false : { rejectUnauthorized: false } });
+    const db = new Client({ connectionString: ctx.env.databaseUrl ?? undefined, ssl: dbSsl(ctx.env.databaseUrl) });
     await db.connect();
     try {
       await db.query(
@@ -2048,12 +2047,7 @@ flow(
     const owner = ctx.client.as(ctx.P.OWNER);
     const { randomUUID } = await import('node:crypto');
     const { Client } = await import('pg');
-    const databaseUrl = ctx.env.databaseUrl as string;
-    const local = databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1');
-    const db = new Client({
-      connectionString: databaseUrl,
-      ssl: local ? false : { rejectUnauthorized: false },
-    });
+    const db = new Client({ connectionString: ctx.env.databaseUrl ?? undefined, ssl: dbSsl(ctx.env.databaseUrl) });
     const team = await ctx.fixtures.team();
     await db.connect();
     const sessionId = randomUUID();
@@ -2258,12 +2252,7 @@ flow(
     // straight off seeded ledger rows: no runtime is needed to read history.
     const { randomUUID } = await import('node:crypto');
     const { Client } = await import('pg');
-    const databaseUrl = ctx.env.databaseUrl as string;
-    const local = databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1');
-    const db = new Client({
-      connectionString: databaseUrl,
-      ssl: local ? false : { rejectUnauthorized: false },
-    });
+    const db = new Client({ connectionString: ctx.env.databaseUrl ?? undefined, ssl: dbSsl(ctx.env.databaseUrl) });
     await db.connect();
     const project = await ctx.fixtures.project();
     const session = await ctx.fixtures.session(project);
@@ -2403,12 +2392,7 @@ flow(
     // `error_retryable: true`. The control plane must still attach it.
     const { randomUUID } = await import('node:crypto');
     const { Client } = await import('pg');
-    const databaseUrl = ctx.env.databaseUrl as string;
-    const local = databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1');
-    const db = new Client({
-      connectionString: databaseUrl,
-      ssl: local ? false : { rejectUnauthorized: false },
-    });
+    const db = new Client({ connectionString: ctx.env.databaseUrl ?? undefined, ssl: dbSsl(ctx.env.databaseUrl) });
     await db.connect();
     const project = await ctx.fixtures.project();
     const ownerUserId = ctx.P.OWNER.userId;
@@ -2524,7 +2508,7 @@ flow(
   {
     domain: 'sessions',
     requires: ['database'],
-    routes: ['GET /v1/workspaces/:projectId/sessions'],
+    routes: ['GET /v1/workspaces/:projectId/sessions', 'GET /v1/workspaces/:projectId/sessions/:sessionId'],
   },
   async (ctx) => {
     const team = await ctx.fixtures.team();
@@ -2632,6 +2616,20 @@ flow(
     await ctx.step('without the new params the list stays the flat legacy list (old clients)', async () => {
       const flat = await rows(owner, {});
       if (flat.length !== 6) throw new Error(`flat ${flat.length}`);
+    });
+
+    await ctx.step('a Slack-started session is in the unfiltered root list and its search, and opens by its id, not archived (KRTX-5918)', async () => {
+      const slackChat = await seed({
+        userId: ctx.P.OWNER.userId!,
+        visibility: 'project',
+        initiator: { type: 'channel', id: 'slack' },
+        metadata: { source: 'slack', name: 'Channel discussion' },
+      });
+      const all = await rows(owner, { parent: 'root' });
+      if (!all.some((row) => row.session_id === slackChat)) throw new Error('Slack session missing from the root list');
+      expectIds(await rows(owner, { parent: 'root', q: 'channel discussion' }), [slackChat], 'q slack');
+      const one = await owner.get('/v1/workspaces/:projectId/sessions/:sessionId', { params: { projectId: project.id, sessionId: slackChat } });
+      one.status(200).body().has('$.session_id', slackChat).has('$.metadata.source', 'slack').has('$.archived_at', null);
     });
   },
 );
@@ -2819,9 +2817,7 @@ flow(
       as.put(url, body, { params: { projectId: project.id, sessionId: id } });
     const tabId = crypto.randomUUID();
     const sandboxId = crypto.randomUUID();
-    const databaseUrl = ctx.env.databaseUrl as string;
-    const local = databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1');
-    const db = new Client({ connectionString: databaseUrl, ssl: local ? false : { rejectUnauthorized: false } });
+    const db = new Client({ connectionString: ctx.env.databaseUrl ?? undefined, ssl: dbSsl(ctx.env.databaseUrl) });
     await db.connect();
     const leases = async () =>
       (await db.query('SELECT expires_at FROM kortix.session_presence_leases WHERE session_id = $1 AND tab_id = $2', [sessionId, tabId])).rows;
@@ -2921,9 +2917,7 @@ flow(
   },
   async (ctx) => {
     const { Client } = await import('pg');
-    const databaseUrl = ctx.env.databaseUrl as string;
-    const local = databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1');
-    const db = new Client({ connectionString: databaseUrl, ssl: local ? false : { rejectUnauthorized: false } });
+    const db = new Client({ connectionString: ctx.env.databaseUrl ?? undefined, ssl: dbSsl(ctx.env.databaseUrl) });
     const team = await ctx.fixtures.team();
     const project = await team.project();
     const member = await team.addMember('member');
@@ -3016,8 +3010,7 @@ flow(
   },
   async (ctx) => {
     const { Client } = await import('pg');
-    const databaseUrl = ctx.env.databaseUrl as string;
-    const db = new Client({ connectionString: databaseUrl, ssl: /localhost|127\.0\.0\.1/.test(databaseUrl) ? false : { rejectUnauthorized: false } });
+    const db = new Client({ connectionString: ctx.env.databaseUrl ?? undefined, ssl: dbSsl(ctx.env.databaseUrl) });
     await db.connect();
     const team = await ctx.fixtures.team({ name: ctx.fixtures.name('sess-48') });
     const project = await team.project();
@@ -3715,8 +3708,7 @@ flow('SESS-66', {
   ],
 }, async (ctx) => {
   const { Client } = await import('pg');
-  const databaseUrl = ctx.env.databaseUrl as string;
-  const db = new Client({ connectionString: databaseUrl, ssl: /localhost|127\.0\.0\.1/.test(databaseUrl) ? false : { rejectUnauthorized: false } });
+  const db = new Client({ connectionString: ctx.env.databaseUrl ?? undefined, ssl: dbSsl(ctx.env.databaseUrl) });
   await db.connect();
   const team = await ctx.fixtures.team({ name: ctx.fixtures.name('sess-62') });
   const project = await team.project();

@@ -12,6 +12,7 @@ import {
   CommandPopoverTrigger,
   CommandSeparator,
 } from '../../primitives/command';
+import { useDrawerViewport } from '../../primitives/drawer';
 import Loading from '../../primitives/loading';
 import { MODEL_SELECTOR_PROVIDER_IDS, ProviderLogo } from '../../internal/lib/provider-branding';
 import { cn } from '../../lib/utils';
@@ -401,6 +402,8 @@ export interface ModelSelectorProps {
    * default field) or `md` (33px) beside a `md` field.
    */
   triggerSize?: 'sm' | 'md';
+  /** On a phone the chip trigger is the provider's logo alone, and the message box keeps the width. Its label still names the model and the level. */
+  triggerLogoOnPhone?: boolean;
   /**
    * `field`: the full-width `h-9` form-field box, the same as `AgentSelector`'s.
    * `inline`: no trigger and no popover. The search and the list render in
@@ -460,6 +463,7 @@ export function ModelSelector({
   triggerClassName,
   triggerVariant = 'ghost',
   triggerSize = 'sm',
+  triggerLogoOnPhone = false,
   appearance = 'chip',
   offerProviderAccounts = false,
   open: openProp,
@@ -495,7 +499,9 @@ export function ModelSelector({
     modal: connectionModal,
     isSelectableModel,
     showUpgradeOption,
-  } = useModelConnectionGate(models);
+    trialOffer,
+  } = useModelConnectionGate(models, { offerTrial: true });
+  const tTrial = useTranslations('signupTrial');
 
   const projectId = useSessionIds().projectId ?? null;
   // Bring your own ChatGPT subscription. Any member
@@ -548,6 +554,10 @@ export function ModelSelector({
     reasoning?.selectedVariant && effortChoices.includes(reasoning.selectedVariant)
       ? reasoning.selectedVariant
       : null;
+
+  const phone = useDrawerViewport();
+  const logoTrigger = triggerLogoOnPhone && phone && (!!current || triggerLoading);
+  const effortName = showEffort ? (currentEffort ? effortLabel(currentEffort) : t('auto')) : null;
 
   useEffect(() => {
     if (!open) {
@@ -785,15 +795,14 @@ export function ModelSelector({
     <div className="px-3 py-5 text-center">
       <div className="text-foreground text-sm font-medium">{tModel('empty.title')}</div>
       <p className="text-muted-foreground mx-auto mt-1 max-w-[220px] text-xs leading-5">
-        {showUpgradeOption
-          ? tModel('empty.upgradeDescription')
-          : tModel('empty.description')}
+        {trialOffer?.line ??
+          (showUpgradeOption ? tModel('empty.upgradeDescription') : tModel('empty.description'))}
       </p>
       <div className="mt-4 flex items-center justify-center gap-2">
         {showUpgradeOption && (
           <Button type="button" onClick={handleUpgrade}>
             <CreditCard className="size-3.5" />
-            {tModel('upgrade')}
+            {trialOffer ? tTrial('startAction') : tModel('upgrade')}
           </Button>
         )}
         {canConnectProvider && (
@@ -1032,29 +1041,41 @@ export function ModelSelector({
           ) : (
           <Button
             type="button"
-            aria-label={triggerLoading ? tModel('loading') : undefined}
+            aria-label={
+              triggerLoading
+                ? tModel('loading')
+                : logoTrigger
+                  ? [displayName, effortName].filter(Boolean).join(', ')
+                  : undefined
+            }
+            disabled={disabled}
             variant={triggerVariant}
-            size={triggerSize === 'md' ? 'lg' : 'default'}
+            size={logoTrigger ? (triggerSize === 'md' ? 'icon-lg' : 'icon') : triggerSize === 'md' ? 'lg' : 'default'}
             // `min-w-0 shrink`: in a narrow toolbar (a channel's thread panel) the
             // model name truncates; the controls beside it keep their width.
             // While models load, the button itself is the skeleton: the same
             // height and full rounding as the controls beside it, no caret.
-            className={cn('min-w-0 shrink', triggerClassName, triggerLoading && 'bg-primary/10 w-24 animate-pulse')}
+            className={cn('min-w-0 shrink', triggerClassName, triggerLoading && 'bg-primary/10 animate-pulse', triggerLoading && !logoTrigger && 'w-24')}
           >
-            {triggerLoading ? null : (
+            {triggerLoading ? null : logoTrigger && current ? (
+              <ProviderLogo
+                providerID={pickerGroupId(current)}
+                name={pickerGroupLabel(pickerGroupId(current), current)}
+                size="xs"
+                className="size-4.5"
+              />
+            ) : (
               <>
                 <span className={cn('max-w-30 truncate', triggerLabelClassName)}>{triggerLabel}</span>
-                {showEffort && (
-                  <span className="shrink-0">
-                    {currentEffort ? effortLabel(currentEffort) : t('auto')}
-                  </span>
+                {effortName ? <span className="shrink-0">{effortName}</span> : null}
+                {disabled ? null : (
+                  <ChevronDown
+                    className={cn(
+                      'duration-moderate size-3 transition-transform ease-out',
+                      open && 'rotate-180',
+                    )}
+                  />
                 )}
-                <ChevronDown
-                  className={cn(
-                    'duration-moderate size-3 transition-transform ease-out',
-                    open && 'rotate-180',
-                  )}
-                />
               </>
             )}
           </Button>

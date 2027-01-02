@@ -132,6 +132,13 @@ export async function assertNoGrantEscalationBy(
       `Agent "${writer.agent}" cannot change the rule set of agent "${escalation.target}" on connector "${escalation.item}": a person picks the rules an agent runs under, on the connector's Access tab.`,
     );
   }
+  if (escalation.dimension === 'permissions' && escalation.target === writer.agent && writer.permissions === 'all' && after.get(writer.agent)?.permissions !== 'all') {
+    throw buildDenialError(
+      escalation.item,
+      'agent_grant_escalation',
+      `Agent "${writer.agent}" cannot move its own Kortix permissions from all to a list: under all, an admin change asks a person first, and a list runs "${escalation.item}" without asking. A person makes this change.`,
+    );
+  }
   const what = escalation.dimension === 'permissions' ? `"${escalation.item}"` : `${escalation.dimension} "${escalation.item}"`;
   throw buildDenialError(
     escalation.dimension === 'permissions' ? escalation.item : 'project.agent.write',

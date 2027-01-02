@@ -27,6 +27,9 @@ beforeAll(async () => {
   // a fixture error, never a reason to provision a remote repository.
   expect(await getBackend(defaultManagedProviderId()).isConfigured()).toBe(false);
   volumes.opensByName = true;
+  // The starter's files that are no config go to `/Project`.
+  volumes.opensDrives = true;
+  volumes.storesDriveWrites = true;
   volumes.install();
   config.KORTIX_CONFIG_VOLUMES = 'on';
   config.POSTHOG_PROJECT_KEY = '';
@@ -93,11 +96,12 @@ registerAuthorizationMatrix('workspaces-setup', {
     const manifest = versions.get(volume.headVersionId)?.get('kortix.yaml');
     expect(typeof manifest === 'string' ? manifest : manifest && new TextDecoder().decode(manifest)).toEqual(expect.stringContaining(`name: "${targetName}-account"`));
     expect(paths).toEqual(expect.arrayContaining([expect.objectContaining({ path: 'kortix.yaml', versionId: volume.headVersionId, authorKind: 'system', authorId: 'starter' })]));
-    expect(volumes.volumes.size).toBe(existing + 1);
+    // The config volume, and the Drive that holds the starter's other files.
+    expect(volumes.volumes.size).toBe(existing + 2);
     const retry = await request();
     expect(retry.status).toBe(409);
     expect(await retry.json()).toMatchObject({ code: 'workspace_setup_not_required' });
-    expect(volumes.volumes.size).toBe(existing + 1);
+    expect(volumes.volumes.size).toBe(existing + 2);
     expect([...versions.keys()].at(-1)).toBe(volume.headVersionId);
   },
 }, { browserAuth: true, repoUrl: upstream.repoUrl, metadata: { experimental: { config_volume: false } } });

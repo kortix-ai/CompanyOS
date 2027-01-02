@@ -19,6 +19,7 @@ import { z } from '@hono/zod-openapi';
 import { db } from '../shared/db';
 import { logger } from '../lib/logger';
 import { readAccountSecret } from '../secrets/account-resource';
+import { MODEL_REFUSED } from '../secrets/account-routing';
 import { CODEX_USER_AGENT, resolveCodexAccountCredential } from './credentials/codex';
 import { parseCodexAuth } from './credentials/codex-core';
 
@@ -128,8 +129,9 @@ export function mergeSubscriptionUsage(stored: SubscriptionUsage | null, next: S
  * `served`: the snapshot came from a model answer on this login (the gateway's
  * report), not from the provider's usage endpoint. It then also clears a Claude
  * account's 403 reason (`markClaudeAccountForbidden`) stored before the answer:
- * Anthropic serves the account again. A usage-endpoint read proves nothing about
- * Claude Code access, so it never clears the reason.
+ * Anthropic serves the account again. A ChatGPT account's refused model
+ * (`markCodexAccountModelRefused`) clears the same way. A usage-endpoint read
+ * proves nothing about either, so it never clears the reason.
  */
 export async function recordSubscriptionUsage(secretId: string, accountId: string, usage: SubscriptionUsage, options: { served?: boolean } = {}): Promise<void> {
   const where = and(eq(accountSecretResources.secretId, secretId), eq(accountSecretResources.accountId, accountId));
@@ -147,8 +149,8 @@ export async function recordSubscriptionUsage(secretId: string, accountId: strin
     const stored = storedSubscriptionUsage(row.usage);
     const newer = !(stored && Date.parse(stored.observed_at) > observedAt);
     // An answer observed before the 403 was stored (a request still in flight) clears nothing.
-    const servedAgain = Boolean(options.served) && row.providerId === CLAUDE_AGENT_PROVIDER_ID &&
-      row.verifyStatus === 'invalid' && (!row.verifiedAt || row.verifiedAt.getTime() < observedAt);
+    const refusedEarlier = row.providerId === CLAUDE_AGENT_PROVIDER_ID ? row.verifyStatus === 'invalid' : row.verifyStatus === MODEL_REFUSED;
+    const servedAgain = Boolean(options.served) && refusedEarlier && (!row.verifiedAt || row.verifiedAt.getTime() < observedAt);
     if (!newer && !servedAgain) return;
     await tx.update(accountSecretResources).set({
       ...(newer ? { usage: mergeSubscriptionUsage(stored, usage) } : {}),

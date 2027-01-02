@@ -12,9 +12,9 @@
  * undo them.
  */
 
-import type { MapOptions } from 'maplibre-gl';
+import type { FitBoundsOptions, MapOptions } from 'maplibre-gl';
 import { useIsDark } from '../../../hooks/use-is-dark';
-import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 
 import { MarkdownImage } from '../../unified-markdown';
 import { Button } from '../../../primitives/button';
@@ -151,6 +151,33 @@ function PlaceCard({ place }: { place: MapPlace }) {
   );
 }
 
+/**
+ * Keeps every pin in view when the chat gets narrower or wider (a side panel opens, a window resizes): MapLibre
+ * keeps the center and the zoom, so the outer pins would leave the frame. It stops at the reader's first own move.
+ */
+function KeepInFrame({ bounds, options }: { bounds: [[number, number], [number, number]]; options: FitBoundsOptions }) {
+  const { map } = useMap();
+  const key = JSON.stringify([bounds, options]);
+  useEffect(() => {
+    if (!map) return;
+    const [box, fit] = JSON.parse(key) as [[[number, number], [number, number]], FitBoundsOptions];
+    let moved = false;
+    const onMove = (event: { originalEvent?: unknown }) => {
+      if (event.originalEvent) moved = true;
+    };
+    const onResize = () => {
+      if (!moved) map.fitBounds(box, { ...fit, duration: 0 });
+    };
+    map.on('movestart', onMove);
+    map.on('resize', onResize);
+    return () => {
+      map.off('movestart', onMove);
+      map.off('resize', onResize);
+    };
+  }, [map, key]);
+  return null;
+}
+
 const subscribeNoop = () => () => {};
 
 export default function GenuiMapCanvas({
@@ -198,6 +225,7 @@ export default function GenuiMapCanvas({
       {...canvasOptions(t)}
     >
       <MapControls labels={{ zoomIn: t('zoomIn'), zoomOut: t('zoomOut') }} />
+      {view.bounds ? <KeepInFrame bounds={view.bounds} options={view.fitBoundsOptions} /> : null}
       {route && routeColor ? <MapRoute coordinates={route} color={routeColor} /> : null}
       {places.map((place) => (
         <MapMarker key={place.id} longitude={place.lng} latitude={place.lat} label={place.label}>

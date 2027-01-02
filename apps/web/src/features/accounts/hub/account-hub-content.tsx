@@ -36,17 +36,17 @@ import {
   LinkIcon,
   PencilSimpleIcon as PencilSimple,
   ArrowClockwiseIcon as RefreshCw,
-  PlugsIcon as Unplug,
+  LinkBreakIcon,
   ClockIcon,
 } from '@phosphor-icons/react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUiRouter, useUiSearchParams } from '@kortix/ui/providers/ui-provider';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ConnectingScreen } from '@/components/dashboard/connecting-screen';
 import { AccessHelp } from '@/components/iam/access-help';
-import { WorkspaceAccessRequests } from '@/components/iam/workspace-access-requests';
-import { GrantRequestsSection } from '@kortix/ui/access';
+import { GrantRequestsSection, RequestsInReview } from '@kortix/ui/access';
+import { ProjectListSkeleton } from '@/components/iam/access-projects-tab';
 import { WorkspaceAccessSection } from '@/features/workspace/settings/workspace-access-section';
 import { AddGitHubAccountDialog } from '@kortix/ui/access/iam/add-github-account-dialog';
 import { WorkspaceKeysSection } from '@kortix/ui/customize/settings/tabs/workspace-keys';
@@ -67,6 +67,8 @@ import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import Hint from '@kortix/ui/hint';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import { InlineMeta } from '@kortix/ui/inline-meta';
+import { Github as GitHubMark } from '@kortix/ui/internal/icons/github';
+import { ConnectionState } from '@kortix/ui/customize/sections/view/connection-state';
 import { Input } from '@kortix/ui/input';
 import Loading from '@kortix/ui/loading';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
@@ -238,7 +240,9 @@ export function AccountHubContent({
   const accountQuery = useAccountDetail(accountId);
   const reveal = useLoadReveal(accountQuery.isLoading);
 
-  const membersQuery = useAccountMembers(accountId);
+  // Only starts the read: the Members pane owns the list, and mounts once the
+  // account has loaded. Without this the list would wait for the account.
+  useAccountMembers(accountId);
 
   // Enterprise identity (SSO + SCIM) is gated on the account's plan. The cards
   // render only when the tier carries the entitlement — mirrors the server-side
@@ -312,7 +316,6 @@ export function AccountHubContent({
 
 
   const account = accountQuery.data;
-  const members = membersQuery.data ?? [];
   // The three drill-down params. Each names the entity whose detail panel
   // replaces its tab's list, in the tab's own pane — `AccessProjectsTab`,
   // `GroupsTab` and `MemberAccessPanel` all read their selection from here so
@@ -379,12 +382,6 @@ export function AccountHubContent({
     );
   };
 
-  const invalidateAfterInvite = (accountIdToBust: string) => {
-    void invalidatePermissionProbes(queryClient, { accountId: accountIdToBust });
-    for (const key of ['account-members', 'account-invites', 'account']) {
-      void queryClient.invalidateQueries({ queryKey: [key, accountIdToBust] });
-    }
-  };
   // Invites open as a centered modal, the same shell as the session and
   // space invite dialogs, not in the hub's split sheet.
   const openInvite = (target: AccountDetail) => setInviteDialogTarget(target);
@@ -399,7 +396,7 @@ export function AccountHubContent({
       workspaceId={workspaceId}
       workspaceName={workspaceName ?? inviteDialogTarget.name}
       canGrantAdmin={canUpdateMember}
-      onDone={() => invalidateAfterInvite(inviteDialogTarget.account_id)}
+      onDone={() => invalidateMembership(queryClient, inviteDialogTarget.account_id)}
     />
   ) : (
     // A legacy account that still holds several workspaces keeps the
@@ -413,7 +410,7 @@ export function AccountHubContent({
       mode={{ kind: 'grant' }}
       rbacEnabled={rbacEnabled}
       canManageRoles={canManageRoles}
-      onDone={() => invalidateAfterInvite(inviteDialogTarget.account_id)}
+      onDone={() => invalidateMembership(queryClient, inviteDialogTarget.account_id)}
     />
   );
 
@@ -441,7 +438,7 @@ export function AccountHubContent({
         />
       ) : accountQuery.isLoading ? (
         <div aria-busy>
-          <AccountSectionSkeleton section={activeSection} />
+          {part === 'workspaces' ? <ProjectListSkeleton /> : <AccountSectionSkeleton section={activeSection} />}
         </div>
       ) : account ? (
         /* Keyed remount on section switch, no transition: a settings tab is
@@ -502,38 +499,20 @@ export function AccountHubContent({
             ) : (
               <>
               {workspaceId ? (
-                <GrantRequestsSection
-                  className="mb-8"
-                  workspaceId={workspaceId}
-                  currentUserId={user.id}
-                  personEmail={(userId) => members.find((member) => member.user_id === userId)?.email}
-                  highlightId={pageSearchParams?.get('request')}
-                />
-              ) : null}
-              {workspaceId && account.project_count <= 1 ? (
-                // `empty:hidden`: with no request the wrapper keeps no margin, so the
-                // toolbar sits where Groups and Roles put theirs.
-                <div className="mb-8 empty:hidden">
-                  <WorkspaceAccessRequests
+                <>
+                  <RequestsInReview className="mb-8" workspaceId={workspaceId} />
+                  <GrantRequestsSection
+                    className="mb-8"
+                    ownOnly
                     workspaceId={workspaceId}
-                    canManage={canInviteMember}
-                    onDecided={() => {
-                      for (const key of ['account-members', 'account-invites']) {
-                        void queryClient.invalidateQueries({ queryKey: [key, account.account_id] });
-                      }
-                    }}
+                    currentUserId={user.id}
+                    highlightId={pageSearchParams?.get('request')}
                   />
-                </div>
+                </>
               ) : null}
               <MembersCard
                 workspaceId={account.project_count <= 1 ? workspaceId : undefined}
                 account={account}
-                members={members}
-                isLoading={membersQuery.isLoading}
-                isError={membersQuery.isError}
-                error={membersQuery.error as Error | null}
-                onRetry={() => membersQuery.refetch()}
-                queryClient={queryClient}
                 currentUserId={user.id}
                 canInvite={canInviteMember}
                 canRemove={canRemoveMember}
@@ -670,7 +649,7 @@ export function AccountHubContent({
               (`can_manage_principals`). A person's personal keys (bound to no
               workspace) stay in Preferences › Personal keys. */}
           {activeSection === 'tokens' && sectionVisible.tokens && part === 'oauth' ? (
-            // OAuth apps as a tab of Keys and secrets: the page header names them.
+            // OAuth apps as a tab of API keys: the page header names them.
             canCreateToken === true ? <OAuthAppsCard accountId={account.account_id} canManage heading={false} /> : null
           ) : null}
           {activeSection === 'tokens' && sectionVisible.tokens && part !== 'oauth' ? (
@@ -819,7 +798,6 @@ function GitHubConnectionCard({
             </Hint>
           </span>
         }
-        description={tI18nComplete.raw('text5122d0f1db23')}
         action={
           <Button
             type="button"
@@ -852,9 +830,11 @@ function GitHubConnectionCard({
           {installations.map((installation) => {
             const contents = installation.permissions?.contents;
             const contentsPermission =
-              typeof contents === 'string' && contents
-                ? tI18nComplete('text65ef045d1ffa', { value0: contents })
-                : null;
+              contents === 'write'
+                ? tI18nComplete.raw('text5abe9e1fbc5b')
+                : contents === 'read'
+                  ? tI18nComplete.raw('text151dc282a69e')
+                  : null;
             const repoSelection =
               installation.repository_selection === 'selected'
                 ? tI18nComplete.raw('texte0a8d25fe959')
@@ -865,17 +845,26 @@ function GitHubConnectionCard({
             return (
               <li
                 key={installationId || installation.owner_login || 'github'}
-                className="flex items-center gap-3 px-4 py-3"
+                className="flex flex-wrap items-center gap-3 px-4 py-3"
               >
-                <EntityAvatar icon={Github} size="md" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-foreground truncate text-sm font-medium">
-                      {installation.owner_login ?? tI18nComplete.raw('texte53bb01e5503')}
-                    </span>
-                    <Badge variant="success" size="sm">
-                      {tI18nComplete.raw('text22965568d22a')}
-                    </Badge>
+                <span className="bg-muted text-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+                  <GitHubMark className="size-5" />
+                </span>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {installation.owner_login ? (
+                      <a
+                        href={`https://github.com/${encodeURIComponent(installation.owner_login)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="truncate rounded-sm text-sm font-medium underline-offset-4 hover:underline"
+                      >
+                        @{installation.owner_login}
+                      </a>
+                    ) : (
+                      <span className="truncate text-sm font-medium">{tI18nComplete.raw('texte53bb01e5503')}</span>
+                    )}
+                    <ConnectionState tone="connected">{tI18nComplete.raw('text22965568d22a')}</ConnectionState>
                   </div>
                   <span className="text-muted-foreground text-xs">
                     <InlineMeta>
@@ -885,7 +874,8 @@ function GitHubConnectionCard({
                     </InlineMeta>
                   </span>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                {/* On a phone the actions take their own line, under the name. */}
+                <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:pl-12">
                   {installation.installation_url ? (
                     <Button asChild variant="ghost" className="gap-1.5">
                       <a
@@ -893,15 +883,15 @@ function GitHubConnectionCard({
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        <ExternalLink className="size-3.5" />
                         {tI18nComplete.raw('text6defafa2caa6')}
+                        <ExternalLink />
                       </a>
                     </Button>
                   ) : null}
                   {canManage && installationId ? (
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       className="gap-1.5"
                       onClick={() =>
                         setDisconnectTarget({
@@ -910,7 +900,7 @@ function GitHubConnectionCard({
                         })
                       }
                     >
-                      <Unplug className="size-3.5" />
+                      <LinkBreakIcon />
                       {tI18nComplete.raw('textacfc5be785a9')}
                     </Button>
                   ) : null}
@@ -982,15 +972,21 @@ function roleTone(value: RoleValue): RoleTone {
 // `BulkSetRoleDialog`, `RoleBadge`, the `DropdownMenuRadioGroup` role changer
 // and its "Change role" confirm, and the `MEMBER_ROW` class copy.
 
+/** Refreshes everything a membership, role or invite change moves. */
+function invalidateMembership(queryClient: QueryClient, accountId: string) {
+  // Membership, roles and invites all move verdicts. Probes are cached 5
+  // minutes, so a change that is not busted here renders as stale access.
+  void invalidatePermissionProbes(queryClient, { accountId });
+  for (const key of ['account-members', 'account-invites', 'account']) {
+    void queryClient.invalidateQueries({ queryKey: [key, accountId] });
+  }
+}
+
+const NO_MEMBERS: AccountMember[] = [];
+
 function MembersCard({
   workspaceId,
   account,
-  members,
-  isLoading,
-  isError,
-  error,
-  onRetry,
-  queryClient,
   currentUserId,
   canInvite,
   canRemove,
@@ -1008,12 +1004,6 @@ function MembersCard({
    *  `PATCH /v1/workspaces/:id/members/:userId`. */
   workspaceId?: string;
   account: AccountDetail;
-  members: AccountMember[];
-  isLoading: boolean;
-  isError: boolean;
-  error: Error | null;
-  onRetry: () => void;
-  queryClient: ReturnType<typeof useQueryClient>;
   currentUserId: string;
   canInvite: boolean;
   canRemove: boolean;
@@ -1041,6 +1031,8 @@ function MembersCard({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tWorkspaceRoles = useTranslations('workspaces.roles');
+  const queryClient = useQueryClient();
+  const { data: members = NO_MEMBERS, isLoading, isError, error, refetch } = useAccountMembers(account.account_id);
   // Set rather than scalar so multiple per-row mutations (remove + role
   // change on different rows) can fly in parallel without their spinners
   // hopping between rows. Helpers below add/remove on mutate/settle.
@@ -1127,20 +1119,7 @@ function MembersCard({
     });
   }, [members, search, roleFilter]);
 
-  const invalidateMembers = () => {
-    // Membership, roles and invites all move verdicts. Probes are cached 5
-    // minutes, so a change that is not busted here renders as stale access.
-    void invalidatePermissionProbes(queryClient, { accountId: account.account_id });
-    queryClient.invalidateQueries({
-      queryKey: ['account-members', account.account_id],
-    });
-    queryClient.invalidateQueries({
-      queryKey: ['account-invites', account.account_id],
-    });
-    queryClient.invalidateQueries({
-      queryKey: ['account', account.account_id],
-    });
-  };
+  const invalidateMembers = () => invalidateMembership(queryClient, account.account_id);
 
   const removeMutation = useMutation({
     mutationFn: (userId: string) => removeAccountMember(account.account_id, userId),
@@ -1218,6 +1197,14 @@ function MembersCard({
     [bulkEligible, effectiveSelectedIds],
   );
 
+  // Every bulk action settles here. Partial failure keeps exactly the failed
+  // rows selected so a retry re-runs only those.
+  function completeBulk({ failedPrincipalIds }: { failedPrincipalIds: string[] }) {
+    invalidateMembers();
+    setSelectedIds(new Set(failedPrincipalIds));
+    if (failedPrincipalIds.length === 0) setBulkDialog(null);
+  }
+
   // Bulk remove — the existing per-user endpoint fanned out with
   // Promise.allSettled so a single failure doesn't block the others. On any
   // failure we:
@@ -1225,9 +1212,6 @@ function MembersCard({
   //      doing bulk ops are likely to have devtools open.
   //   2. surface the FIRST failure reason inline in the toast so the
   //      user sees at least one actionable hint without expanding it.
-  //   3. preserve the failed selection so they can retry only those rows.
-  // `AccessDialog`'s bulk-role mode applies the same rule through
-  // `onDone.failedPrincipalIds`.
   async function bulkRun(
     label: string,
     runOne: (userId: string) => Promise<unknown>,
@@ -1244,7 +1228,6 @@ function MembersCard({
     } finally {
       setBulkBusy(false);
     }
-    invalidateMembers();
 
     const failures: { userId: string; email: string; reason: string }[] = [];
     results.forEach((r, i) => {
@@ -1262,10 +1245,9 @@ function MembersCard({
       }
     });
 
+    completeBulk({ failedPrincipalIds: failures.map((f) => f.userId) });
     if (failures.length === 0) {
       successToast(tI18nComplete('text540afa4c53ff', { label, count: ids.length }));
-      clearSelection();
-      setBulkDialog(null);
       return;
     }
 
@@ -1289,10 +1271,6 @@ function MembersCard({
         value5: tail,
       }),
     );
-    // Drop succeeded rows from the selection so a retry only re-runs
-    // the ones that failed.
-    const failedIds = new Set(failures.map((f) => f.userId));
-    setSelectedIds(failedIds);
   }
 
   // The selection model: once anything is ticked, every row shows its
@@ -1335,7 +1313,7 @@ function MembersCard({
           title={tI18nComplete.raw('texte0447514873e')}
           description={error?.message}
           action={
-            <Button variant="outline" onClick={onRetry}>
+            <Button variant="outline" onClick={() => refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -1597,13 +1575,7 @@ function MembersCard({
         mode={{ kind: 'bulk-role', principals: bulkPrincipals }}
         rbacEnabled={rbacEnabled}
         canManageRoles={canManageRoles}
-        onDone={({ failedPrincipalIds }) => {
-          invalidateMembers();
-          // Partial failure keeps exactly the failed rows selected so a
-          // retry re-runs only those.
-          setSelectedIds(new Set(failedPrincipalIds));
-          if (failedPrincipalIds.length === 0) setBulkDialog(null);
-        }}
+        onDone={completeBulk}
       />
 
       {/* Bulk "Add to group" — one `addGroupMembers` call for every selected
@@ -1617,11 +1589,7 @@ function MembersCard({
         accountName={account.name}
         scope={{ kind: 'account' }}
         mode={{ kind: 'bulk-group', principals: bulkPrincipals }}
-        onDone={({ failedPrincipalIds }) => {
-          invalidateMembers();
-          setSelectedIds(new Set(failedPrincipalIds));
-          if (failedPrincipalIds.length === 0) setBulkDialog(null);
-        }}
+        onDone={completeBulk}
       />
 
       <ConfirmDialog

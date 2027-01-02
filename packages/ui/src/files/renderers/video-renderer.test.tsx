@@ -1,9 +1,12 @@
 import { PreviewFitProvider } from '../viewer/preview-fit';
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, jest, test } from 'bun:test';
+import { Window } from 'happy-dom';
 import { IntlTestProvider } from '../../test-utils/intl';
 import type { ReactNode } from 'react';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { VideoRenderer, requestVideoFullscreen } from './video-renderer';
+import { VIDEO_STALL_MS, VideoRenderer, requestVideoFullscreen } from './video-renderer';
 
 // VideoRenderer calls `useTranslations('hardcodedUi')` unconditionally for
 // its error copy (see show-tool.test.tsx for the same requirement), so it
@@ -56,5 +59,98 @@ describe('video fullscreen on browsers without the standard API', () => {
       },
     });
     expect(calls).toBe(1);
+  });
+
+  test('an iPhone sends the video itself full screen', async () => {
+    let calls = 0;
+    await requestVideoFullscreen({}, { webkitEnterFullscreen: () => { calls++; } });
+    expect(calls).toBe(1);
+  });
+});
+
+describe('a request that hangs fires no media event (KRTX-6340)', () => {
+  const win = new Window();
+  const globals: Record<string, unknown> = { window: win, document: win.document, HTMLElement: win.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
+  const saved = new Map(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  let root: Root;
+  let container: HTMLElement;
+
+  async function open(networkState: number, onError?: () => void) {
+    for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+    jest.useFakeTimers();
+    container = document.createElement('div');
+    root = createRoot(container);
+    await act(async () => root.render(withIntl(<VideoRenderer url="/clip.mp4" onError={onError} />)));
+    const video = container.querySelector('video');
+    if (video) Object.defineProperties(video, { networkState: { value: networkState }, NETWORK_IDLE: { value: 1 } });
+    return video;
+  }
+  const pass = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    jest.useRealTimers();
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  });
+
+  test('no data for the whole wait is a failure, reported once; arriving data starts the wait over', async () => {
+    let failures = 0;
+    const video = await open(2, () => { failures++; });
+    await pass(VIDEO_STALL_MS - 1);
+    const progress = document.createEvent('Event');
+    progress.initEvent('progress');
+    video?.dispatchEvent(progress);
+    await pass(VIDEO_STALL_MS - 1);
+    expect(failures).toBe(0);
+    await pass(1);
+    expect(failures).toBe(1);
+  });
+
+  test('without an owner for the failure, the player shows its own error in place of the spinner', async () => {
+    await open(2);
+    await pass(VIDEO_STALL_MS);
+    expect(container.querySelector('video')).toBeNull();
+    expect(container.textContent).toContain('Failed to load video');
+  });
+
+  test('a browser that waits for Play before it downloads gets the Play button, not an error', async () => {
+    let failures = 0;
+    await open(1, () => { failures++; });
+    await pass(VIDEO_STALL_MS);
+    expect(failures).toBe(0);
+    expect(container.querySelector('video')).not.toBeNull();
+  });
+
+  const named = (label: string) => container.querySelector(`button[aria-label="${label}"]`);
+  const key = (on: Element | null, name: string) =>
+    act(async () => { on?.dispatchEvent(new win.KeyboardEvent('keydown', { key: name, bubbles: true }) as unknown as Event); });
+
+  test('the keys of the player move the video and its sound, and go no further', async () => {
+    const video = await open(1);
+    document.body.appendChild(container);
+    if (!video) throw new Error('No video');
+    Object.defineProperties(video, { duration: { value: 30 }, videoWidth: { value: 16 }, videoHeight: { value: 9 } });
+    await act(async () => { video.dispatchEvent(new win.Event('loadedmetadata') as unknown as Event); });
+    let passed = 0;
+    container.addEventListener('keydown', () => { passed++; });
+    await key(video, 'ArrowRight');
+    expect(video.currentTime).toBe(5);
+    await key(video, 'ArrowLeft');
+    await key(video, 'ArrowLeft');
+    expect(video.currentTime).toBe(0);
+    await key(video, 'm');
+    expect(video.muted).toBe(true);
+    expect(passed).toBe(0);
+    await key(video, 'z');
+    expect(passed).toBe(1);
+  });
+
+  test('every control has a name, and restart and info are gone', async () => {
+    await open(1);
+    expect(['Play', 'Mute', 'Full screen'].map((label) => !!named(label))).toEqual([true, true, true]);
+    expect(container.querySelectorAll('button')).toHaveLength(3);
   });
 });

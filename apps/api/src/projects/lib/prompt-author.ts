@@ -15,7 +15,7 @@ import { resolveUserIdentities } from './user-identity';
  * The person who wrote an inbox row's prompt, by the rule
  * `sessionMessageAuthors` attributes messages with: a row of the prompt route
  * (`clientMessageId`) is its authenticated sender's, unless an agent session
- * sent it (`authorSessionId`). Null for every other row: a trigger, a channel
+ * sent or edited it (`authorSessionId`). Null for every other row: a trigger, a channel
  * relay or a platform notice names its source in its own text.
  */
 export function inboxPromptPersonId(row: { actorUserId: string | null; payload: unknown }): string | null {

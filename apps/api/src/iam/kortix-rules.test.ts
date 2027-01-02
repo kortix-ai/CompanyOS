@@ -281,7 +281,7 @@ describe('the agent boundary: a write that names an agent is decided by whose it
   });
 
   test('the agent\'s own settings: Configure itself, Configure other agents, one agent by name', () => {
-    expect(decide(['worker'], [{ match: '@self', action: 'block' }])).toEqual({ action: 'block', source: 'boundary' });
+    expect(decide(['worker'], [{ match: '@self', action: 'block' }])).toEqual({ action: 'block', source: 'boundary', ruled: true });
     expect(decide(['sales'], [{ match: '@agents', action: 'always_run' }]).action).toBe('always_run');
     expect(decide(['sales'], [{ match: '@agents', action: 'block' }, { match: '@agents.sales', action: 'always_run' }]).action).toBe('always_run');
     expect(decide(['support'], [{ match: '@agents', action: 'block' }, { match: '@agents.sales', action: 'always_run' }]).action).toBe('block');
@@ -316,7 +316,7 @@ describe('the call boundary: which agents an agent may start, prompt or wake', (
   });
 
   test('Call other agents, one agent by name: the agent by name decides first', () => {
-    expect(decide(['sales'], [{ match: '@call', action: 'block' }])).toEqual({ action: 'block', source: 'boundary' });
+    expect(decide(['sales'], [{ match: '@call', action: 'block' }])).toEqual({ action: 'block', source: 'boundary', ruled: true });
     expect(decide(['sales'], [{ match: '@call', action: 'require_approval' }]).action).toBe('require_approval');
     expect(decide(['sales'], [{ match: '@call', action: 'block' }, { match: '@call.sales', action: 'always_run' }]).action).toBe('always_run');
     expect(decide(['support'], [{ match: '@call', action: 'block' }, { match: '@call.sales', action: 'always_run' }]).action).toBe('block');

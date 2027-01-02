@@ -203,6 +203,9 @@ export const qk = {
     /** `listNotifications({ limit })` — the newest page. The page size changes the response. */
     inbox: (userId: string | null | undefined, limit: number) =>
       [...qk.notifications.scope(), userId ?? 'anonymous', 'inbox', limit] as const,
+    /** `useNotificationPages`: the whole inbox, one page after another. */
+    pages: (userId: string | null | undefined) =>
+      [...qk.notifications.scope(), userId ?? 'anonymous', 'pages'] as const,
     /** `getNotificationPreferences()`. */
     preferences: (userId: string | null | undefined) =>
       [...qk.notifications.scope(), userId ?? 'anonymous', 'preferences'] as const,
@@ -310,6 +313,7 @@ export const qk = {
         query.kind ?? 'all',
         query.sessionId ?? 'all',
         query.limit ?? 'default',
+        ...(query.agent ? (['agent', query.agent] as const) : []),
       ] as const,
 
     /**
@@ -358,6 +362,8 @@ export const qk = {
     configVersion: (id: string, versionId: string) => [...qk.project.configVersions(id), 'version', versionId] as const,
     /** The git export of the config (`/config/export`), a sibling of `configVersions`. */
     configExport: (id: string) => [...qk.project.scope(id), 'config-export'] as const,
+    /** GitHub sync (`/git/sync`). */
+    gitSync: (id: string) => [...qk.project.scope(id), 'git-sync'] as const,
     /**
      * `getProjectModelPicker`, `GET /projects/:id/model-picker` — the compact,
      * connection-aware model catalog. LIVE: `useProjectModels` (`use-project-

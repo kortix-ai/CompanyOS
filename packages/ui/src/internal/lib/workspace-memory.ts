@@ -28,7 +28,7 @@ export function resolveWorkspaceMemory(
   return { page: volume ? 'memory' : 'unavailable', search: chat || volume, row: volume };
 }
 
-/** One read of the project row for every workspace memory surface: the page, its sidebar row and the palette search. */
+/** @deprecated Use the Files surface. Kept for hosts with legacy navigation. */
 export function useWorkspaceMemory(projectId: string | null | undefined): WorkspaceMemoryAccess {
   const { flags, isLoading } = useFeatureFlags(projectId);
   return resolveWorkspaceMemory(flags, isLoading);

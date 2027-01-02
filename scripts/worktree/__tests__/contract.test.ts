@@ -93,7 +93,7 @@ describe('dependency contract — every external binary the worktree spawns is d
     // as ENOENT and `listenPorts` can fall back to the recorded status.
     // `umount` and `sudo -n` release a bind mount before a checkout is removed
     // (lib/mounts.ts); without them the mount stays and the removal says so.
-    const allowed = new Set([...depBins, 'bash', 'git', 'node', 'ps', 'lsof', 'stripe', 'cloudflared', 'dotenvx', 'find', 'du', 'df', 'gh', 'umount', 'sudo']);
+    const allowed = new Set([...depBins, 'bash', 'git', 'node', 'ps', 'lsof', 'stripe', 'cloudflared', 'dotenvx', 'find', 'du', 'df', 'gh', 'umount', 'sudo', 'sysctl']);
     const spawned = new Set(
       [...libSrc.matchAll(/(?:run|sh|spawn)\(\s*\[\s*'([a-z][a-z0-9-]*)'/g)].map((m) => m[1]),
     );

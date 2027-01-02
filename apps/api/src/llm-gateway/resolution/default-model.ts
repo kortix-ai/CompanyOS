@@ -71,7 +71,7 @@ async function cachedAccountDefaults(accountId: string, projectId?: string): Pro
 // `chooseEffectiveAgent` precedence the channel-bindings/Slack surfaces
 // already use) so the pin applies to the sessions that actually run it, even
 // when the session row itself still says 'default'.
-async function cachedSessionAgent(sessionId: string): Promise<string | null> {
+export async function agentNameOfSession(sessionId: string): Promise<string | null> {
   const cached = sessionAgentCache.get(sessionId);
   if (cached && cached.expiresAt > Date.now()) return cached.agentName;
   const ctx = await getSessionAgentContext(sessionId);
@@ -250,7 +250,7 @@ export async function resolveDefaultModelForPrincipal(
 
   let agentName: string | null = null;
   if (hasAgentDefaults && principal.sessionId) {
-    agentName = await cachedSessionAgent(principal.sessionId);
+    agentName = await agentNameOfSession(principal.sessionId);
   }
 
   const chosen = chooseDefaultModel({

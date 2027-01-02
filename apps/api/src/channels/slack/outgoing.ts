@@ -156,6 +156,11 @@ export function withoutSlackBlocks(
  */
 export function shapeSlackPostArgs(actionPath: string, args: Record<string, unknown>): Record<string, unknown> {
   if (!SHAPED_ACTIONS.has(actionPath) || !args || typeof args !== 'object') return args;
+  // A null `reply_broadcast` means "not set": Slack never receives a JSON null for it.
+  if (actionPath === 'send_message' && args.reply_broadcast === null) {
+    const { reply_broadcast: _unset, ...rest } = args;
+    args = rest;
+  }
   try {
     return actionPath === 'update_message' ? shapeEdit(args) : shape(args);
   } catch {

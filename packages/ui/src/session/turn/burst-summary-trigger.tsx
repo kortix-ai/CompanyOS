@@ -16,6 +16,8 @@ const CARET_SCOPE = {
   work: 'group-hover/work:text-foreground group-data-[state=open]/work:rotate-90',
 } as const;
 
+const SUMMARY_LINE = 'text-muted-foreground flex w-full items-center gap-2 text-left text-sm';
+
 export function BurstSummaryTrigger({
   bare,
   running,
@@ -52,9 +54,8 @@ export function BurstSummaryTrigger({
         ) : (
           <div
             className={cn(
-              'text-muted-foreground hover:text-foreground',
-              'flex w-full cursor-pointer items-center gap-2',
-              'text-left text-sm transition-colors',
+              SUMMARY_LINE,
+              'hover:text-foreground cursor-pointer transition-colors',
             )}
           >
             {/* Shimmer while the burst works, which is how every row inside it
@@ -99,6 +100,17 @@ export function BurstSummaryTrigger({
         )}
       </DisclosureTrigger>
     </>
+  );
+}
+
+/** Same footprint and clock as the live burst that will take over this position. */
+export function TurnWorkingRow({ sessionId, label, startedAt }: { sessionId: string; label: string; startedAt: number | null }) {
+  return (
+    <div data-testid="session-working-row" className={SUMMARY_LINE}>
+      <SessionDotMatrix sessionId={sessionId} size={14} className="shrink-0" />
+      <span role="status" className="min-w-0 truncate">{label}</span>
+      {startedAt !== null ? <LiveElapsed startedAt={startedAt} /> : null}
+    </div>
   );
 }
 

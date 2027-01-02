@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 /**
  * The ⋯ trigger and popover that expose a completed turn's numbers — when it
  * finished, how long it took, what it cost, how many tokens it burned.
@@ -48,6 +48,7 @@ export function SessionTurnMeta({
   className?: string;
 }): React.ReactElement | null {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState<number | null>(null);
 
@@ -70,8 +71,8 @@ export function SessionTurnMeta({
   // so the fallback below stands in for a clock read that hasn't happened.
   const rows = useMemo(
     () =>
-      sessionTurnMetaRows({ endedAt, now: now ?? endedAt ?? 0, durationMs, cost, served }, tI18nComplete),
-    [endedAt, now, durationMs, cost, served, tI18nComplete],
+      sessionTurnMetaRows({ endedAt, now: now ?? endedAt ?? 0, durationMs, cost, served }, tI18nComplete, locale),
+    [endedAt, now, durationMs, cost, served, tI18nComplete, locale],
   );
 
   // A ⋯ that opens onto an empty panel is worse than no ⋯ at all.

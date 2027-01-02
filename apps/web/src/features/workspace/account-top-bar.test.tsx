@@ -36,8 +36,7 @@ describe('AccountTopBar menu rows', () => {
    * `useSettingsPanelStore.openSettings()` would set state with no subscriber
    * and the click would be swallowed — the exact dead-store bug
    * `features/layout/user-menu.tsx` documents for its own rows. `/settings/<tab>`
-   * is the account-scoped route that mounts the panel itself, so the row
-   * navigates to it.
+   * picks the workspace and forwards to its settings page, so the row links to it.
    */
   test('the menu holds a Settings row that navigates to /settings/profile', async () => {
     const code = await readSource(BAR_SOURCE);
@@ -47,10 +46,8 @@ describe('AccountTopBar menu rows', () => {
   });
 
   /**
-   * Every tab the rows build a URL from must be a segment
-   * `app/[locale]/(app)/settings/[tab]/page.tsx` accepts, or the route silently
-   * falls back to `STANDALONE_DEFAULT_SETTINGS_TAB` and the row opens a
-   * different tab than it names (the same guard `user-menu.test.tsx` runs).
+   * Every tab the rows build a URL from must be a segment `/settings/<tab>`
+   * knows, or it forwards to Profile and the row opens a different tab than it names (the same guard `user-menu.test.tsx` runs).
    */
   test('the tab the rows navigate to is a real /settings segment', async () => {
     const code = await readSource(BAR_SOURCE);

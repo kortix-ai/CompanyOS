@@ -47,6 +47,9 @@ let operator: Awaited<ReturnType<typeof browserSession>>;
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-path-access-resource-files');
   fake.install();
+  // The switch copies the files that are no config to `/Project`.
+  fake.opensDrives = true;
+  fake.storesDriveWrites = true;
   config.KORTIX_CONFIG_VOLUMES = '';
   config.KORTIX_PATH_ACCESS = '';
   await allowConfigGrants();

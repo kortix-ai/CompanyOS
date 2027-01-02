@@ -8,6 +8,7 @@ import {
   extractKortixSystemMessages,
   kortixSystemElements,
   stripKortixSystemTags,
+  withoutReviewMark,
 } from './kortix-system-tags';
 
 // Each function here used a regex that was quadratic or cubic in the message.
@@ -114,6 +115,12 @@ describe('kortixSystemElements', () => {
       { type: 'cr-expired', source: 'kortix-change-requests', label: 'CR #7 "Fix" was closed: no activity for 7 days.' },
     ]);
   });
+});
+
+test('a reviewer’s answer reads as the sentence, without the agent’s marker and block', () => {
+  const text = '[Review] Approved: Launch page (version 2).\n\n<kortix_system type="session-context" source="kortix-review">\n{"revision":2}\n</kortix_system>';
+  expect(withoutReviewMark(stripKortixSystemTags(text))).toBe('Approved: Launch page (version 2).');
+  expect(withoutReviewMark('Please [Review] this')).toBe('Please [Review] this');
 });
 
 describe('no message can freeze the tab that parses it', () => {

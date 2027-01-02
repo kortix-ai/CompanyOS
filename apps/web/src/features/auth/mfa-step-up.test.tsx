@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { createElement } from 'react';
+import { afterEach, beforeEach, describe, expect, jest, mock, test } from 'bun:test';
+import { createElement, Fragment, lazy, Suspense } from 'react';
 import { act, create } from 'react-test-renderer';
 
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
@@ -11,8 +11,9 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, con
  * - `MfaGate` — mounted in the `(app)` shell. An aal1 session with a verified
  *   TOTP factor gets the challenge INSTEAD of the app; nothing of the app
  *   renders or fetches until the code verifies.
- * - `MfaStepUpProvider` — the existing per-action step-up dialog, unchanged:
- *   it opens on `kortix:mfa-required` and stays dismissible.
+ * - `MfaStepUpPrompt` — the per-action step-up dialog, mounted here as the root
+ *   layout mounts it (`SecurityPromptHosts`): it loads and opens on
+ *   `kortix:mfa-required` and stays dismissible.
  * - `requestMfaStepUp` — the shared "run now, or after the code verifies"
  *   helper the Security tab uses for remove-factor / sign-out-other-devices.
  *
@@ -22,7 +23,7 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, con
  */
 
 // ─── Holders ────────────────────────────────────────────────────────────────
-let authState: { session: unknown; user: unknown; isLoading: boolean };
+let authState: { bootstrapError?: Error; session: unknown; user: unknown; isLoading: boolean };
 let session: unknown;
 let user: { created_at?: string; factors?: Array<Record<string, unknown>> } | null;
 let aal: {
@@ -51,12 +52,15 @@ mock.module('@/lib/supabase/client', () => ({
 }));
 
 // The verify runs server-side (POST /api/auth/mfa-verify): the aal2 session
-// lands in the HttpOnly cookie, never in this page.
+// lands in the HttpOnly cookie, never in this page. The route refuses a wrong
+// code with 422, which the real client throws as an `AuthRouteError`.
+const { AuthRouteError } = await import('@/lib/auth/session-api');
 mock.module('@/lib/auth/session-api', () => ({
+  AuthRouteError,
   verifyMfaCode: async (args: { factorId: string; code: string }) => {
     challengeAndVerifyCalls.push(args);
     if (verifyHang) await verifyHang;
-    if (challengeAndVerifyResponse.error) throw new Error(challengeAndVerifyResponse.error.message);
+    if (challengeAndVerifyResponse.error) throw new AuthRouteError(challengeAndVerifyResponse.error.message, 422);
     // The server upgrades the session BEFORE it answers, so the onSuccess
     // refetch of the AAL answer must see aal2 here.
     aal = { data: { currentLevel: 'aal2', nextLevel: 'aal2' }, error: null };
@@ -111,6 +115,7 @@ const toasts: string[] = [];
 const uiToastMock = () => ({
   successToast: (message: string) => toasts.push(`success:${message}`),
   errorToast: (message: string) => toasts.push(`error:${message}`),
+  warningToast: (message: string) => toasts.push(`warning:${message}`),
 });
 mock.module('@kortix/ui/toast', uiToastMock);
 
@@ -169,8 +174,21 @@ mock.module('@phosphor-icons/react', () => ({
   ShieldWarningIcon: host('svg'),
 }));
 
-const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
-const { MfaStepUpProvider, MfaGate, requestMfaStepUp } = await import('./mfa-step-up');
+// The app's provider wires the SDK on mount; these tests need only its QueryClient.
+mock.module('@/lib/kortix-config', () => ({ ensureKortixConfigured: () => {} }));
+
+// `next/dynamic` outside Next is its server build, which never loads: the same lazy import, client-side.
+mock.module('next/dynamic', () => ({
+  default: (load: () => Promise<React.ComponentType>) => {
+    const Loaded = lazy(async () => ({ default: await load() }));
+    return () => createElement(Suspense, { fallback: null }, createElement(Loaded));
+  },
+}));
+
+const { QueryClient, QueryClientProvider, useMutation } = await import('@tanstack/react-query');
+const { ReactQueryProvider } = await import('@/app/react-query-provider');
+const { MfaGate, requestMfaStepUp } = await import('./mfa-step-up');
+const { SecurityPromptHosts } = await import('./security-prompt-hosts');
 const { clearPendingMfaAction } = await import('@kortix/ui/internal/auth/mfa-pending-action');
 
 // ─── Render helpers ─────────────────────────────────────────────────────────
@@ -287,6 +305,13 @@ beforeEach(() => {
 
 // ─── MfaGate ────────────────────────────────────────────────────────────────
 describe('MfaGate', () => {
+  test('a failed session check keeps the retry screen in place of protected content', async () => {
+    authState = { session: null, user: null, isLoading: false, bootstrapError: new Error('Session check failed') };
+    const root = await mount(createElement(MfaGate, null, APP));
+    expect(serialize(root)).toContain('Session check failed');
+    expect(serialize(root)).not.toContain('APP CONTENT');
+  });
+
   test('an aal1 session with a verified TOTP factor gets the challenge instead of the app', async () => {
     verifiedTotpAal();
     const root = await mount(createElement(MfaGate, null, APP));
@@ -455,13 +480,105 @@ describe('MfaGate', () => {
   });
 });
 
-// ─── MfaStepUpProvider (the per-action step-up, behavior unchanged) ─────────
-describe('MfaStepUpProvider', () => {
+// ─── Under the app's QueryClient ────────────────────────────────────────────
+// KRTX-5811: the app's default mutation `onError` toasts every failed mutation
+// ("Failed to perform action: …"). A wrong code added that toast on top of the
+// inline error. The real `ReactQueryProvider` runs here, so its default
+// `onError` is the one under test.
+// KRTX-5812: the QueryClient sends a failed mutation once more unless it failed
+// with a 4xx (`lib/query-retry.ts`). A wrong code is final: sent again, it
+// counts a second attempt against the verify rate limit and the inline error
+// waits for the retry.
+describe('MfaGate under the app QueryClient', () => {
+  // The provider retries a plain Error once, after a 1 s delay: a fake clock
+  // runs that retry without sleeping.
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  /** Run `ms` of the fake clock in 10 ms steps, flushing React between them. */
+  async function tick(ms = 5_000): Promise<void> {
+    for (let elapsed = 0; elapsed < ms; elapsed += 10) {
+      await act(async () => {
+        jest.advanceTimersByTime(10);
+      });
+    }
+  }
+
+  test('a wrong code shows only the inline error; another failed mutation still toasts', async () => {
+    verifiedTotpAal();
+    challengeAndVerifyResponse = { data: null, error: { message: 'Invalid TOTP code entered' } };
+    let failOther = () => {};
+    function OtherMutation() {
+      const other = useMutation({
+        mutationFn: async () => {
+          throw new Error('rename refused');
+        },
+      });
+      failOther = () => other.mutate();
+      return null;
+    }
+    let root: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      root = create(
+        createElement(ReactQueryProvider, null, createElement(OtherMutation), createElement(MfaGate, null, APP)),
+      );
+    });
+    await tick();
+    const code = input(root);
+    if (!code) throw new Error('no code input');
+    await act(async () => {
+      (code.props?.onChange as (e: { target: { value: string } }) => void)({ target: { value: '111111' } });
+    });
+    const verify = buttons(root).find((b) => textOf(b.props?.children).endsWith('Verify'));
+    if (!verify) throw new Error('no Verify button');
+    await act(async () => {
+      (verify.props?.onClick as () => void)();
+    });
+    await tick();
+
+    expect(serialize(root)).toContain('That code did not work.');
+    expect(toasts).toEqual([]);
+
+    await act(async () => failOther());
+    await tick();
+    expect(toasts).toEqual(['error:Failed to perform action: rename refused']);
+  });
+
+  test('a wrong code reaches the verify route once and shows the inline error without a retry wait', async () => {
+    verifiedTotpAal();
+    challengeAndVerifyResponse = { data: null, error: { message: 'Invalid TOTP code entered' } };
+    let root: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      root = create(createElement(ReactQueryProvider, null, createElement(MfaGate, null, APP)));
+    });
+    await tick(100);
+    const code = input(root);
+    if (!code) throw new Error('no code input');
+    await act(async () => {
+      (code.props?.onChange as (e: { target: { value: string } }) => void)({ target: { value: '111111' } });
+    });
+    const verify = buttons(root).find((b) => textOf(b.props?.children).endsWith('Verify'));
+    if (!verify) throw new Error('no Verify button');
+    await act(async () => {
+      (verify.props?.onClick as () => void)();
+    });
+    // Well inside the 1 s mutation retry delay.
+    await tick(100);
+    expect(serialize(root)).toContain('That code did not work.');
+    expect(challengeAndVerifyCalls).toEqual([{ factorId: 'f-totp', code: '111111' }]);
+
+    // Past every retry delay: still one call.
+    await tick(3_000);
+    expect(challengeAndVerifyCalls).toHaveLength(1);
+  });
+});
+
+// ─── MfaStepUpPrompt (the per-action step-up) ───────────────────────────────
+describe('MfaStepUpPrompt', () => {
   test('opens the dismissible dialog on kortix:mfa-required and keeps the app rendered', async () => {
     session = { access_token: 't' };
     user = { created_at: '2020-01-01T00:00:00.000Z', factors: [{ id: 'f-totp', factor_type: 'totp', status: 'verified' }] };
     aal = { data: { currentLevel: 'aal1', nextLevel: 'aal2' }, error: null };
-    const root = await mount(createElement(MfaStepUpProvider, null, APP));
+    const root = await mount(createElement(Fragment, null, APP, createElement(SecurityPromptHosts)));
 
     expect(serialize(root)).toContain('APP CONTENT');
     expect(input(root)).toBeUndefined();
@@ -480,7 +597,7 @@ describe('MfaStepUpProvider', () => {
     session = { access_token: 't' };
     user = { created_at: '2020-01-01T00:00:00.000Z', factors: [{ id: 'f-totp', factor_type: 'totp', status: 'verified' }] };
     aal = { data: { currentLevel: 'aal1', nextLevel: 'aal2' }, error: null };
-    const root = await mount(createElement(MfaStepUpProvider, null, APP));
+    const root = await mount(createElement(Fragment, null, APP, createElement(SecurityPromptHosts)));
     await act(async () => {
       window.dispatchEvent(new CustomEvent('kortix:mfa-required'));
     });
@@ -495,15 +612,22 @@ describe('MfaStepUpProvider', () => {
 
     expect(input(root)).toBeUndefined();
     expect(challengeAndVerifyCalls).toEqual([]);
+
+    // The next refused request asks again.
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('kortix:mfa-required'));
+    });
+    await settle();
+    expect(input(root)).toBeDefined();
   });
 });
 
-describe('MfaStepUpProvider with no factor enrolled', () => {
+describe('MfaStepUpPrompt with no factor enrolled', () => {
   const openNoFactor = async () => {
     session = { access_token: 't' };
     user = { created_at: '2020-01-01T00:00:00.000Z', factors: [] };
     aal = { data: { currentLevel: 'aal1', nextLevel: 'aal1' }, error: null };
-    const root = await mount(createElement(MfaStepUpProvider, null, APP));
+    const root = await mount(createElement(Fragment, null, APP, createElement(SecurityPromptHosts)));
     await act(async () => {
       window.dispatchEvent(new CustomEvent('kortix:mfa-required'));
     });

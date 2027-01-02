@@ -37,7 +37,7 @@ const { normalizeMcp } = await import('../../normalize');
 const { handleCall } = await import('../../gateway');
 const { makeDbGatewayDeps } = await import('../../db-deps-gateway');
 const { resetCreateRefusalsForTests, setPlatinumBrowsersFetchForTests } = await import('./platinum');
-const { launchSessionBrowser, releaseSessionBrowser, sessionBrowserView, sweepSessionBrowsers, takeOverSessionBrowser } = await import('./session');
+const { launchSessionBrowser, releaseSessionBrowser, sessionBrowserLiveLink, sessionBrowserView, sweepSessionBrowsers, takeOverSessionBrowser } = await import('./session');
 
 const USER = crypto.randomUUID();
 const ON = { experimental: { platinum_browser: true } };
@@ -58,6 +58,8 @@ const solved = new Map<string, number>();
 let captchaAnswer: 'accept' | 'unknown_key' = 'accept';
 /** A live link naming the handoff (`handoff_id`): its own link, or refused as an older Platinum does. */
 let handoffLinkAnswer: 'accept' | 'unknown_key' = 'accept';
+/** A handoff that asks for its link's mode: taken, or refused as a Platinum older than the field does. */
+let handoffModeAnswer: 'accept' | 'unknown_key' = 'accept';
 /** A create during Platinum's browser image setup after a release: 503 browser_template_unavailable. */
 let createAnswer: 'ok' | 'template_setup' = 'ok';
 
@@ -94,6 +96,9 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
     return Response.json({ id: 'lvl_1', url: `https://live.invalid/#${browserId}-${body.mode}${own}`, expires_at: '2026-12-05T13:00:00Z' });
   }
   if (method === 'POST' && browserId && path.endsWith('/handoff')) {
+    if (body.mode !== undefined && handoffModeAnswer === 'unknown_key') {
+      return Response.json({ error: 'body: Unrecognized key: "mode"', code: 'bad_request' }, { status: 400 });
+    }
     const active = handoffs.get(browserId);
     if (active?.status === 'active') return Response.json({ error: 'a handoff is already active', code: 'handoff_active' }, { status: 409 });
     h += 1;
@@ -216,6 +221,7 @@ beforeAll(async () => {
 beforeEach(() => {
   captchaAnswer = 'accept';
   handoffLinkAnswer = 'accept';
+  handoffModeAnswer = 'accept';
   createAnswer = 'ok';
   resetCreateRefusalsForTests();
 });
@@ -246,7 +252,7 @@ test('request_human: one handoff holds the agent, the panel shows why, Take over
   expect(String(asked.output!.next)).toContain('End your turn');
   const started = calls.filter((c) => c.path === `/v1/browsers/${browserId}/handoff`);
   expect(started).toHaveLength(1);
-  expect(started[0]!.body).toEqual({ instructions: 'Sign in to Example', timeout_seconds: 1800, block: 'input' });
+  expect(started[0]!.body).toEqual({ instructions: 'Sign in to Example', timeout_seconds: 1800, block: 'input', mode: 'drive' });
 
   // Asking again while it waits answers the same request; Platinum is not asked for a second handoff.
   expect(await agent(session, 'request_human', { reason: 'Sign in to Example' })).toMatchObject({ status: 'ok', output: { request_id: requestId } });
@@ -261,7 +267,7 @@ test('request_human: one handoff holds the agent, the panel shows why, Take over
   // The connector's status names it for the agent too.
   expect(await agent(session, 'status')).toMatchObject({ status: 'ok', output: { waiting_for_person: { reason: 'Sign in to Example' } } });
 
-  // Take over: a control link within the agent’s handoff, no second handoff.
+  // Take over: the link of the agent’s handoff, no second handoff.
   const held = await takeOverSessionBrowser(person(session));
   // The handoff's own link, kept sealed since request_human: the only one that takes input during the handoff.
   expect(held).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-handoff-${requestId}` });
@@ -282,6 +288,28 @@ test('request_human: one handoff holds the agent, the panel shows why, Take over
   expect(await steersFor(session)).toHaveLength(1);
   expect((await openRun(session))!.platinumBrowserId).toBe(browserId);
   expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({ request: null, activity: null });
+});
+
+test('Take over for one request: control only while that request waits, never a new handoff or the agent’s next request', async () => {
+  const session = await newSession();
+  await launch(session);
+  const browserId = (await openRun(session))!.platinumBrowserId!;
+  const started = () => calls.filter((c) => c.path === `/v1/browsers/${browserId}/handoff`).length;
+  const first = (await agent(session, 'request_human', { reason: 'Sign in to Example' })).output!.request_id as string;
+  expect(await takeOverSessionBrowser({ ...person(session), handoffId: first })).toMatchObject({ handoff_id: first });
+
+  // It ran out: nothing waits, and no handoff starts in its place.
+  handoffs.get(browserId)!.status = 'timeout';
+  expect(await takeOverSessionBrowser({ ...person(session), handoffId: first }).catch((e) => e)).toMatchObject({ status: 409, code: 'session_browser_request_ended' });
+  expect(started()).toBe(1);
+
+  // The agent asked again: the earlier card does not take the new request, which keeps waiting.
+  const second = (await agent(session, 'request_human', { reason: 'Sign in to Example' })).output!.request_id as string;
+  expect(second).not.toBe(first);
+  expect(await takeOverSessionBrowser({ ...person(session), handoffId: first }).catch((e) => e)).toMatchObject({ status: 409, code: 'session_browser_request_ended' });
+  expect(handoffs.get(browserId)).toMatchObject({ id: second, status: 'active' });
+  expect(await takeOverSessionBrowser({ ...person(session), handoffId: second })).toMatchObject({ handoff_id: second });
+  expect(await releaseSessionBrowser({ ...person(session), handoffId: second, userId: USER })).toEqual({ released: true });
 });
 
 test('a request nobody finished in time is told to the agent at the next sweep', async () => {
@@ -363,7 +391,41 @@ test('captcha refused by an older Platinum: the same create without it, remember
   expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({ captcha: { mode: 'off', last: null } });
 });
 
-test('the person drives within the agent\'s request on the handoff\'s own link; an older request gets a control link naming it', async () => {
+test('Take over asks for a drive handoff (an address bar, tabs to open and close); a link to watch stays a view link', async () => {
+  const session = await newSession();
+  await launch(session);
+  const browserId = (await openRun(session))!.platinumBrowserId!;
+  const sent = (path: string) => calls.filter((c) => c.path === `/v1/browsers/${browserId}/${path}`).map((c) => c.body);
+
+  expect(await takeOverSessionBrowser(person(session))).toMatchObject({ handoff_id: handoffs.get(browserId)!.id });
+  expect(sent('handoff')).toEqual([{ instructions: "The agent's clicks and typing are held until you press Done.", timeout_seconds: 1800, block: 'input', mode: 'drive' }]);
+  // Any other refusal is the answer: a browser someone already holds is not asked for again without the mode.
+  expect(await takeOverSessionBrowser(person(session)).catch((e) => e)).toMatchObject({ status: 409 });
+  expect(sent('handoff')).toHaveLength(2);
+
+  await sessionBrowserLiveLink({ ...person(session), mode: 'view' });
+  expect(sent('live-url')).toEqual([{ mode: 'view', ttl_seconds: 900 }]);
+});
+
+test('a Platinum older than the handoff mode: Take over and request_human start the same handoff without it', async () => {
+  handoffModeAnswer = 'unknown_key';
+  const taken = await newSession();
+  await launch(taken);
+  const takenBrowser = (await openRun(taken))!.platinumBrowserId!;
+  const held = await takeOverSessionBrowser(person(taken));
+  expect(held).toMatchObject({ handoff_id: handoffs.get(takenBrowser)!.id, live_url: `https://live.invalid/#${takenBrowser}-handoff-${held.handoff_id}` });
+  const instructions = "The agent's clicks and typing are held until you press Done.";
+  expect(calls.filter((c) => c.path === `/v1/browsers/${takenBrowser}/handoff`).map((c) => c.body)).toEqual([
+    { instructions, timeout_seconds: 1800, block: 'input', mode: 'drive' },
+    { instructions, timeout_seconds: 1800, block: 'input' },
+  ]);
+
+  const asking = await newSession();
+  await launch(asking);
+  expect(await agent(asking, 'request_human', { reason: 'Sign in to Example' })).toMatchObject({ status: 'ok', output: { status: 'waiting' } });
+});
+
+test('the person drives within the agent\'s request on the handoff\'s own link; an older request gets a drive link naming it', async () => {
   const session = await newSession();
   await launch(session);
   const browserId = (await openRun(session))!.platinumBrowserId!;
@@ -372,15 +434,15 @@ test('the person drives within the agent\'s request on the handoff\'s own link; 
   const before = mints();
   expect(await takeOverSessionBrowser(person(session))).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-handoff-${requestId}` });
   expect(mints()).toBe(before);
-  // A request saved before its link was kept: a control link that names the handoff.
+  // A request saved before its link was kept: a drive link that names the handoff.
   const meta = await sessionMeta(session);
   const { link: _sealed, ...older } = meta.browser_request as Record<string, unknown>;
   await db.update(projectSessions).set({ metadata: { ...meta, browser_request: older } }).where(eq(projectSessions.sessionId, session));
-  expect(await takeOverSessionBrowser(person(session))).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-control-${requestId}` });
-  expect(calls.filter((c) => c.path === `/v1/browsers/${browserId}/live-url`).at(-1)!.body).toEqual({ mode: 'control', ttl_seconds: expect.any(Number), handoff_id: requestId });
-  // A Platinum without hand-off links refuses the field: the same control link without it.
+  expect(await takeOverSessionBrowser(person(session))).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-drive-${requestId}` });
+  expect(calls.filter((c) => c.path === `/v1/browsers/${browserId}/live-url`).at(-1)!.body).toEqual({ mode: 'drive', ttl_seconds: expect.any(Number), handoff_id: requestId });
+  // A Platinum without hand-off links refuses the field: the same drive link without it.
   handoffLinkAnswer = 'unknown_key';
-  expect(await takeOverSessionBrowser(person(session))).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-control` });
+  expect(await takeOverSessionBrowser(person(session))).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-drive` });
 });
 
 test('a request whose browser idle-paused while it waited: the take-over resumes it and hands the person a fresh link for the request', async () => {
@@ -394,7 +456,7 @@ test('a request whose browser idle-paused while it waited: the take-over resumes
   status.set(browserId, 'paused');
   const held = await takeOverSessionBrowser(person(session));
   expect(calls.filter((c) => c.method === 'POST' && c.path === `/v1/browsers/${browserId}/resume`)).toHaveLength(1);
-  expect(held).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-control-${requestId}` });
+  expect(held).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-drive-${requestId}` });
   expect(status.get(browserId)).toBe('running');
 });
 

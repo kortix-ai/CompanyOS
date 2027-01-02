@@ -37,7 +37,7 @@ import {
   claimDeletionRequestNow,
   releaseDeletionRequest,
 } from '../repositories/account-deletion';
-import { deleteUserSessionStates, releaseProjectEventSubscriptions, settleLiveSessionsOfAccounts } from '../../projects/surface';
+import { deleteUserAgentListLayouts, deleteUserReviewSnoozes, deleteUserSessionStates, releaseProjectEventSubscriptions, settleLiveSessionsOfAccounts } from '../../projects/surface';
 import { deleteAccountExternalStores } from './account-erasure-stores';
 import { accountsView, deleteAccountRows, projectsView } from '../../workspaces/rows';
 import { isWorkspaceDeletion } from '../../workspaces/deletion-reason';
@@ -235,6 +235,8 @@ export async function deleteLogin(userId: string): Promise<void> {
   await deleteUserNotificationData(userId);
   // Their session pins and archive, in every account (KRTX-2418).
   await deleteUserSessionStates(userId);
+  await deleteUserAgentListLayouts(userId);
+  await deleteUserReviewSnoozes(userId);
   const { error } = await getSupabase().auth.admin.deleteUser(userId);
   // A user the auth schema no longer has (an admin-side delete, or a retry
   // after step 3 already ran) is the state this step produces.

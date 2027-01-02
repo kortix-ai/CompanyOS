@@ -11,13 +11,13 @@ An agent "In sidebar" (`primary: true`) has one DM per person for their prompts 
 - One message written for the person. Its first sentence is the outcome; then what you checked, what is missing, what still runs, one next step. Show the outcome with it:
   - `--artifact <id|url>`: slides, a doc, a sheet or a page, as a live preview (at most 10).
   - `--file <path>`: the finished file they asked for (at most 10). Never sources, zips, notes, or a report about the work.
-  - an ```openui block in the text, after the first sentence: figures, a comparison, a ranking or steps. Syntax: the `kortix-genui` skill. A block that does not render is refused with the reason: fix it and post again.
+  - an ```openui block in the text, after the first sentence: figures, a comparison, a ranking, steps, or apps to connect (a `ConnectApps` card, never sign-in links). Syntax: the `kortix-genui` skill. A block that does not render is refused with the reason: fix it and post again.
 - Long text or a block: `kortix board post - <<'EOF'`, the message, `EOF`. Use `--` before text starting with a dash.
 - It posts in your thread. Markdown, at most 20,000 characters. One post per result, not progress: the chat shows that you work.
 - `kortix chat send` is an alias.
 
 ## `kortix board suggest "<title>" --detail "<why it matters now and where>"`
-- Suggest a task the person can start later (Tasks → Suggested). Use a verb-first title and only suggest work you can do with connected apps. Never start it yourself.
+- Records a suggested task in the API, with a verb-first title, for work you can do with connected apps. The chat does not show it: to offer work they did not ask for, say it in your post, and start it only once they say yes.
 
 ## `kortix board remind "<what to tell them then>" --in 30m`
 - With `reminders` on, the text arrives in this chat when due; reply with one short line. Use `--in 30s|10m|2h|1d`, `--at <ISO time>`, `--every 1d`, or `--cron "<expr>" --timezone <tz>`.

@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path';
 import { auditEventTitle } from '../commands/audit-render.ts';
 import { trim } from '../style.ts';
 import { buildAuditQuery, resolveInstant } from '../commands/audit.ts';
+import { cliCommand } from './support/cli-command.ts';
 
 const NOW = new Date('2026-08-05T12:00:00.000Z');
 
@@ -128,7 +129,7 @@ describe('buildAuditQuery', () => {
 
 describe('audit CLI process', () => {
   test('publishes account, project, session, and resumable export commands', async () => {
-    const process = Bun.spawn(['bun', 'run', 'src/index.ts', 'audit', '--help'], {
+    const process = Bun.spawn([...cliCommand, 'audit', '--help'], {
       cwd: new URL('../..', import.meta.url).pathname,
       stdout: 'pipe',
       stderr: 'pipe',
@@ -264,6 +265,8 @@ describe('audit CLI process', () => {
       return { code, stdout, stderr };
     }
     try {
+      const dayMs = 24 * 60 * 60 * 1000;
+      const beforeAccount = Date.now();
       const account = await run([
         'audit',
         'ls',
@@ -286,6 +289,7 @@ describe('audit CLI process', () => {
         '--outcome',
         'success',
       ]);
+      const afterAccount = Date.now();
       expect(account.code).toBe(0);
       expect(account.stderr).not.toContain('Error');
       expect(JSON.parse(account.stdout).events).toHaveLength(2);
@@ -346,7 +350,11 @@ describe('audit CLI process', () => {
       expect(accountRequests[0]!.searchParams.get('credential_kind')).toBe('oauth_app');
       expect(accountRequests[0]!.searchParams.get('phase')).toBe('completed');
       expect(accountRequests[0]!.searchParams.get('outcome')).toBe('success');
-      expect(accountRequests[0]!.searchParams.get('since')).toMatch(/^2026-/);
+      const since = accountRequests[0]?.searchParams.get('since') ?? '';
+      const sinceMs = Date.parse(since);
+      expect(sinceMs).toBeGreaterThanOrEqual(beforeAccount - dayMs);
+      expect(sinceMs).toBeLessThanOrEqual(afterAccount - dayMs);
+      expect(since).toBe(new Date(sinceMs).toISOString());
       expect(accountRequests[1]!.searchParams.get('cursor')).toBe('account-cursor-2');
 
       const projectRequests = requests.filter((url) =>

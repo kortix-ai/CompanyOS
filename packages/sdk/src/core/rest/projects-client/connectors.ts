@@ -1246,6 +1246,8 @@ export interface ConnectorConnectResult {
   /** The toolkit needs no authorization at all, so `connected` is true on the
    *  first call and no link is ever minted. */
   isNoAuth?: boolean;
+  /** The connector takes a key the person saves on its page: there is no hosted sign-in. */
+  needsCredential?: boolean;
 }
 
 /** Poll result for a hosted connector authorization request. */
@@ -1856,6 +1858,12 @@ export interface ConnectorConnectOptions {
   successRedirectUri?: string;
   /** Where the hosted flow sends the browser after a failure. */
   errorRedirectUri?: string;
+  /**
+   * The Kortix session whose chat asked for this sign-in. Its agent is told once
+   * the account is connected. Ignored for a session the caller cannot open, and
+   * by older servers.
+   */
+  sessionId?: string;
 }
 
 /**
@@ -1878,6 +1886,7 @@ export async function connectorConnect(
         ...(options.owner ? { owner: options.owner } : {}),
         ...(options.successRedirectUri ? { success_redirect_uri: options.successRedirectUri } : {}),
         ...(options.errorRedirectUri ? { error_redirect_uri: options.errorRedirectUri } : {}),
+        ...(options.sessionId ? { session_id: options.sessionId } : {}),
       },
     ),
   );

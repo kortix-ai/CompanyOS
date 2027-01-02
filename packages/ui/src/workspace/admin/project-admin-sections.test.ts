@@ -5,6 +5,7 @@ import { buildStandaloneCapabilityNav } from '../../customize/shared/standalone-
 import { useSettingsPanelStore } from '../../internal/stores/settings-panel-store';
 
 import { buildProjectAdminNav } from './project-admin-nav';
+import { resolveSettingsTarget, settingsPageTabs } from './simple-settings';
 import {
   ACCOUNT_TAB_FOR_SECTION,
   DEFAULT_PROJECT_ADMIN_SECTION,
@@ -38,18 +39,20 @@ describe('Project admin /admin/<section> scheme', () => {
     for (const key of keys) {
       const href = projectAdminHref(PID, key as ProjectAdminSectionKey);
       const section = new URL(href, 'https://x.invalid').pathname.split('/').at(-1);
-      expect(parseProjectAdminSection(section)).toBe(key as ProjectAdminSectionKey);
+      // A section with a page of another name (`members` → `people`) links to that page.
+      const target = resolveSettingsTarget(section);
+      expect([parseProjectAdminSection(section), target?.tab ?? settingsPageTabs(target!.page)[0]]).toContain(key as ProjectAdminSectionKey);
     }
   });
 
   test('the default section is General, the first row of the Workspace group', () => {
     expect(DEFAULT_PROJECT_ADMIN_SECTION).toBe('general');
     expect(WORKSPACE_SETTINGS_GROUPS[0]!.sections[0]).toBe('general');
-    expect(projectAdminHref(PID)).toBe(`/workspaces/${PID}/admin/general`);
-    expect(projectAdminHref(PID, 'git')).toBe(`/workspaces/${PID}/admin/git`);
-    expect(projectAdminHref(PID, 'repo')).toBe(`/workspaces/${PID}/admin/repo`);
+    expect(projectAdminHref(PID)).toBe(`/workspaces/${PID}/settings/general`);
+    expect(projectAdminHref(PID, 'git')).toBe(`/workspaces/${PID}/settings/git`);
+    expect(projectAdminHref(PID, 'repo')).toBe(`/workspaces/${PID}/settings/code`);
     expect(projectAdminHref(PID, 'connectors', { scope: 'channels' })).toBe(
-      `/workspaces/${PID}/admin/connectors?scope=channels`,
+      `/workspaces/${PID}/settings/connectors?scope=channels`,
     );
   });
 
@@ -166,9 +169,9 @@ describe('buildProjectAdminNav', () => {
     nav.navigate('llm-providers');
     nav.navigate('experimental');
     expect(pushed).toEqual([
-      `/workspaces/${PID}/admin/connectors?scope=channels`,
-      `/workspaces/${PID}/admin/models`,
-      `/workspaces/${PID}/admin/feature-flags`,
+      `/workspaces/${PID}/settings/connectors?scope=channels`,
+      `/workspaces/${PID}/settings/models`,
+      `/workspaces/${PID}/settings/feature-flags`,
     ]);
   });
 

@@ -53,8 +53,8 @@ describe('the notice text', () => {
     expect(body).toContain('does NOT change the config this')
     expect(body).toContain('lands on the base branch')
     expect(body).toContain('It commits, pushes your session branch and opens a change request against the base branch')
-    // A merge wakes the session that opened the request: an agent adds no loop and no trigger to wait for it.
-    expect(body).toContain('When a person merges that change request, Kortix wakes this session: report it then. Add no loop and no trigger for it.')
+    // A merge wakes the session that opened the request: an agent adds no trigger to wait for it.
+    expect(body).toContain('When a person merges that change request, Kortix wakes this session: report it then. Add no trigger for it.')
     expect(body).toContain('Review the Git diff of those source files')
     expect(body).toContain('no reverse mapping to kortix.yaml')
   })
@@ -72,7 +72,7 @@ describe('the notice text', () => {
     expect(body).toContain('`kortix config push <dir> -m "<what and why>"`')
     expect(body).toContain('It saves them as a new config version')
     expect(body).toContain('the change request that waits for a person')
-    expect(body).toContain('When a person merges that change request, Kortix wakes this session: report it then. Add no loop and no trigger for it.')
+    expect(body).toContain('When a person merges that change request, Kortix wakes this session: report it then. Add no trigger for it.')
     expect(body).toContain('once it is saved as a new config version')
     expect(body).toContain("moves this session onto the workspace's current config")
     expect(body).toContain('no reverse mapping to kortix.yaml')
@@ -108,6 +108,16 @@ describe('the notice text', () => {
     expect(body).toContain('`agents`, `skills` or `AGENTS.md`')
     expect(body).not.toContain('commit null')
     expect(body).not.toContain('undefined')
+  })
+
+  test('with the session tree, config is edited in /workspace and saved with no folder; without a volume version the box has no tree', () => {
+    const base = { sourceCommit: COMMIT, sourcePaths: PI_RELEASE_SOURCE_PATHS, oneTree: true, manifestIssues: [{ path: 'agents', message: 'x', severity: 'error' as const }] }
+    const body = renderConfigReleaseNotice({ ...base, sourceVersion: 'vc_1' })
+    expect(body).toContain('edit those files in `/workspace`')
+    expect(body).toContain('`kortix config push -m "<what and why>"`')
+    expect(body).not.toContain('config pull')
+    expect(body).not.toContain('<dir>')
+    expect(renderConfigReleaseNotice(base)).toContain('`kortix config pull <dir>`')
   })
 
   test('names the manifest and the registered files as repository paths, never as /workspace paths', () => {

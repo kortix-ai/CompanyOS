@@ -8,6 +8,9 @@ import { resolveTokenPrincipal } from '../../connectors/db-deps-principal';
 import { bearerToken } from '../../shared/bearer-token';
 import { channelOfSessionMetadata, isUnattendedSessionMetadata, releaseChannelQuestion, unattendedQuestionSentinel } from '../../channels/question-release';
 import { releaseRuntimeQuestion } from '../session-lifecycle/release-runtime-question';
+import { QUESTION_FILES_MAX, questionFile, reviewFile } from '../review-work';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { projectMetadataOf } from '../../feature-flags/for-project';
 import { questionQuorum } from '../lib/question-answer';
 import { PROJECT_ACTIONS } from '../../iam';
 import { logger } from '../../lib/logger';
@@ -23,7 +26,7 @@ import {
   renderAnswerPrompt,
   resolvePendingQuestion,
 } from '../lib/pending-questions';
-import { askExpiresAt, liveWaitMsFor, surfaceSessionIdOf } from '../lib/session-asks';
+import { askExpiresAt, askReviewUrl, liveWaitMsFor, surfaceSessionIdOf } from '../lib/session-asks';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
 import {
@@ -162,6 +165,8 @@ export function registerTurnQuestionsRoutes(): void {
       // A quorum turns one person's answer into a single vote: only the
       // session's own agent may ask for one, never a person's token.
       const agentAsked = isProjectSessionPrincipal(c);
+      // Option previews belong to Review outcomes: off, an option keeps its text only.
+      const previewsOn = resolveFeatureFlag(humanLoaded?.row.metadata ?? (await projectMetadataOf(projectId)), 'review_outcome');
       const questions: QuestionInfo[] = [];
       for (const q of body.questions) {
         if (!q || typeof q !== 'object') continue;
@@ -175,15 +180,27 @@ export function registerTurnQuestionsRoutes(): void {
             (o): o is Record<string, unknown> =>
               !!o && (typeof o.label === 'string' || typeof o.value === 'string'),
           )
-          .map((o) => ({
-            label: String(o.label ?? o.value),
-            description: typeof o.description === 'string' ? o.description : '',
-          }));
+          .map((o) => {
+            // Ignore malformed previews without dropping the answer option.
+            const preview = o.preview == null || !previewsOn ? null : reviewFile.safeParse(o.preview);
+            return {
+              label: String(o.label ?? o.value),
+              description: typeof o.description === 'string' ? o.description : '',
+              ...(preview?.success ? { preview: preview.data } : {}),
+            };
+          });
+        const files = previewsOn && Array.isArray(obj.files)
+          ? obj.files.flatMap((file) => {
+              const parsed = questionFile.safeParse(file);
+              return parsed.success ? [parsed.data] : [];
+            }).slice(0, QUESTION_FILES_MAX)
+          : [];
         const quorum = agentAsked ? questionQuorum(obj.quorum, !!obj.multiple) : null;
         questions.push({
           question,
           header: obj.header ? String(obj.header) : '',
           options,
+          ...(files.length ? { files } : {}),
           multiple: !!obj.multiple,
           custom: obj.custom === false ? false : true,
           ...(quorum ? { quorum } : {}),
@@ -351,10 +368,12 @@ export function registerTurnQuestionsRoutes(): void {
       }
 
       // `live_wait_ms` (AskRelayResponse): how long the runtime holds the call before it parks.
+      // `review_url`: the stored question's Review link, which the agent reads when it parks.
+      const ask = { live_wait_ms: liveWaitMs, ...(pendingId ? { review_url: askReviewUrl(projectId, `question:${pendingId}`) } : {}) };
       if (!result.ok) {
-        return c.json({ ok: true, persisted: true, answers: [], channel_error: result.error, live_wait_ms: liveWaitMs });
+        return c.json({ ok: true, persisted: true, answers: [], channel_error: result.error, ...ask });
       }
-      return c.json({ ok: true, persisted: true, answers: result.answers, live_wait_ms: liveWaitMs });
+      return c.json({ ok: true, persisted: true, answers: result.answers, ...ask });
     },
   );
 

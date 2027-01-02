@@ -4,7 +4,7 @@ import { config } from '../../../config';
 import { logger } from '../../../lib/logger';
 import type { ProxyServiceConfig } from '../../config/proxy-services';
 import { refundToolReservation, reserveToolProxyCredits } from './helpers';
-import { scrapePage } from './web-fallback';
+import { scrapePage } from '../../services/web-read';
 
 /**
  * The router for an account with the EU data boundary on
@@ -22,7 +22,7 @@ import { scrapePage } from './web-fallback';
  *   effective date, or without `STAAN_API_KEY`), a search answers 403
  *   `data_boundary`.
  * - Reading a page (Firecrawl `/v1|v2/scrape`) is the Kortix API's own GET
- *   (web-fallback.ts `scrapePage`), from the EU. Not billed, as the fallback.
+ *   (services/web-read.ts `scrapePage`), from the EU. Not billed, as the fallback.
  *   HTML and text only, no JavaScript: anything else answers 424.
  * - Every other route (image, news, video and scholar search, crawl, map)
  *   answers 403 `data_boundary`: no service in the EU serves it.

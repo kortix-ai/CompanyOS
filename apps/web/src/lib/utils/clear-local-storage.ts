@@ -40,7 +40,7 @@ export const APP_STORAGE_PREFIXES = [
  * (see `persisted-store-registry.ts`) — the disk KEEP and the in-memory
  * exclusion must never drift apart.
  *
- * The two promo-dismissal entries hold the same class of fact as the theme
+ * The promo-dismissal entries hold the same class of fact as the theme
  * and the sound switch: "this browser has already been shown this" — not
  * anything tied to the signed-in identity. Sweeping them on sign-out made
  * every promo modal re-ask on every fresh sign-in (KRTX-2640), the exact
@@ -57,6 +57,7 @@ export const KEEP_STORAGE_KEYS: ReadonlySet<string> = new Set([
   'kortix-user-preferences',
   'kortix-web-notifications',
   'kortix.mobileAppPromo',
+  'kortix.promos',
   'kortix:marko-welcome-dismissed',
 ]);
 

@@ -1,7 +1,7 @@
 'use client';
 
+import { ApiError } from '@kortix/sdk';
 import { gitStatusKeys } from '../../runtime/hooks/use-git-status';
-import { isSuggestionReviewStale } from '@kortix/sdk';
 import { qk } from '@kortix/sdk/react';
 import {
   useInfiniteQuery,
@@ -34,36 +34,12 @@ import {
   type ChangeRequestStatus,
   type VersionDiffPreview,
 } from '../api/change-requests';
+import { changeRequestKeys } from '../../../internal/lib/change-request-keys';
 import { useProjectContext } from '../context';
 import { branchKeys } from './use-branches';
 import { commitKeys } from './use-commits';
 
-export const changeRequestKeys = {
-  all: ['project-files', 'change-requests'] as const,
-  /** Project-scoped, status-agnostic prefix — every CR list/detail/diff/preview
-   *  for one project, regardless of status. Used for "something about this
-   *  project's CRs changed" invalidation; `all` above is unscoped (every
-   *  project) and too broad for that. */
-  project: (projectId: string) => ['project-files', 'change-requests', projectId] as const,
-  /** Every status bucket for one project — the prefix `list` nests under. */
-  listScope: (projectId: string) =>
-    ['project-files', 'change-requests', projectId, 'list'] as const,
-  list: (projectId: string, status: ChangeRequestStatus | 'all') =>
-    ['project-files', 'change-requests', projectId, 'list', status] as const,
-  /** One session's change requests, every status. Nested under `listScope`,
-   *  so each project and list invalidation reaches it as well. */
-  sessionList: (projectId: string, sessionId: string) =>
-    ['project-files', 'change-requests', projectId, 'list', 'session', sessionId] as const,
-  /** The sidebar's newest change requests (every status), nested under `listScope`. */
-  sidebarRecent: (projectId: string) =>
-    ['project-files', 'change-requests', projectId, 'list', 'recent'] as const,
-  detail: (projectId: string, crId: string) =>
-    ['project-files', 'change-requests', projectId, crId] as const,
-  diff: (projectId: string, crId: string) =>
-    ['project-files', 'change-requests', projectId, crId, 'diff'] as const,
-  preview: (projectId: string, crId: string) =>
-    ['project-files', 'change-requests', projectId, crId, 'merge-preview'] as const,
-};
+export { changeRequestKeys };
 
 /**
  * `useVersionDiff`'s key family — kept local (not exported elsewhere) since
@@ -89,7 +65,7 @@ const versionDiffKeys = {
  * more than one of them. The panel's own entry is paged (`useChangeRequestPages`,
  * `{ pages, pageParams }`) and sits in the same scope, so both shapes count.
  */
-type ChangeRequestList = { change_requests: ChangeRequest[] };
+export type ChangeRequestList = { change_requests: ChangeRequest[] };
 export type CachedListEntry = readonly [
   readonly unknown[],
   ChangeRequestList | InfiniteData<ChangeRequestList> | undefined,
@@ -115,7 +91,8 @@ export function findCachedChangeRequest(
       : 'pages' in data
         ? data.pages.flatMap((page) => page.change_requests)
         : data.change_requests;
-    const cr = rows.find((row) => row.cr_id === crId);
+    // This only saves a wait: a list in another shape is a miss, never a crash of the page.
+    const cr = rows?.find((row) => row.cr_id === crId);
     if (cr) return { cr, key };
   }
   return undefined;
@@ -155,7 +132,7 @@ export function usePrefetchChangeRequest() {
   const qc = useQueryClient();
   const ctx = useProjectContext();
   const projectId = ctx?.projectId ?? '';
-  return (crId: string, options?: { mergePreview?: boolean }) => {
+  return (crId: string, options?: { mergePreview?: boolean; headRef?: string }) => {
     if (!projectId || !crId) return;
     void qc.prefetchQuery({
       queryKey: changeRequestKeys.detail(projectId, crId),
@@ -164,7 +141,7 @@ export function usePrefetchChangeRequest() {
     });
     void qc.prefetchQuery({
       queryKey: changeRequestKeys.diff(projectId, crId),
-      queryFn: () => readDiffWithRevision(qc, projectId, crId),
+      queryFn: () => readDiffWithRevision(qc, projectId, crId, options?.headRef),
       staleTime: DIFF_STALE_MS,
     });
     // Review's Merge waits on this check: an open change asks for it too.
@@ -285,18 +262,36 @@ const DIFF_STALE_MS = 10_000;
  *
  * A cached record (a detail, or a list row of any age) gives the `head_ref`:
  * a git change request never becomes held, so its diff reads alone and pairs
- * no revision. A held change, or one with no cached record, reads its record
+ * no revision. With no cached record, a git `headRef` (the caller's Review
+ * item carries it) gives it instead: the diff starts at once, beside the
+ * record read, which joins the pane's own detail query (one request). A failed
+ * record read still fails the diff, as when the record was read first. A held
+ * change, one with neither, or one whose record read failed (a retry of this
+ * query: the detail query already spent its own retries) reads its record
  * first. A refetch of this query reads both again, as one pair.
  */
 async function readDiffWithRevision(
   qc: QueryClient,
   projectId: string,
   crId: string,
+  headRef?: string,
 ): Promise<ChangeRequestDiffWithRevision> {
+  const detailKey = changeRequestKeys.detail(projectId, crId);
   const cached =
-    qc.getQueryData<ChangeRequestDetailResponse>(changeRequestKeys.detail(projectId, crId))?.change_request ??
+    qc.getQueryData<ChangeRequestDetailResponse>(detailKey)?.change_request ??
     cachedChangeRequest(qc, projectId, crId)?.data.change_request;
-  return fetchChangeRequestDiffWithRevision(projectId, crId, cached?.head_ref);
+  if (cached || !headRef || headRef.startsWith('held:') || qc.getQueryState(detailKey)?.status === 'error') {
+    return fetchChangeRequestDiffWithRevision(projectId, crId, cached?.head_ref);
+  }
+  const [read] = await Promise.all([
+    fetchChangeRequestDiffWithRevision(projectId, crId, headRef),
+    qc.fetchQuery({
+      queryKey: detailKey,
+      queryFn: () => fetchChangeRequest(projectId, crId),
+      staleTime: 5_000,
+    }),
+  ]);
+  return read;
 }
 
 /**
@@ -329,10 +324,24 @@ export interface ReviewedMerge {
   expectedRevision: number | undefined;
 }
 
+/**
+ * A file read at `ref` failed with `error`. A 404 at a held change's
+ * `files_ref` means a later write changed it: read the change and its diff
+ * again, which name the new ref. Any other failure reads nothing.
+ */
+export function rereadMovedHeldChange(qc: QueryClient, projectId: string, ref: string, error: unknown): void {
+  const crId = /^held:([^:]+):/.exec(ref)?.[1];
+  if (crId && error instanceof ApiError && error.status === 404) void qc.invalidateQueries({ queryKey: changeRequestKeys.detail(projectId, crId) });
+}
+
 /** `useChangeRequestDiff` hands its readers the diff; the revision stays in the cache entry. */
 const selectDiff = (read: ChangeRequestDiffWithRevision): ChangeRequestDiffResponse => read.diff;
 
-export function useChangeRequest(crId: string | null, options?: { enabled?: boolean }) {
+/**
+ * `poll: false` stops the reads `changeRequestPollMs` would make by itself (a
+ * card off screen); the first read and every invalidation still read.
+ */
+export function useChangeRequest(crId: string | null, options?: { enabled?: boolean; poll?: boolean }) {
   const ctx = useProjectContext();
   const qc = useQueryClient();
   const projectId = ctx?.projectId ?? '';
@@ -344,7 +353,7 @@ export function useChangeRequest(crId: string | null, options?: { enabled?: bool
     queryFn: () => fetchChangeRequest(projectId, crId as string),
     enabled: Boolean(projectId && crId) && options?.enabled !== false,
     staleTime: 5_000,
-    refetchInterval: (query) => changeRequestPollMs(query.state.data?.change_request),
+    refetchInterval: (query) => (options?.poll === false ? false : changeRequestPollMs(query.state.data?.change_request)),
     // Opening a CR from the panel paints its header on the click frame. The
     // dialog's merge-preview query is gated on `status === 'open'`, so this
     // also breaks a detail -> preview waterfall into two parallel requests.
@@ -356,8 +365,10 @@ export function useChangeRequest(crId: string | null, options?: { enabled?: bool
 /**
  * The diff of `crId`. Its cache entry also holds the revision an accept names
  * (`readDiffWithRevision`); `useMergeChangeRequest` reads it from there.
+ * `headRef`: the change request's `head_ref` when the caller already knows it
+ * (a Review item); a git one lets a cold diff skip reading the record first.
  */
-export function useChangeRequestDiff(crId: string | null) {
+export function useChangeRequestDiff(crId: string | null, headRef?: string, options?: { enabled?: boolean }) {
   const ctx = useProjectContext();
   const qc = useQueryClient();
   const projectId = ctx?.projectId ?? '';
@@ -365,8 +376,8 @@ export function useChangeRequestDiff(crId: string | null) {
     queryKey: crId
       ? changeRequestKeys.diff(projectId, crId)
       : ['project-files', 'change-requests', 'diff', 'idle'],
-    queryFn: () => readDiffWithRevision(qc, projectId, crId as string),
-    enabled: Boolean(projectId && crId),
+    queryFn: () => readDiffWithRevision(qc, projectId, crId as string, headRef),
+    enabled: Boolean(projectId && crId) && options?.enabled !== false,
     staleTime: DIFF_STALE_MS,
     select: selectDiff,
   });
@@ -394,7 +405,12 @@ export function useVersionDiff(
   });
 }
 
-export function useChangeRequestMergePreview(crId: string | null, enabled = true) {
+/**
+ * Whether `crId` merges now. While it conflicts it is read again every 8 s: the
+ * agent resolves it in its session, and nothing else tells this page.
+ * `poll: false` stops that (a card off screen).
+ */
+export function useChangeRequestMergePreview(crId: string | null, enabled = true, poll = true) {
   const ctx = useProjectContext();
   const projectId = ctx?.projectId ?? '';
   return useQuery<ChangeRequestMergePreview>({
@@ -404,6 +420,7 @@ export function useChangeRequestMergePreview(crId: string | null, enabled = true
     queryFn: () => fetchChangeRequestMergePreview(projectId, crId as string),
     enabled: Boolean(projectId && crId) && enabled,
     staleTime: 10_000,
+    refetchInterval: ({ state: { data } }) => (poll && data && !data.is_up_to_date && !data.can_merge ? 8_000 : false),
   });
 }
 
@@ -440,6 +457,9 @@ export function invalidateTurnChangeRequestReads(qc: QueryClient, projectId: str
  */
 export function invalidateAfterChangeRequestWrite(qc: QueryClient, projectId: string): void {
   invalidateChangeRequestReads(qc, projectId);
+  // The Review lists and what waits on each person name it too.
+  qc.invalidateQueries({ queryKey: qk.project.reviewItemsScope(projectId) });
+  qc.invalidateQueries({ queryKey: qk.project.needsYou(projectId) });
   // Branches list shows ahead/behind that may shift after a merge.
   qc.invalidateQueries({ queryKey: branchKeys.list(projectId) });
   // The merge commit lands on the default branch — commit list goes stale.
@@ -502,11 +522,10 @@ export function useOpenChangeRequest(options?: { projectId?: string }) {
  * at the click; a change request with none sends `{}`, as before. A
  * `ReviewedMerge` names the revision its caller captured instead.
  *
- * A refusal that says the suggestion is not the one reviewed
- * (`isSuggestionReviewStale`: 409 `suggestion_changed`, 400
- * `expected_revision_required`) merged nothing: every change request read of
- * the project is read again, the record before its diff, so the next accept
- * names the revision the new diff shows. Each caller says so in one sentence.
+ * A refusal means the change is not what the page shows (a conflict, another
+ * merge, a newer revision: `isSuggestionReviewStale`): every change request
+ * read of the project is read again, the record before its diff, so the next
+ * accept names the revision the new diff shows. Each caller says why.
  * The handler also keeps the QueryClient's default mutation `onError` from
  * adding a second, generic toast: every caller shows its own.
  */
@@ -521,9 +540,7 @@ export function useMergeChangeRequest() {
         ? performMerge(projectId, target, reviewedRevision(qc, projectId, target))
         : performMerge(projectId, target.crId, target.expectedRevision),
     onSuccess: invalidate,
-    onError: (error) => {
-      if (isSuggestionReviewStale(error)) invalidateChangeRequestReads(qc, projectId);
-    },
+    onError: () => invalidateChangeRequestReads(qc, projectId),
   });
 }
 

@@ -71,4 +71,36 @@ describe('withModelStallGuard', () => {
     const events = await drain(await withModelStallGuard(chatty, () => 30)(model, { messages: [] } as never, {}))
     expect(events.at(-1)!.type).toBe('done')
   })
+
+  /** A provider that sends `deltas` as tool arguments, `everyMs` apart, until aborted or done. */
+  const toolArguments = (deltas: readonly string[], everyMs = 0): StreamFn => (_m, _c, options) => {
+    const s = createAssistantMessageEventStream()
+    void (async () => {
+      for (const delta of deltas) {
+        if (options?.signal?.aborted) break
+        s.push({ type: 'toolcall_delta', contentIndex: 0, delta, partial })
+        await new Promise((resolve) => setTimeout(resolve, everyMs))
+      }
+      s.push(options?.signal?.aborted
+        ? { type: 'error', reason: 'aborted', error: { ...partial, stopReason: 'aborted', errorMessage: 'Request was aborted' } }
+        : { type: 'done', reason: 'stop', message: partial })
+      s.end()
+    })()
+    return s
+  }
+
+  test('tool arguments that turn into endless blank text end the call, and it is retried', async () => {
+    const blanks = Array.from({ length: 5_000 }, () => '             \n\n')
+    const events = await drain(await withModelStallGuard(toolArguments(['{"questions":[', ...blanks]), () => 60_000)(model, { messages: [] } as never, {}))
+    const last = events.at(-1) as Extract<AssistantMessageEvent, { type: 'error' }>
+    expect(last.type).toBe('error')
+    expect(isTransientModelError(last.error)).toBe(true)
+    expect(events.length).toBeLessThan(500)
+  })
+
+  test('blank text between real tool arguments is fine, however much there is in all', async () => {
+    const args = Array.from({ length: 300 }, () => [' '.repeat(100), '"key":1,']).flat()
+    const events = await drain(await withModelStallGuard(toolArguments(args), () => 60_000)(model, { messages: [] } as never, {}))
+    expect(events.at(-1)!.type).toBe('done')
+  })
 })

@@ -45,6 +45,8 @@ export type AgentBotErrorCode =
   | 'bot_forbidden'
   | 'bot_invalid'
   | 'bot_exists'
+  | 'bot_is_default'
+  | 'bot_triggers_need_delete'
   | 'bot_route_retired'
   | 'bot_prompt_unreadable'
   | 'bot_reminder_limit'

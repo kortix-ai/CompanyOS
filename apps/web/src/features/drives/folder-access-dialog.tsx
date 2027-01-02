@@ -2,7 +2,6 @@
 
 import { Button } from '@kortix/ui/button';
 import { Field, FieldLabel } from '@kortix/ui/field';
-import { Alert as BannerAlert, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import Loading from '@kortix/ui/loading';
 import {
   Modal,
@@ -13,14 +12,13 @@ import {
   ModalHeader,
   ModalTitle,
 } from '@kortix/ui/modal';
-import { RadioGroup, RadioGroupItem } from '@kortix/ui/radio-group';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { useAuth } from '@/features/providers/auth-provider';
 import {
   EMPTY_PRINCIPAL_SELECTION,
   type PrincipalSelection,
 } from '@kortix/ui/access/access/principal-picker';
-import { PrincipalPicker } from '@kortix/ui/access';
+import { AudienceChoice, PrincipalPicker } from '@kortix/ui/access';
 import { useFolderAccess } from '@kortix/ui/files';
 import { useTranslations } from '@/i18n/use-translations';
 import type { FolderAccessView, FolderGrant } from '@kortix/sdk';
@@ -96,7 +94,7 @@ export function FolderAccessDialog({
       {/* `path_access` off keeps the dialog as it was; on, it takes the Modal defaults (kortix-design-system overlays.md). */}
       <ModalContent className={pathAccess ? undefined : 'sm:max-w-lg'}>
         <ModalHeader>
-          <ModalTitle>{t('shareTitle', { name: folderName(path, t('files')) })}</ModalTitle>
+          <ModalTitle>{t('shareTitle', { name: folderName(path, t) })}</ModalTitle>
           <ModalDescription>
             {config ? t('folderShare.configDescription') : people ? t('folderShare.description') : t('folderAccessDescription')}
           </ModalDescription>
@@ -235,37 +233,22 @@ function FolderAccessForm({
           <NotGrantableNote path={path} grants={grants} textClassName="text-muted-foreground text-sm" />
         ) : (
           <>
-            <Field className="gap-1.5">
-              <FieldLabel>{t('whoCanAccess')}</FieldLabel>
-              <RadioGroup
-                value={draft.mode}
-                onValueChange={(mode) => setDraft((d) => ({ ...d, mode: mode as FolderShareMode }))}
-                className="space-y-2"
-              >
-                <RadioGroupItem
-                  value="restricted"
-                  id={`${id}-restricted`}
-                  label={restrictedLabel}
-                  description={restrictedDescription}
-                  size="lg"
-                  variant="outline"
-                  disabled={locked}
-                />
-                <RadioGroupItem
-                  value="specific"
-                  id={`${id}-specific`}
-                  label={people ? t('folderShare.audienceSpecific') : t('audienceSpecific')}
-                  description={
-                    people
-                      ? t(withAgents ? 'folderShare.audienceSpecificDescription' : 'folderShare.audienceSpecificPeopleDescription')
-                      : t('audienceSpecificDescription')
-                  }
-                  size="lg"
-                  variant="outline"
-                  disabled={locked}
-                />
-              </RadioGroup>
-            </Field>
+            <AudienceChoice<FolderShareMode>
+              label={t('whoCanAccess')}
+              value={draft.mode}
+              onChange={(mode) => setDraft((d) => ({ ...d, mode }))}
+              disabled={locked}
+              options={[
+                { value: 'restricted', label: restrictedLabel, description: restrictedDescription },
+                {
+                  value: 'specific',
+                  label: people ? t('folderShare.audienceSpecific') : t('audienceSpecific'),
+                  description: people
+                    ? t(withAgents ? 'folderShare.audienceSpecificDescription' : 'folderShare.audienceSpecificPeopleDescription')
+                    : t('audienceSpecificDescription'),
+                },
+              ]}
+            />
 
             {current.derived.length > 0 ? (
               <ul className="space-y-2">
@@ -392,22 +375,22 @@ function FolderAccessForm({
               </Field>
             ) : null}
 
-            <BannerAlert variant="default" ><BannerAlertMedia><LockIcon /></BannerAlertMedia><BannerAlertDescription>
-              <span data-testid="folder-access-result">{result}</span>
-            </BannerAlertDescription></BannerAlert>
+            <p className="text-muted-foreground text-xs" data-testid="folder-access-result">
+              {result}
+            </p>
             {!canManage ? (
               <p className="text-muted-foreground text-xs">{people ? t('folderShare.viewOnly') : t('viewOnlyAccess')}</p>
             ) : null}
           </>
         )}
       </ModalBody>
-      <ModalFooter className={pathAccess ? undefined : 'sm:justify-between'}>
+      <ModalFooter>
         <Button type="button" variant="outline" disabled={saving} onClick={onDone}>
           {t('cancel')}
         </Button>
         {canManage ? (
           <Button type="button" className="gap-1.5" disabled={!dirty || saving} onClick={() => void save(plan, onDone)}>
-            {saving ? <Loading className="size-3.5 shrink-0" /> : null}
+            {saving ? <Loading /> : null}
             {t('save')}
           </Button>
         ) : null}

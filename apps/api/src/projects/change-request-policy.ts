@@ -442,6 +442,8 @@ export function agentsChangedByConfig(
   manifestPath?: string | null,
   /** The files the release builder lists for any agent, at either side (`agentReleaseClosure`). */
   closure?: ReadonlySet<string>,
+  /** The workspace's `config_one_tree`: a tool or an extension may import app source, so a change there counts too. */
+  oneTree = false,
 ): string[] | null {
   const read = (text: string | null): Record<string, unknown> | null => {
     if (text === null || !text.trim()) return {};
@@ -526,7 +528,7 @@ export function agentsChangedByConfig(
   // (`AGENT_ROOT_FILES`, config-releases/builder.ts): an entry that names one
   // never makes it that entry's alone.
   for (const path of ROOT_INSTRUCTIONS) attributed.delete(path);
-  if ([...paths].some((path) => !attributed.has(path) && configuresEveryAgent(path, before, after, manifestPath, closure))) changed.add('*');
+  if ([...paths].some((path) => !attributed.has(path) && configuresEveryAgent(path, before, after, manifestPath, closure, oneTree))) changed.add('*');
   return [...changed].sort();
 }
 
@@ -546,8 +548,10 @@ function configuresEveryAgent(
   after: Record<string, unknown>,
   manifestPath: string | null | undefined,
   closure: ReadonlySet<string> | undefined,
+  oneTree: boolean,
 ): boolean {
-  if (isContentPath(path)) return false;
+  // The class is asked without `oneTree`: a tree file no reader reads configures no agent.
+  if (isContentPath(path, { oneTree })) return false;
   const refsOf = (raw: Record<string, unknown>) => configReferences(raw);
   const [was, now] = [refsOf(before), refsOf(after)];
   const references = { files: new Set([...was.files, ...now.files]), folders: [...was.folders, ...now.folders] };

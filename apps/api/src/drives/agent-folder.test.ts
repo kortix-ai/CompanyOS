@@ -133,7 +133,7 @@ describe('the agent folder in the mount plan', () => {
 });
 
 describe('agentFolderGrants: a person’s computed reach (kortix_v2_ux on)', () => {
-  const base = { userId: 'ana', primary: new Set(['sales', 'research', 'mykortix']), usable: new Set<string>(), mayWriteAgents: false, owners: new Map<string, string | null>() };
+  const base = { userId: 'ana', primary: new Set(['sales', 'research', 'mykortix']), usable: new Set<string>(), writable: new Set<string>(), owners: new Map<string, string | null>() };
 
   test('read for each primary agent the person may run, nothing for the others', () => {
     expect(agentFolderGrants({ ...base, usable: new Set(['sales', 'viewer']) })).toEqual([{ path: '/Agents/sales', level: 'read' }]);
@@ -144,8 +144,9 @@ describe('agentFolderGrants: a person’s computed reach (kortix_v2_ux on)', () 
     expect(agentFolderGrants({ ...base, owners: new Map([['research', 'ana'], ['sales', 'ben']]) })).toEqual([{ path: '/Agents/research', level: 'write' }]);
   });
 
-  test('write on every primary agent for a person who may write agents; never My Kortix', () => {
-    expect(agentFolderGrants({ ...base, mayWriteAgents: true })).toEqual([
+  test('write on each primary agent the person may write, nothing on the others; never My Kortix', () => {
+    expect(agentFolderGrants({ ...base, writable: new Set(['sales']) })).toEqual([{ path: '/Agents/sales', level: 'write' }]);
+    expect(agentFolderGrants({ ...base, writable: new Set(['sales', 'research', 'mykortix']) })).toEqual([
       { path: '/Agents/research', level: 'write' },
       { path: '/Agents/sales', level: 'write' },
     ]);

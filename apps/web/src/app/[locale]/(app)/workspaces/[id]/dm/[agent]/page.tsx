@@ -3,8 +3,7 @@
 import { notFound, useParams, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
-import { SpaceFileView } from '@/features/drives/space-file-view';
-import { SpaceFolderView } from '@/features/drives/space-folder-view';
+import { SpaceFileView, SpaceFolderView } from '@/features/drives/lazy-space-views';
 import { useProjectSendGate } from '@/hooks/projects/use-project-send-gate';
 import { useFeatureFlag } from '@kortix/sdk/react';
 import { isMyKortixAgentName, MY_KORTIX_AGENT_NAME } from '@kortix/shared';

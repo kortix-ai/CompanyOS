@@ -84,6 +84,11 @@ const optInt = (def: number) =>
       return Number.isNaN(n) ? def : n;
     });
 
+/** An optional positive decimal integer; reject a malformed operator override at boot. */
+const optPositiveInt = (def: number) =>
+  z.string().regex(/^\d+$/, 'Must be a positive integer').default(String(def))
+    .transform(Number).pipe(z.int().positive());
+
 /** Optional boolean. optBoolFalse accepts the common truthy spellings
  * (case-insensitive) so a "1" / "yes" / "on" from a k8s env or secret bundle
  * isn't silently dropped. optBoolTrue keeps its original 'anything but false'
@@ -248,6 +253,8 @@ const envSchema = z.object({
   // starts a card-backed 7-day trial of the $50 plan. Off: the route answers
   // 409 signup_trial_unavailable and new workspaces stay on Free.
   KORTIX_SIGNUP_TRIAL_ENABLED: optBoolFalse,
+  // Separate from checkout and activation. Do not send queued marketing reminders by default.
+  KORTIX_SIGNUP_TRIAL_REMINDERS_ENABLED: optBoolFalse,
   // Kortix Apps: a `static` App is served by the API from content-addressed
   // storage, with no runtime. `false` builds it into a sandbox, as before.
   KORTIX_APPS_STATIC_HOSTING: optBoolTrue,
@@ -365,6 +372,12 @@ const envSchema = z.object({
    * models run on an internal host (Ollama, vLLM).
    */
   KORTIX_LLM_CUSTOM_PROVIDER_ALLOW_HOSTS: optStr,
+
+  // Per workspace, per API replica. Broker and relay share egress budgets,
+  // not the secret-management write budget. Unset uses the defaults below.
+  KORTIX_PROJECT_SECRET_WRITES_PER_HOUR: optPositiveInt(100),
+  KORTIX_SECRET_EGRESS_REQS_PER_MIN: optPositiveInt(600),
+  KORTIX_SECRET_EGRESS_MAX_IN_FLIGHT: optPositiveInt(32),
 
   // ── Streaming secret relay (POST /v1/projects/:id/secrets/:id/relay) ──────
   //
@@ -573,6 +586,12 @@ const envSchema = z.object({
   // *declared* default_agent. Non-subject projects keep the v1 adopt-to-govern
   // behavior (absence of `[[agents]]` → unrestricted) untouched.
   KORTIX_REQUIRE_DECLARED_AGENTS: optBoolFalse,
+
+  // ── Google AI Ultra plan sign-in (optional) ──────────────────────────────
+  // This deployment's Google OAuth client for the Gemini per-user-quota scope.
+  // Unset: the `google_ai_ultra` flag is unavailable and the sign-in is off.
+  GOOGLE_AI_ULTRA_CLIENT_ID: optStr,
+  GOOGLE_AI_ULTRA_CLIENT_SECRET: optStr,
 
   // ── Channels — Slack adapter (optional) ──────────────────────────────────
   SLACK_SIGNING_SECRET: optStr,
@@ -1729,6 +1748,7 @@ export const config = {
   KORTIX_BILLING_INTERNAL_ENABLED: env.KORTIX_BILLING_INTERNAL_ENABLED,
   KORTIX_BOX_DISK_CHARGE_ENABLED: env.KORTIX_BOX_DISK_CHARGE_ENABLED,
   KORTIX_SIGNUP_TRIAL_ENABLED: env.KORTIX_SIGNUP_TRIAL_ENABLED,
+  KORTIX_SIGNUP_TRIAL_REMINDERS_ENABLED: env.KORTIX_SIGNUP_TRIAL_REMINDERS_ENABLED,
   KORTIX_APPS_STATIC_HOSTING: env.KORTIX_APPS_STATIC_HOSTING,
   KORTIX_APPS_RETAINED_DEPLOYMENTS: Math.max(1, env.KORTIX_APPS_RETAINED_DEPLOYMENTS),
   KORTIX_APPS_DEFAULT_ALWAYS_ON: env.KORTIX_APPS_DEFAULT_ALWAYS_ON,
@@ -1761,6 +1781,9 @@ export const config = {
   KORTIX_LLM_CUSTOM_PROVIDER_ALLOW_HOSTS: env.KORTIX_LLM_CUSTOM_PROVIDER_ALLOW_HOSTS.split(',')
     .map((host) => host.trim())
     .filter(Boolean),
+  KORTIX_PROJECT_SECRET_WRITES_PER_HOUR: env.KORTIX_PROJECT_SECRET_WRITES_PER_HOUR,
+  KORTIX_SECRET_EGRESS_REQS_PER_MIN: env.KORTIX_SECRET_EGRESS_REQS_PER_MIN,
+  KORTIX_SECRET_EGRESS_MAX_IN_FLIGHT: env.KORTIX_SECRET_EGRESS_MAX_IN_FLIGHT,
   KORTIX_SECRET_RELAY_STREAM_ENABLED: env.KORTIX_SECRET_RELAY_STREAM_ENABLED,
   KORTIX_RELAY_MAX_REQUEST_BYTES: env.KORTIX_RELAY_MAX_REQUEST_BYTES,
   KORTIX_RELAY_MAX_RESPONSE_BYTES: env.KORTIX_RELAY_MAX_RESPONSE_BYTES,
@@ -1833,6 +1856,10 @@ export const config = {
   CODE_STORAGE_API_BASE: env.CODE_STORAGE_API_BASE,
   CODE_STORAGE_GIT_HOST: env.CODE_STORAGE_GIT_HOST,
   KORTIX_REQUIRE_DECLARED_AGENTS: env.KORTIX_REQUIRE_DECLARED_AGENTS,
+
+  // ─── Google AI Ultra plan sign-in ─────────────────────────────────────────
+  GOOGLE_AI_ULTRA_CLIENT_ID: env.GOOGLE_AI_ULTRA_CLIENT_ID,
+  GOOGLE_AI_ULTRA_CLIENT_SECRET: env.GOOGLE_AI_ULTRA_CLIENT_SECRET,
 
   // ─── Channels (Slack) ─────────────────────────────────────────────────────
   SLACK_SIGNING_SECRET: env.SLACK_SIGNING_SECRET,

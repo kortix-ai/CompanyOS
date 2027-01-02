@@ -1,3 +1,4 @@
+import { useSessionFileSource } from '@/components/session/SessionFileScope';
 /**
  * `show` tool helpers.
  *
@@ -29,17 +30,18 @@ import { fileKeys } from '@/lib/files/hooks';
 import { IMAGE_FADE } from '@/lib/files/image-cache';
 import { showOpenTarget, type ShowRowModel } from '@/lib/session/tools/web-show';
 import { useSandboxImage } from '@/components/session/turn/use-sandbox-image';
-import { SettingsRow } from '@/components/kortix/settings-list';
+import { DENSE_ROW, SettingsRow } from '@/components/kortix/settings-list';
 import { webSpace } from '@/lib/session/user-message';
 import { TURN_SPACE, useTurnPalette } from './styles';
 import { useProxyUrl, useToolNavigation } from './navigation';
 
 export function useShowOpenInTab(props: { type: string; url: string; path: string; title: string }) {
   const { type, url, path, title } = props;
+  const fileSource = useSessionFileSource();
   const { enabled, openExternal, openFile, openPreview } = useToolNavigation();
   const target = useMemo(() => showOpenTarget({ type, url, path }), [type, url, path]);
   const proxy = useProxyUrl(target?.kind === 'localhost' ? url : '');
-  const htmlStaticProxy = useProxyUrl(target?.kind === 'html-file' ? target.staticUrl : '');
+  const htmlStaticProxy = useProxyUrl(!fileSource && target?.kind === 'html-file' ? target.staticUrl : '');
 
   return useCallback(() => {
     if (!target) return;
@@ -123,7 +125,7 @@ export function ShowResultRow({
 ShowResultRow.ownsRowSeparator = true;
 
 /** The leading still in a show row: the settings list's own icon slot, squared. */
-const SHOW_ROW_THUMB = 22;
+const SHOW_ROW_THUMB = DENSE_ROW.slot;
 
 /** Refresh invalidates file queries; onRefresh remounts the card body to reload image bytes. */
 export function ShowFileActions({ path, onRefresh }: { path: string; onRefresh?: () => void }) {

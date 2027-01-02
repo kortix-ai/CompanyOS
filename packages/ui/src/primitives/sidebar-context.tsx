@@ -73,6 +73,11 @@ type SidebarContextProps = {
    * contexts built before the rail (tests, hosts) read as no rail.
    */
   rail?: boolean;
+  /** The active page can render its own list and tools in this sidebar. */
+  pagePanel?: HTMLDivElement | null;
+  setPagePanel?: (node: HTMLDivElement | null) => void;
+  pageTools?: HTMLDivElement | null;
+  setPageTools?: (node: HTMLDivElement | null) => void;
   setRail?: (on: boolean) => void;
 };
 

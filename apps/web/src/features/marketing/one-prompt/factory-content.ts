@@ -115,7 +115,7 @@ export const FAQ = [
   },
   {
     q: 'Is my code safe?',
-    a: 'Agents run in isolated cloud sandboxes and never verify against production. Secrets stay encrypted in your workspace and reach only the agents you grant. Kortix is SOC 2 Type I verified.',
+    a: 'Agents run in isolated cloud sandboxes and never verify against production. Secrets stay encrypted in your workspace and reach only the agents you grant. SOC 2 Type II verified.',
   },
   {
     q: 'What does it cost?',
@@ -127,7 +127,7 @@ export const FAQ = [
   },
   {
     q: 'How do I turn it off?',
-    a: 'kortix triggers pause <slug> stops one loop, and kortix triggers pause stops them all. resume starts them again. To remove a factory, delete its files and its line under imports: in kortix.yaml.',
+    a: 'kortix triggers pause <slug> pauses one trigger, and kortix triggers pause stops them all. resume starts them again. To remove a factory, delete its files and its line under imports: in kortix.yaml.',
   },
 ];
 

@@ -32,8 +32,6 @@ export {
 export { editText } from './edit-text.ts';
 export {
   APPROVALS_KEYS,
-  type ScreenBinding,
-  type ScreenScope,
   matchesApprovalsBinding,
   optionIndexOf,
 } from './keys.ts';

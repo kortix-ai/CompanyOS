@@ -43,6 +43,10 @@ export function createLocalGitUpstream(label: string, files: Record<string, stri
     });
 
   git(root, 'init', '-q', '--bare', '--initial-branch=main', repoUrl);
+  // A push starts detached maintenance, which repacks while the next clone hard-links
+  // the same objects: "fatal: hardlink different from source".
+  git(repoUrl, 'config', 'receive.autogc', 'false');
+  git(repoUrl, 'config', 'maintenance.auto', 'false');
   git(root, 'init', '-q', '--initial-branch=main', work);
   writeFileSync(join(work, 'README.md'), `# ${label}\n`);
   for (const [path, content] of Object.entries(files)) {

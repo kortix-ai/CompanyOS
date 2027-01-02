@@ -1,14 +1,21 @@
 'use client';
 
+import { imagePathProps } from '../lib/image-path';
+import { CopyableTable } from './copyable-table';
 import { appLink } from './app-links';
 import { AppLinkHoverCard } from './app-link-hover-card';
+import { PullRequestMark } from './app-link-details';
 import { ArtifactLink, isArtifactLink } from './artifact-link';
-import { SESSION_LINK_CLASS, SessionLink, isSessionLink } from './session-link';
+import { ChangeRequestLink, isChangeRequestLink } from './change-request-link';
+import { KortixLink, parseKortixLink } from './kortix-link';
+import { FileLinkHoverCard } from './file-link-hover-card';
+import { REQUEST_LINK_CLASS, SESSION_LINK_CLASS, SessionLink, WorkLinks, isSessionLink } from './session-link';
 import { Github } from '../internal/icons/github';
-import { SlackLogoIcon } from '@phosphor-icons/react';
-import { LinearMark, FigmaMark, NotionMark, GoogleDocsMark, GoogleSheetsMark, GoogleSlidesMark } from './app-link-icons';
+import { Slack } from '../internal/icons/slack';
+import { GitPullRequestIcon } from '@phosphor-icons/react';
+import { LinearMark, FigmaMark, NotionMark, GoogleDocsMark, GoogleSheetsMark, GoogleSlidesMark, GoogleDriveMark } from './app-link-icons';
 
-import { toSandboxAbsolutePath } from '@kortix/sdk';
+import { isProxiableLocalhostUrl, toSandboxAbsolutePath } from '@kortix/sdk';
 
 import { useTranslations } from '../i18n';
 
@@ -65,10 +72,6 @@ import { useUiLink, useUiRouter } from '../providers/ui-provider';
 import React, { useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { Block, parseMarkdownIntoBlocks, Streamdown, type StreamdownProps } from 'streamdown';
 
-function SlackMark({ className }: { className?: string }) {
-  return <SlackLogoIcon weight="fill" className={className} />;
-}
-
 // Every link in prose reads as a link at rest: a hairline underline in the
 // link's own ink, full strength on hover. `text-decoration` reaches inline
 // descendants only, so a label that wraps keeps its underline on every line,
@@ -82,8 +85,8 @@ const LINK_CLASS = cn(
   '[overflow-wrap:anywhere]',
 );
 
-// The app mark is inline-block, so the underline skips it, and its color stays
-// fixed. Hover or focus opens the app link card (`AppLinkHoverCard`).
+// The app mark is inline-block, so the underline skips it, and it keeps the
+// app's own colors. Hover or focus opens the app link card (`AppLinkHoverCard`).
 const APP_LINK_CLASS = cn(
   'font-medium text-kortix-blue',
   LINK_UNDERLINE,
@@ -190,14 +193,39 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
       )}
     </ArtifactLink>;
   }
+  // Before the session link: a change request's link is its session's address with the request on it.
+  if (variant !== 'document' && href && isChangeRequestLink(href)) {
+    return <ChangeRequestLink href={href} raw={bareLinkText(children) === href}>
+      {(label, lead) => (
+        <PlainMarkdownLink href={href} lead={lead} linkClass={lead === undefined ? undefined : REQUEST_LINK_CLASS}>
+          {label ?? children}
+        </PlainMarkdownLink>
+      )}
+    </ChangeRequestLink>;
+  }
   if (variant !== 'document' && href && isSessionLink(href)) {
-    return <SessionLink href={href} raw={bareLinkText(children) === href}>
+    return <SessionLink href={href} raw={bareLinkText(children) === href} text={bareLinkText(children)}>
       {(label, lead) => (
         <PlainMarkdownLink href={href} lead={lead} linkClass={lead === undefined ? undefined : SESSION_LINK_CLASS}>
           {label ?? children}
         </PlainMarkdownLink>
       )}
     </SessionLink>;
+  }
+  // After the links above: each of those has an address of its own.
+  if (variant !== 'document' && href && parseKortixLink(href)) {
+    return <KortixLink href={href} raw={bareLinkText(children) === href}>
+      {(label, lead) => (
+        <PlainMarkdownLink href={href} lead={lead}>
+          {label ?? children}
+        </PlainMarkdownLink>
+      )}
+    </KortixLink>;
+  }
+  if (variant !== 'document' && href && appLink(href)?.kind === 'pullRequest') {
+    return <WorkLinks>
+      {(on) => <PlainMarkdownLink href={href} request={on} linkClass={on ? REQUEST_LINK_CLASS : undefined}>{children}</PlainMarkdownLink>}
+    </WorkLinks>;
   }
   return <PlainMarkdownLink href={href}>{children}</PlainMarkdownLink>;
 }
@@ -207,6 +235,7 @@ function PlainMarkdownLink({
   children,
   lead,
   linkClass,
+  request = false,
   ...anchorProps
 }: {
   href?: string;
@@ -215,6 +244,8 @@ function PlainMarkdownLink({
   lead?: React.ReactNode;
   /** The anchor's class in place of the link ink (a session link). */
   linkClass?: string;
+  /** A pull request wears the request glyph, not its host's mark: the one shape for a request in a reply. */
+  request?: boolean;
 } & React.ComponentPropsWithRef<'a'>) {
   const tAppLink = useTranslations('markdownAppLinks');
   const Link = useUiLink();
@@ -256,9 +287,11 @@ function PlainMarkdownLink({
   }
   if (filePath) {
     return (
-      <ClickablePath filePath={filePath} className={cn(LINK_CLASS, 'group')}>
-        {children}
-      </ClickablePath>
+      <FileLinkHoverCard filePath={filePath} label={bareLinkText(children)}>
+        <ClickablePath filePath={filePath} className={cn(LINK_CLASS, 'group')}>
+          {children}
+        </ClickablePath>
+      </FileLinkHoverCard>
     );
   }
 
@@ -268,16 +301,18 @@ function PlainMarkdownLink({
     return <span className={cn(LINK_CLASS, 'group')}>{children}</span>;
   }
 
-  const resolvedHref = proxy(href) ?? href ?? '#';
+  const proxiedHref = proxy(href);
+  if (!proxiedHref && href && isProxiableLocalhostUrl(href)) return <span className={linkClass ?? LINK_CLASS}>{children}</span>;
+  const resolvedHref = proxiedHref ?? href ?? '#';
   const presentation = href === resolvedHref ? appLink(resolvedHref) : null;
   const Mark = presentation
-    ? {
+    ? request ? GitPullRequestIcon : {
         github: Github,
-        slack: SlackMark,
+        slack: Slack,
         linear: LinearMark,
         figma: FigmaMark,
         notion: NotionMark,
-        google: presentation.kind === 'googleDoc' ? GoogleDocsMark : presentation.kind === 'googleSheet' ? GoogleSheetsMark : GoogleSlidesMark,
+        google: presentation.kind === 'googleDoc' ? GoogleDocsMark : presentation.kind === 'googleSheet' ? GoogleSheetsMark : presentation.kind === 'googleSlides' ? GoogleSlidesMark : GoogleDriveMark,
       }[presentation.app]
     : null;
   const plainText = bareLinkText(children);
@@ -311,7 +346,7 @@ function PlainMarkdownLink({
     // centre sits on the capitals' centre, so it overhangs them by the same 0.04em at both ends.
     <>
       <span className="whitespace-nowrap">
-        <span aria-hidden="true" className="pointer-events-none mr-[0.3em] inline-block size-[0.9em] align-[-0.1em]">
+        <span aria-hidden="true" className={cn('pointer-events-none', linkClass ? 'mr-[0.25em] inline-block size-[1.1em] align-[-0.2em]' : 'mr-[0.3em] inline-block size-[0.9em] align-[-0.1em]')}>
           {lead}
         </span>
         {leadSplit ? leadSplit[0] : null}
@@ -321,8 +356,8 @@ function PlainMarkdownLink({
   ) : presentation && Mark ? (
     <>
       <span className="whitespace-nowrap">
-        <span aria-hidden="true" className="pointer-events-none mr-1 inline-block size-[1em] align-[-0.15em] text-muted-foreground">
-          <Mark className="block size-full" />
+        <span aria-hidden="true" className={cn('text-foreground pointer-events-none', request ? 'mr-[0.25em] inline-block size-[1.1em] align-[-0.2em]' : 'mr-1 inline-block size-[1em] align-[-0.15em]')}>
+          {request ? <PullRequestMark href={resolvedHref} /> : <Mark className="block size-full" />}
         </span>
         {!labelNamesApp && <span className="sr-only">{appName}: </span>}
         {split ? split[0] : null}
@@ -339,7 +374,7 @@ function PlainMarkdownLink({
   // into the anchor below, so href, target, rel and onClick stay as they are.
   const withCard = (anchor: React.ReactElement) =>
     presentation && Mark ? (
-      <AppLinkHoverCard href={resolvedHref} link={presentation} Mark={Mark}>
+      <AppLinkHoverCard href={resolvedHref} link={presentation} labelled={plainText !== href}>
         {anchor}
       </AppLinkHoverCard>
     ) : (
@@ -349,7 +384,7 @@ function PlainMarkdownLink({
     return withCard(
       <a
         {...anchorProps}
-        href={href}
+        href={resolvedHref}
         className={anchorClass}
         target="_blank"
         rel="noopener noreferrer"
@@ -408,6 +443,20 @@ function PlainMarkdownLink({
 }
 
 /**
+ * Resolves an image address the way `MarkdownImage` does: through the sandbox proxy, and `blocked` while the
+ * policy holds a remote image back until a click.
+ */
+export function useMarkdownImage(): (src: string) => { src: string | null; blocked: boolean } {
+  const { proxy, policy } = useContext(MarkdownRenderContext);
+  return (src) => {
+    const proxied = proxy(src);
+    if (!proxied && isProxiableLocalhostUrl(src)) return { src: null, blocked: true };
+    const resolved = proxied ?? src;
+    return { src: resolved, blocked: policy.remoteImages === 'click-to-load' && Boolean(remoteImageHost(src, resolved)) };
+  };
+}
+
+/**
  * `flush`: no vertical margin, for an image inside a generative UI block that spaces its own children.
  * `compact`: the click-to-load placeholder is an icon-only button that fills its box, for a small thumbnail
  * whose box would clip the labelled button.
@@ -430,7 +479,9 @@ export function MarkdownImage({
   const tHardcodedUi = useTranslations('hardcodedUi');
   const [loadRequested, setLoadRequested] = useState(false);
   if (!src) return null;
-  const resolvedSrc = proxy(src) ?? src;
+  const proxiedSrc = proxy(src);
+  if (!proxiedSrc && isProxiableLocalhostUrl(src)) return null;
+  const resolvedSrc = proxiedSrc ?? src;
   const remoteHost = remoteImageHost(src, resolvedSrc);
   if (policy.remoteImages === 'click-to-load' && remoteHost && !loadRequested) {
     const label = tHardcodedUi('componentsMarkdownUnifiedMarkdown.loadRemoteImage', { host: remoteHost });
@@ -463,7 +514,7 @@ export function MarkdownImage({
     );
   }
   return (
-    <span className={cn('block', !flush && 'my-5')}>
+    <span {...imagePathProps(src)} className={cn('block', !flush && 'my-5')}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={resolvedSrc}
@@ -605,9 +656,11 @@ const MARKDOWN_COMPONENTS = {
   hr: () => <hr className="border-border my-6 h-px border-0 border-t" />,
 
   table: ({ children }: { children?: React.ReactNode }) => (
-    <div className="kx-md-table border-border my-5 overflow-x-auto rounded-lg border">
-      <table className="!m-0 w-full text-sm">{children}</table>
-    </div>
+    <CopyableTable>
+      <div className="kx-md-table border-border overflow-x-auto rounded-lg border">
+        <table className="!m-0 w-full text-sm">{children}</table>
+      </div>
+    </CopyableTable>
   ),
   thead: ({ children }: { children?: React.ReactNode }) => (
     <thead className="border-border bg-muted border-b">{children}</thead>

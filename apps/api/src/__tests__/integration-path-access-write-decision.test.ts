@@ -49,6 +49,9 @@ const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-path-access-write-decision');
   fake.install();
+  // The switch copies the files that are no config to `/Project`.
+  fake.opensDrives = true;
+  fake.storesDriveWrites = true;
   process.env.KORTIX_LOCAL_DEV = '1';
   config.KORTIX_CONFIG_VOLUMES = '';
   config.KORTIX_PATH_ACCESS = '';

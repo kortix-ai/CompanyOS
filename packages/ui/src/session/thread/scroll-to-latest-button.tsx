@@ -1,7 +1,8 @@
 'use client';
 
 import { CaretDownIcon } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
+import { useStore, type StoreApi } from 'zustand';
 
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
@@ -20,17 +21,22 @@ import { STATUS_BG } from '../../primitives/status';
  *   button opens into an amber pill whose verb names what to do: answer the
  *   agent's question, approve the action it asked to run (a tool permission
  *   or a connector approval), or allow a colleague's access.
+ * - `review`: finished work waits for a look. Nothing stopped for it.
  *
  * Pointing at the button (mouse) or focusing it from the keyboard brings the
  * caret back in every state: it says what a click does, the status says why.
  */
-export type ScrollToLatestStatus = 'idle' | 'working' | 'question' | 'permission' | 'access';
+export type ScrollToLatestStatus = 'idle' | 'working' | 'question' | 'permission' | 'access' | 'review';
 
 type ScrollToLatestButtonProps = {
   visible: boolean;
   status: ScrollToLatestStatus;
   /** Questions in the pending asks; sets the plural of the pill label. */
   questionCount?: number;
+  /** What a click does while nothing waits ("New messages"). Default: "Scroll to bottom". */
+  idleLabel?: string;
+  /** The place it goes to is above: the caret points up. */
+  up?: boolean;
   onClick: () => void;
 };
 
@@ -50,10 +56,12 @@ export function ScrollToLatestButton({
   visible,
   status,
   questionCount = 1,
+  idleLabel,
+  up = false,
   onClick,
 }: ScrollToLatestButtonProps) {
   const t = useTranslations('threads');
-  const needsYou = status === 'question' || status === 'permission' || status === 'access';
+  const needsYou = status === 'question' || status === 'permission' || status === 'access' || status === 'review';
   const label =
     status === 'question'
       ? t('scrollToLatestAnswer', { count: questionCount })
@@ -61,8 +69,10 @@ export function ScrollToLatestButton({
         ? t('scrollToLatestPermission')
         : status === 'access'
           ? t('scrollToLatestAccess')
-          : null;
-  const ariaLabel = label ?? (status === 'working' ? t('scrollToLatestWorking') : t('scrollToBottom'));
+          : status === 'review'
+            ? t('scrollToLatestReview')
+            : null;
+  const ariaLabel = label ?? (status === 'working' ? t('scrollToLatestWorking') : (idleLabel ?? t('scrollToBottom')));
   // The label column collapses over `duration-fast`; keep the last words in
   // it so the text slides out with the pill instead of vanishing at once.
   const [lastLabel, setLastLabel] = useState(label);
@@ -105,8 +115,9 @@ export function ScrollToLatestButton({
         'hit-area-2 bg-background dark:bg-background relative h-8 w-auto max-w-full min-w-8 gap-0 rounded-full',
         'transition-[opacity,scale,border-color,padding] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transition-opacity',
         EASE,
-        // The pill keeps its own amber hover (the wash below); grey would muddy it.
-        needsYou ? 'border-kortix-orange/40 hover:bg-background dark:hover:bg-background px-3' : 'hover:bg-muted dark:hover:bg-muted px-0',
+        // The fill stays the page's own on hover: a grey one matches the agent's bubble and disappears on it.
+        'hover:bg-background dark:hover:bg-background',
+        needsYou ? 'border-kortix-orange/40 px-3' : 'px-0',
         // While the agent works, the border takes the ring's blue too.
         status === 'working' && !showCaret && 'border-ring/50',
         visible
@@ -128,7 +139,7 @@ export function ScrollToLatestButton({
       {/* Glyph slot: the three glyphs share one 16px box and cross-fade, so the pill's left edge never jumps. */}
       <span aria-hidden="true" className="relative grid size-4 shrink-0 place-items-center">
         <Glyph shown={visible && showCaret}>
-          <CaretDownIcon className="size-4" />
+          <CaretDownIcon className={cn('size-4', up && 'rotate-180')} />
         </Glyph>
         <Glyph shown={visible && !showCaret && status === 'working'} lazy className="text-ring">
           <CircleMatrix />
@@ -153,6 +164,17 @@ export function ScrollToLatestButton({
     </Button>
   );
 }
+
+/**
+ * The transcript's button, shown by its scroll state (`useAutoScroll`). It reads the store itself,
+ * so the button showing or hiding re-renders the button and not the chat around it.
+ */
+export const ScrollToLatestChevron = memo(function ScrollToLatestChevron({
+  chevron,
+  ...props
+}: Omit<ScrollToLatestButtonProps, 'visible'> & { chevron: StoreApi<boolean> }) {
+  return <ScrollToLatestButton visible={useStore(chevron)} {...props} />;
+});
 
 /**
  * One glyph of the slot. A `lazy` glyph (the animated dot matrices) mounts

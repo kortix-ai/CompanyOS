@@ -420,6 +420,44 @@ describe('ai-sdk request conversion', () => {
     );
   });
 
+  // Bedrock 400s the whole request when any key in a replayed tool input is blank.
+  const replayedInput = (input: unknown) => {
+    const { messages } = toModelMessages([
+      { role: 'user', content: 'go' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'c1', function: { name: 'bash', arguments: JSON.stringify(input) } }],
+      },
+      { role: 'tool', tool_call_id: 'c1', name: 'bash', content: 'failed' },
+    ]);
+    const assistant = messages.find((m) => m.role === 'assistant');
+    return (assistant?.content as Array<{ type: string; input?: unknown }>).find(
+      (p) => p.type === 'tool-call',
+    )?.input;
+  };
+
+  it('renames blank keys in a replayed tool input at every depth and keeps their values', () => {
+    expect(replayedInput({ command: 'echo', ' ': 'rest', timeout: 1 })).toEqual({
+      command: 'echo',
+      _: 'rest',
+      timeout: 1,
+    });
+    expect(replayedInput({ a: { '': 1 }, b: [{ '\t\n': 2 }, { '\u001f': 3 }, { '\u3000': 4 }] })).toEqual({
+      a: { _: 1 },
+      b: [{ _: 2 }, { _: 3 }, { _: 4 }],
+    });
+  });
+
+  it('gives several blank keys distinct names and never overwrites a real key', () => {
+    expect(replayedInput({ '': 1, ' ': 2, _: 3, _3: 4 })).toEqual({ _2: 1, _4: 2, _: 3, _3: 4 });
+  });
+
+  it('leaves tool inputs without a blank key unchanged', () => {
+    const input = { ' a': 1, 'b c': [null, 'x', { d: '' }], _: { e: ' ' } };
+    expect(replayedInput(input)).toEqual(input);
+  });
+
   it('repairs replayed mixed tool pairs without losing text or the matched result', () => {
     const { messages } = toModelMessages([
       { role: 'user', content: 'run tools' },
@@ -953,6 +991,50 @@ describe('ai-sdk anthropic/bedrock prompt caching (ported from native)', () => {
       providerOptions: { bedrock: { cachePoint: { type: 'default' } } },
     });
   });
+
+  // Asserted on the wire body, not on buildAiSdkArgs: the marker was built
+  // correctly and lost inside the AI SDK, which merges consecutive tool messages.
+  for (const family of ['bedrock', 'anthropic'] as const) {
+    for (const toolCalls of [1, 2, 12]) {
+      it(`${family}: the request after ${toolCalls} tool call(s) marks its last tool result, and only that one`, async () => {
+        const ids = Array.from({ length: toolCalls }, (_, i) => `call_${i}`);
+        let wire: any;
+        await callUpstreamViaAiSdk(
+          {
+            tools: [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } } }],
+            messages: [
+              { role: 'user', content: 'go' },
+              {
+                role: 'assistant',
+                content: null,
+                tool_calls: ids.map((id) => ({ id, type: 'function', function: { name: 'read', arguments: '{}' } })),
+              },
+              ...ids.map((id) => ({ role: 'tool', tool_call_id: id, content: `result ${id}` })),
+            ],
+          },
+          {
+            provider: family,
+            kind: family,
+            baseUrl: family === 'bedrock' ? 'https://bedrock-runtime.us-east-1.amazonaws.com' : 'https://api.anthropic.com/v1',
+            apiKey: 'test',
+            resolvedModel: family === 'bedrock' ? BEDROCK_CLAUDE : 'claude-opus-5-6',
+          } as UpstreamDescriptor,
+          {
+            fetch: async (_url, init) => {
+              wire = JSON.parse(String(init?.body));
+              return new Response('{}', { status: 400 });
+            },
+          },
+        ).catch(() => {});
+
+        const blocks: any[] = wire.messages.at(-1).content;
+        const marked = blocks.map((b) => Boolean(b.cachePoint ?? b.cache_control));
+        expect(blocks.filter((b) => b.toolResult ?? b.type === 'tool_result')).toHaveLength(toolCalls);
+        expect(marked.filter(Boolean)).toHaveLength(1);
+        expect(marked.at(-1)).toBe(true);
+      });
+    }
+  }
 
   it('never attaches cacheControl/cachePoint providerOptions for the openai family', () => {
     const openai = buildAiSdkArgs(

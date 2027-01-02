@@ -27,13 +27,17 @@ export {
   useDriveUsage,
   useFolderMountNotice,
 } from './drives/drive-storage';
+export { driveDisplayLabel, driveMountHint } from './drives/drive-display-label';
 export { drivePathFromParam, drivePathToParam, driveUrlWithPath } from './drives/drive-path-param';
 export { FilePreviewHost } from './file-preview-host';
 export { FilesStoreProvider, getFileIcon } from './project';
 export { ChangeRequestDetailDialog } from './project/components/change-request-detail-dialog';
 export { DiffRenderer } from './project/components/diff-renderer';
 export { DriveExplorer } from './project/components/drive-explorer';
+export { DriveActionRow } from './project/components/drive-toolbar';
 export { DriveUploadTray } from './project/components/drive-upload-tray';
+export { ListingSkeleton } from './project/components/explorer-listing';
+export { DriveRowsSkeleton } from './project/components/drive-rows-view';
 export { FileExplorerPage } from './project/components/file-explorer-page';
 export { FileThumbnail } from './project/components/file-thumbnail';
 export { ListedItemDialog } from './project/components/listed-item';
@@ -57,6 +61,7 @@ export {
 } from './project/hooks/use-change-requests';
 export { useSelectedVersion } from './project/store/version-store';
 export { workspaceFileSource } from './runtime/file-source';
+export { useDriveMediaStream } from './runtime/hooks/use-media-stream';
 export { useWorkspaceSearch } from './runtime/hooks/use-workspace-search';
 export { SandboxFileExplorer } from './runtime/sandbox-file-explorer';
 export { CodeEditor } from './editor/lazy-code-editor';

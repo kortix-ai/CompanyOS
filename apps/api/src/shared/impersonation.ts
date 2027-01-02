@@ -199,7 +199,7 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   { re: /^\/v1\/projects\/[^/]+\/model-defaults$/ },
   // The rest of the model policy: which models the workspace may use, and how the gateway routes them.
   { re: /^\/v1\/projects\/[^/]+\/(model-access|model-enablement)$/ },
-  { re: /^\/v1\/projects\/[^/]+\/gateway\/routing-policy$/ },
+  { re: /^\/v1\/projects\/[^/]+\/gateway\/routing-policy(\/agents\/[^/]+)?$/ },
   // A workspace feature flag is durable: the `path_access` and `config_volume` switches rewrite agent roles, agent
   // files, config grants and git. Both mounts of the setting (`/features` and its alias `/experimental`).
   { re: /^\/v1\/projects\/[^/]+\/(features|experimental)$/ },

@@ -136,6 +136,12 @@ for (const editable of [false, true]) {
       expect(writes).toEqual([markdown]);
       expect(copy.getAttribute('aria-label')).toBe('Copied');
       if (editable) {
+        // A doc page opens in Viewing (#14557): an edit counts once the person is Editing.
+        const editingTab = container.querySelector('[role="tab"][id$="-trigger-editing"]')!;
+        await act(async () => {
+          editingTab.dispatchEvent(new browser.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        });
+        expect(editingTab.getAttribute('data-state')).toBe('active');
         const element = container.querySelector('.tiptap') as unknown as HTMLElement & { editor: Editor };
         await act(async () => {
           element.editor.commands.setContent('<h1>First</h1><p>Unsaved edit.</p>');

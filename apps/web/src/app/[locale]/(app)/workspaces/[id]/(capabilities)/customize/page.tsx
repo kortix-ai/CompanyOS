@@ -57,7 +57,7 @@ export default function ProjectCustomizePage() {
   const { settled, tabs } = useCapabilityAccess(projectId || undefined);
   const landing = tabs[0] ?? null;
   // Agent-centric (`kortix_v2_ux`): Agents is not in Workspace settings, so
-  // land on `/admin` and let it pick the first row, as the sidebar row does.
+  // land on `/settings` and let it pick the first row, as the sidebar row does.
   const v2 = useFeatureFlag(projectId || undefined, 'kortix_v2_ux');
 
   useEffect(() => {
@@ -70,7 +70,7 @@ export default function ProjectCustomizePage() {
       router.replace(`/workspaces/${projectId}`);
       return;
     }
-    router.replace(v2.enabled ? `/workspaces/${projectId}/admin` : capabilityTabHref(projectId, landing));
+    router.replace(v2.enabled ? `/workspaces/${projectId}/settings` : capabilityTabHref(projectId, landing));
   }, [projectId, rawSection, settled, landing, v2.isLoading, v2.enabled, router]);
 
   if (!rawSection && projectId) return <CapabilitiesSkeleton />;

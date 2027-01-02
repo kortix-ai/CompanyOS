@@ -144,8 +144,16 @@ export type ProductEvent =
   // Revenue
   /** A request was refused for billing. `reason`, `where`. */
   | 'billing_gate_hit'
-  /** A Stripe checkout was created. `kind`: subscription | credits, `tier`, `amount_usd`. */
+  /**
+   * A Stripe checkout was created. `kind`: subscription | credits | signup_trial, `tier`, `amount_usd`. `embedded: true`:
+   * the card form showed inside the onboarding chat, with no click; the hosted page opens on one, so do not compare the two.
+   */
   | 'checkout_started'
+  /**
+   * One AI step of the onboarding chat before the trial card ended (Kortix pays for it). `kind`: suggest (read the
+   * company, suggest jobs) | draft (part one). `status`: ok | error, `model`, `input_tokens`, `output_tokens`, `cost_usd`, `duration_ms`.
+   */
+  | 'onboarding_chat_generated'
   /**
    * A plan became active. `tier`, `amount_usd` per month, `store`, `via`. `signup_trial: true` is the
    * signup trial's card going in on Checkout ("card connected"): no money yet, `trial_converted` is its first charge.
@@ -269,6 +277,7 @@ export function isStaffEmail(email: string | null | undefined): boolean {
 const CHECKED_PEOPLE_MAX = 50_000;
 // replica-local: the user ids this process already checked; each process checks a person once.
 const checkedPeople = new Set<string>();
+let staffLookupActive = false;
 
 async function isStaffUser(userId: string): Promise<boolean> {
   const rows = (await db.execute(
@@ -280,16 +289,19 @@ async function isStaffUser(userId: string): Promise<boolean> {
 /**
  * Once per person and process: read the person's email and, for staff, set
  * `$internal_or_test_user` on their PostHog person. Never awaited; a failed
- * read is retried with the person's next event.
+ * read is retried with the person's next event. A busy lookup also defers to
+ * the next event: bulk summaries must not queue thousands of request-pool reads.
  */
 function flagStaffOnce(posthog: PostHog, userId: string): void {
   // config.DATABASE_URL is what db.ts exports as hasDatabase. Reading config keeps this
   // module loadable under the many unit tests that mock ./db with `db` alone.
-  if (!config.DATABASE_URL || !isUuid(userId) || checkedPeople.has(userId)) return;
+  if (!config.DATABASE_URL || !isUuid(userId) || checkedPeople.has(userId) || staffLookupActive) return;
   if (checkedPeople.size >= CHECKED_PEOPLE_MAX) checkedPeople.clear();
   checkedPeople.add(userId);
+  staffLookupActive = true;
   isStaffUser(userId).then(
     (staff) => {
+      staffLookupActive = false;
       if (!staff) return;
       posthog.capture({
         distinctId: userId,
@@ -298,6 +310,7 @@ function flagStaffOnce(posthog: PostHog, userId: string): void {
       });
     },
     () => {
+      staffLookupActive = false;
       checkedPeople.delete(userId);
     },
   );

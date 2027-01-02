@@ -7,7 +7,6 @@ import {
   CUSTOM_TIMING_LABEL,
   describeCadence,
   describeConditions,
-  describeLastRun,
   describeNextRun,
   describeOneOff,
   describeRunLocation,
@@ -194,44 +193,6 @@ describe('triggerStatus — what it is, not what you can do to it', () => {
     const status = triggerStatus(false, testUiTranslator);
     expect(status.label).toBe('Paused');
     expect(status.active).toBe(false);
-  });
-});
-
-describe('describeLastRun', () => {
-  const now = Date.parse('2026-08-12T12:00:00.000Z');
-  const ago = (ms: number) => new Date(now - ms).toISOString();
-
-  const never: (string | null | undefined)[] = [null, undefined, 'not-a-date'];
-  for (const iso of never) {
-    test(`${String(iso)} reads as Never`, () => {
-      expect(describeLastRun(iso, now)).toBe('Never');
-    });
-  }
-
-  const elapsed: [number, string][] = [
-    [30_000, 'Just now'],
-    [60_000, '1 minute ago'],
-    [12 * 60_000, '12 minutes ago'],
-    [60 * 60_000, '1 hour ago'],
-    [3 * 60 * 60_000, '3 hours ago'],
-    [24 * 60 * 60_000, '1 day ago'],
-    [5 * 24 * 60 * 60_000, '5 days ago'],
-  ];
-
-  for (const [ms, expected] of elapsed) {
-    test(`${ms}ms ago reads as "${expected}"`, () => {
-      expect(describeLastRun(ago(ms), now)).toBe(expected);
-    });
-  }
-
-  test('a clock skew into the future does not print a negative age', () => {
-    expect(describeLastRun(new Date(now + 5_000).toISOString(), now)).toBe('Just now');
-  });
-
-  test('older than a month falls back to a date, not "400 days ago"', () => {
-    const result = describeLastRun(ago(400 * 24 * 60 * 60_000), now);
-    expect(result).not.toContain('ago');
-    expect(result).toContain('2025');
   });
 });
 

@@ -94,12 +94,13 @@ export async function loadSplitAccess(projectId: string): Promise<SplitAccessInp
  * After the version that moved own sets inline is saved: each moved set's
  * rows name `@<agent>`, and the stored set `@<agent>` exists (a copy of the
  * old one, unless the access sync stored it already). The rows never name a
- * set the version removed, even with the flag still off. One transaction.
+ * set the version removed, even with the flag still off (while git serves the
+ * workspace, they change with the flag write instead). One transaction.
  * `moved` when the hash at its start is not `expected` (a row was written
  * after the plan read them); `hash` is the hash after its writes.
  */
-export async function retireMovedOwnSets(projectId: string, expected: string, moves: readonly MovedOwnSet[]): Promise<{ moved: boolean; hash: string }> {
-  return db.transaction(async (tx) => {
+export async function retireMovedOwnSets(projectId: string, expected: string, moves: readonly MovedOwnSet[], executor: Executor = db): Promise<{ moved: boolean; hash: string }> {
+  return executor.transaction(async (tx) => {
     const moved = (await agentAccessHash(projectId, tx)) !== expected;
     for (const move of moves) {
       const [connector] = await tx

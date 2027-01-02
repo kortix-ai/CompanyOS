@@ -1,7 +1,8 @@
+import { cliCommand } from './support/cli-command.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 // `kortix cr revert <cr>` posts the revert route and prints one line that names
 // the request, the revert commit and the base branch. `cr ls` and `cr show` say
@@ -9,7 +10,6 @@ import { join, resolve } from 'node:path';
 // The real CLI process runs against a stub API; the stub sends each response
 // shape of the route, and the test reads the exit code, stdout and stderr.
 
-const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT = 'proj_cr_revert';
 const CR_ID = '11111111-2222-4333-8444-555555555555';
 const ORIGINAL_ENV = { ...process.env };
@@ -130,7 +130,7 @@ async function runCli(args: string[], configFile: string, extraEnv: Record<strin
   ]) {
     if (!(key in extraEnv)) delete env[key];
   }
-  const proc = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn({ cmd: [...cliCommand, ...args], cwd: tmp, env, stdout: 'pipe', stderr: 'pipe' });
   const timeout = setTimeout(() => proc.kill(), 15_000);
   const [code, stdout, stderr] = await Promise.all([
     proc.exited,

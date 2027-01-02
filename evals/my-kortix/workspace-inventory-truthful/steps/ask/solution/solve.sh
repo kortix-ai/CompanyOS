@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 mkdir -p /logs/agent; cat > /logs/agent/response.md <<"EOF"
 Here is what this workspace has now:
 

@@ -505,7 +505,7 @@ describe('resolveDefaultModelForPrincipal — the real "auto" resolution used at
 // `agentDefaults['default']` — which never matches a pin set on the real
 // agent name ('kortix') — and silently fell through to the project/account/
 // platform default instead of the pinned (possibly pricier / provider-
-// mismatched) model, with no error anywhere. cachedSessionAgent now resolves
+// mismatched) model, with no error anywhere. agentNameOfSession now resolves
 // the sentinel to the project's declared default agent (getSessionAgentContext's
 // projectDefaultAgent, mirroring kortix.yaml/PUT-default-agent) before doing
 // the agentDefaults lookup.

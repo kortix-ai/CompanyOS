@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (real Postgres, the real app, Platinum faked at `fetch`,
  * git from local bare repositories): the agent and skill scope of a held
@@ -38,6 +39,7 @@ const { scopedWorkspace, heldSession, hold, ownerSaves } = heldScopeFixtures(fx)
 const previousLocalDev = process.env.KORTIX_LOCAL_DEV;
 // The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
 const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
+const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only apps/api/src/__tests__/integration-config-held-scope-fail-closed.test.ts');
@@ -53,6 +55,7 @@ afterAll(() => {
   if (previousLocalDev === undefined) delete process.env.KORTIX_LOCAL_DEV;
   else process.env.KORTIX_LOCAL_DEV = previousLocalDev;
   sleep.mockRestore();
+  storageSleep.mockRestore();
   fake.uninstall();
   cache.remove();
   fx.remove();

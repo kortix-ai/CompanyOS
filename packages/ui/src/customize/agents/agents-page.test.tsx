@@ -90,7 +90,7 @@ describe('AgentsPage sections', () => {
     const start = markup.indexOf(`aria-labelledby="${headingId}"`);
     if (start < 0) return [];
     const end = markup.indexOf('</section>', start);
-    return [...markup.slice(start, end).matchAll(/admin\/agents\/([\w-]+)"/g)].map((m) => m[1]);
+    return [...markup.slice(start, end).matchAll(/settings\/agents\/([\w-]+)"/g)].map((m) => m[1]);
   };
 
   // 2026-12-02: `primary: true` (or the older `mode: primary`) is the only difference between agents.

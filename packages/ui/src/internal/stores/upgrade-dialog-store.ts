@@ -12,6 +12,7 @@ export type UpgradeTrigger =
   | 'send_gate'
   | 'session_blocked'
   | 'session_gate_card'
+  | 'turn_error_card'
   | 'new_session'
   | 'new_session_refused'
   | 'api_402'
@@ -46,6 +47,8 @@ interface UpgradeDialogState {
   billingState?: BillingState;
   /** What opened the dialog; `undefined` for a caller that names none. */
   trigger?: UpgradeTrigger;
+  /** Open on the auto top-up settings (the top-up view only). */
+  autoTopup?: boolean;
   /** The Credits tier the person last picked in the dialog. Reopening the
    *  dialog keeps it, so it opens on the entry tier only until they pick. */
   pickedMonthlyUsd?: number;
@@ -57,6 +60,7 @@ interface UpgradeDialogState {
     hasSubscription?: boolean;
     billingState?: BillingState;
     trigger?: UpgradeTrigger;
+    autoTopup?: boolean;
   }) => void;
   closeUpgradeDialog: () => void;
 }
@@ -69,6 +73,7 @@ export const useUpgradeDialogStore = create<UpgradeDialogState>((set) => ({
   hasSubscription: undefined,
   billingState: undefined,
   trigger: undefined,
+  autoTopup: undefined,
   pickedMonthlyUsd: undefined,
   setPickedMonthlyUsd: (monthlyUsd) => set({ pickedMonthlyUsd: monthlyUsd }),
   openUpgradeDialog: (opts) =>
@@ -80,6 +85,7 @@ export const useUpgradeDialogStore = create<UpgradeDialogState>((set) => ({
       hasSubscription: opts.hasSubscription,
       billingState: opts.billingState,
       trigger: opts.trigger,
+      autoTopup: opts.autoTopup,
     }),
   closeUpgradeDialog: () => set({ isOpen: false }),
 }));

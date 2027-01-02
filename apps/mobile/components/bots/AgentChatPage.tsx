@@ -37,50 +37,59 @@
  */
 
 import * as React from 'react';
-import { FlatList, Keyboard, View, type ListRenderItem, type TextInputInstance } from 'react-native';
-import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import { FlatList, Keyboard, Platform, Pressable, View, type ListRenderItem, type TextInputInstance } from 'react-native';
+import type { BottomSheetModal } from '@gorhom/bottom-sheet';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
 import { useIsFocused } from 'expo-router/react-navigation';
 import { useTranslation } from 'react-i18next';
-import type { Bot } from '@kortix/sdk';
-import type { SessionAskAnswer } from '@kortix/sdk';
+import { stripReferenceBlocks } from '@kortix/shared';
+import type { Bot, BotMessageArtifact, SessionAskAnswer } from '@kortix/sdk';
 import {
   useAnswerSessionAsk,
   useBotChat,
   useBotMessages,
+  useBotRuns,
   useSendBotMessage,
   useSessionAsks,
   type BotMessageDraft,
 } from '@kortix/sdk/react';
+import { safeHttpUrl } from '@kortix/shared';
 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import { FilePreview } from '@/components/files/FilePreviewRenderers';
 import { Composer } from '@/components/kortix/composer';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
+import { CopyContentButton, KortixBottomSheetModal } from '@/components/kortix/sheet';
 import { TextShimmer } from '@/components/kortix/text-shimmer';
 import { useToast } from '@/components/kortix/toast-provider';
 import { BotThreadMark, useMarkBotReadWhileVisible } from '@/components/bots/bot-chat';
 import { FLOATING_MENU_CLEARANCE, FloatingMenuButton } from '@/components/session/FloatingMenuButton';
+import { ConnectorHandoffProvider, ConnectorHandoffSession } from '@/components/session/ConnectorHandoffProvider';
 import { SessionThreadTitle } from '@/components/session/SessionThreadTitle';
 import { QuestionPrompt } from '@/components/session/QuestionPrompt';
 import { PermissionPromptCard } from '@/components/session/PermissionPromptCard';
-import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
 import type { PermissionReply } from '@/components/session/tool/tool-part-renderer';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { TextPartBlock } from '@/components/session/turn/text-part';
-import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-message';
+import { UserMessageBubble } from '@/components/session/turn/user-message';
 import { AgentPixelMark } from '@/components/session/tool/shared/agent-pixel-mark';
+import { openArtifactLink } from '@/lib/artifacts/open-artifact-link';
 import {
   agentChatRows,
   agentChatThreads,
   askAsPermission,
   askAsQuestion,
+  botMessageDraft,
   chatHasThreads,
   earlierChatSessionIds,
   noticePlainText,
   sendErrorKey,
+  startingThreadIds,
   threadAsks,
   threadExcerpt,
   threadNeedingInput,
@@ -90,11 +99,16 @@ import {
   type ThreadNeedingInput,
 } from '@/lib/bots/agent-chat';
 import { botMarkSlug } from '@/lib/bots/bot-rows';
+import { getFilePreviewType } from '@/lib/files/preview-type';
 import { haptics } from '@/lib/haptics';
-import { ArrowBendUpLeftIcon, ClockCounterClockwiseIcon, FileTextIcon, XIcon } from '@/lib/icons';
+import { ArrowBendUpLeftIcon, CaretRightIcon, ClockCounterClockwiseIcon, FileTextIcon, XIcon } from '@/lib/icons';
+import { useProjectBranches, useProjectFileContent } from '@/lib/projects/hooks';
 import type { QuestionAnswer } from '@/lib/session/types';
+import { openLink } from '@/lib/utils/open-link';
+import mobileType from '@/lib/ui/type-scale.json';
 import { THEME } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
+import { useArtifactViewerStore } from '@/stores/artifact-viewer-store';
 
 /** The thread composer's resting gap and its gap to the keyboard (ProjectHome's values). */
 const COMPOSER_BOTTOM_GAP = 12;
@@ -104,11 +118,23 @@ const LIVE_MS = 5_000;
 /** How often "Working…" re-checks a send that has no reply yet. */
 const AWAIT_TICK_MS = 15_000;
 /** Mention chips have no sessions to name here. */
-const NO_SESSIONS: { id: string; title: string }[] = [];
+const PERSON_MESSAGE_TEXT_STYLE = { fontFamily: 'Roobert-Regular', ...mobileType.conversation } as const;
+/** File preview sheet partial detent so iOS 26 sheet glass activates (`withFullDetent` adds full screen). */
+const FILE_SHEET_SNAP_POINTS = ['88%'];
 
 interface ReplyTarget {
   rootId: string;
   excerpt: string;
+}
+
+interface MessagePreviewFile {
+  path: string;
+  name: string;
+  sessionId: string | null;
+}
+
+function repoRelativePath(path: string): string {
+  return path.replace(/^\/workspace\//, '').replace(/^\/+/, '');
 }
 
 export function AgentChatPage({
@@ -140,8 +166,10 @@ export function AgentChatPage({
   const chatData = chat.data;
   const threaded = !!chatData && chatHasThreads(chatData);
 
-  // An older server: the chat is a session. Open it once this mount's read confirmed it.
-  const legacySessionId = chatData && !threaded && chat.isFetchedAfterMount ? chatData.session_id : '';
+  // An older server: the chat is a session. Open it once this mount's read confirmed it,
+  // or immediately from cache when offline (`paused`) so it never spins forever.
+  const legacyConfirmed = chat.isFetchedAfterMount || chat.fetchStatus === 'paused';
+  const legacySessionId = chatData && !threaded && legacyConfirmed ? chatData.session_id : '';
   const openedLegacyRef = React.useRef(false);
   React.useEffect(() => {
     if (!bot || !legacySessionId || openedLegacyRef.current) return;
@@ -152,22 +180,32 @@ export function AgentChatPage({
   // "Working…" for a send with no reply yet expires on a timer, not only on new data.
   const [now, setNow] = React.useState(() => Date.now());
   const [working, setWorking] = React.useState(false);
-  const workerSessionIds = React.useMemo(
-    () => (chatData?.workers ?? []).filter((w) => w.status === 'running').map((w) => w.session_id),
-    [chatData?.workers]
-  );
+  const runsQuery = useBotRuns(projectId, botId, { enabled: threaded, live: working && isFocused, poll: isFocused });
+  const workerSessionIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    for (const worker of chatData?.workers ?? []) {
+      if (worker.status === 'running' && worker.session_id) ids.add(worker.session_id);
+    }
+    for (const run of runsQuery.data ?? []) {
+      if (run.status === 'running' && run.session_id) ids.add(run.session_id);
+    }
+    return [...ids];
+  }, [chatData?.workers, runsQuery.data]);
   const dm = useBotMessages(projectId, botId, {
     enabled: threaded,
     sessionIds: workerSessionIds,
-    live: working,
+    live: working && isFocused,
   });
   const threads = React.useMemo(() => agentChatThreads(dm.messages), [dm.messages]);
-  const workingIds = React.useMemo(() => workingThreadIds(chatData, threads, now), [chatData, threads, now]);
+  const workingIds = React.useMemo(
+    () => workingThreadIds(chatData, threads, now, runsQuery.data),
+    [chatData, threads, now, runsQuery.data]
+  );
   const anyWorking = workingIds.size > 0;
   React.useEffect(() => setWorking(anyWorking), [anyWorking]);
 
   // The project's open asks (one query per project, shared with the session pages).
-  const asksQuery = useSessionAsks(projectId, { enabled: threaded });
+  const asksQuery = useSessionAsks(projectId, { enabled: threaded, poll: isFocused });
   const refetchAsks = asksQuery.refetch;
   // Coming back to the chat reads the asks again.
   React.useEffect(() => {
@@ -198,8 +236,8 @@ export function AgentChatPage({
   const workSessions = React.useMemo(() => threadWorkSessions(chatData, threads), [chatData, threads]);
   const asksByRoot = React.useMemo(() => threadAsks(asksQuery.data?.asks, workSessions), [asksQuery.data, workSessions]);
   const rows = React.useMemo(
-    () => agentChatRows(threads, expanded, workingIds, workSessions, asksByRoot),
-    [threads, expanded, workingIds, workSessions, asksByRoot]
+    () => agentChatRows(threads, expanded, workingIds, workSessions, asksByRoot, startingThreadIds(chatData, workingIds)),
+    [threads, expanded, workingIds, workSessions, asksByRoot, chatData]
   );
   // The chat's session from before threads (newest first): the list's top row opens the newest.
   const earlierSessionId = (threaded && chatData ? earlierChatSessionIds(chatData) : [])[0] ?? null;
@@ -207,11 +245,14 @@ export function AgentChatPage({
   const listRows = React.useMemo(() => [...rows].reverse(), [rows]);
 
   const [replyTo, setReplyTo] = React.useState<ReplyTarget | null>(null);
-  const [value, setValue] = React.useState('');
+  const [previewFile, setPreviewFile] = React.useState<MessagePreviewFile | null>(null);
+  const [previewCopyText, setPreviewCopyText] = React.useState('');
+  const fileSheetRef = React.useRef<BottomSheetModal>(null);
   const listRef = React.useRef<FlatList<AgentChatRow>>(null);
   const inputRef = React.useRef<TextInputInstance>(null);
   const send = useSendBotMessage(projectId, botId ?? '');
   const { mutateAsync: sendMessage } = send;
+  const cancelReply = React.useCallback(() => setReplyTo(null), []);
 
   const pickThread = React.useCallback(
     (rootId: string) => {
@@ -279,36 +320,107 @@ export function AgentChatPage({
     [listRows, pickThread]
   );
   // A row not measured yet: jump near it, then scroll to it once it rendered.
+  const scrollRetryRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(
+    () => () => {
+      if (scrollRetryRef.current !== null) {
+        clearTimeout(scrollRetryRef.current);
+        scrollRetryRef.current = null;
+      }
+    },
+    []
+  );
   const onScrollToIndexFailed = React.useCallback((info: { index: number; averageItemLength: number }) => {
     listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
-    setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true }), 100);
+    if (scrollRetryRef.current !== null) clearTimeout(scrollRetryRef.current);
+    scrollRetryRef.current = setTimeout(() => {
+      scrollRetryRef.current = null;
+      listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true });
+    }, 100);
   }, []);
 
-  const handleSubmit = React.useCallback(() => {
-    const text = value.trim();
-    if (!text || !threaded || !bot) return;
-    const target = replyTo;
-    const draft: BotMessageDraft = { text, ...(target ? { thread_root_id: target.rootId } : {}) };
-    haptics.tap();
-    setValue('');
-    setReplyTo(null);
-    setNow(Date.now());
-    // A new thread lands at the bottom: show it. A reply shows in its thread, where the person is.
-    if (!target) listRef.current?.scrollToOffset({ offset: 0, animated: true });
-    sendMessage(draft).catch((error: unknown) => {
-      toast.error(t(sendErrorKey(error), { name: bot.name }));
-      // Give the words back, unless the person already typed something new.
-      setValue((current) => (current ? current : text));
-      if (target) setReplyTo((current) => current ?? target);
-    });
-  }, [value, threaded, bot, replyTo, sendMessage, toast, t]);
+  const handleSend = React.useCallback(
+    async (text: string, target: ReplyTarget | null): Promise<boolean> => {
+      if (!text || !threaded || !bot) return false;
+      // Plain messages set `continue_thread: true` so they continue the chat's
+      // last thread instead of spawning a fresh worker per message.
+      const draft: BotMessageDraft = botMessageDraft(text, target?.rootId);
+      haptics.tap();
+      setReplyTo(null);
+      setNow(Date.now());
+      // A plain message lands at the bottom: show it. A reply shows in its thread.
+      if (!target) listRef.current?.scrollToOffset({ offset: 0, animated: true });
+      try {
+        await sendMessage(draft);
+        return true;
+      } catch (error: unknown) {
+        toast.error(t(sendErrorKey(error), { name: bot.name }));
+        if (target) setReplyTo((current) => current ?? target);
+        return false;
+      }
+    },
+    [threaded, bot, sendMessage, toast, t]
+  );
 
-  // The composer rests on the safe-area line and rides the keyboard (ProjectHome's rule).
+  const openMessageFile = React.useCallback(
+    (path: string, ownerSessionId: string | null) => {
+      if (!path) return;
+      haptics.tap();
+      if (openArtifactLink(path)) return;
+      const safe = safeHttpUrl(path);
+      if (safe) {
+        void openLink(safe);
+        return;
+      }
+      setPreviewCopyText('');
+      setPreviewFile({
+        path,
+        name: path.split('/').pop() || path,
+        sessionId: ownerSessionId,
+      });
+      fileSheetRef.current?.present();
+    },
+    []
+  );
+
+  const openMessageArtifact = React.useCallback(
+    (artifact: BotMessageArtifact) => {
+      haptics.tap();
+      if (artifact.url && openArtifactLink(artifact.url)) return;
+      useArtifactViewerStore.getState().open({ projectId, artifactId: artifact.artifact_id });
+    },
+    [projectId]
+  );
+
+  const openPreviewSession = React.useCallback(
+    (sessionId: string) => {
+      fileSheetRef.current?.dismiss();
+      openSession(sessionId);
+    },
+    [openSession]
+  );
+
+  // The composer rests on the safe-area line and rides the keyboard via
+  // GPU-composited translateY with zero per-frame Yoga relayout.
   const restingGap = Math.max(insets.bottom, COMPOSER_BOTTOM_GAP);
-  const { progress } = useReanimatedKeyboardAnimation();
-  const composerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: progress.value * (restingGap - KEYBOARD_GAP) }],
+  const { height: keyboardHeight, progress } = useReanimatedKeyboardAnimation();
+  const keyboardShiftStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: Math.min(0, (keyboardHeight?.value ?? 0) + progress.value * (restingGap - KEYBOARD_GAP)) },
+    ],
   }));
+  const centerShiftStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: (keyboardHeight?.value ?? 0) / 2 }],
+  }));
+
+  const workSessionsRef = React.useRef(workSessions);
+  workSessionsRef.current = workSessions;
+  const openThreadFile = React.useCallback(
+    (path: string, messageSessionId: string | null, threadId: string) => {
+      openMessageFile(path, messageSessionId ?? workSessionsRef.current.get(threadId) ?? null);
+    },
+    [openMessageFile]
+  );
 
   const renderItem = React.useCallback<ListRenderItem<AgentChatRow>>(
     ({ item }) => (
@@ -318,19 +430,34 @@ export function AgentChatPage({
         onReply={pickThread}
         onExpand={expandThread}
         onOpenSession={openSession}
+        onOpenFile={openThreadFile}
+        onOpenArtifact={openMessageArtifact}
         onAnswerQuestion={answerQuestion}
         onDismissQuestion={dismissQuestion}
         onAnswerPermission={answerPermission}
       />
     ),
-    [isDark, pickThread, expandThread, openSession, answerQuestion, dismissQuestion, answerPermission]
+    [
+      isDark,
+      pickThread,
+      expandThread,
+      openSession,
+      openThreadFile,
+      openMessageArtifact,
+      answerQuestion,
+      dismissQuestion,
+      answerPermission,
+    ]
   );
   const earlierRow = earlierSessionId ? (
     <EarlierConversationRow onPress={() => openSession(earlierSessionId)} />
   ) : null;
 
-  const failed = (chat.isError && !chatData) || (dm.isError && dm.messages.length === 0);
-  const loading = !bot || !chatData || !threaded || dm.isLoading;
+  const failed =
+    (chat.isError && !chatData) ||
+    (Boolean(chatData) && !threaded && legacyConfirmed && !legacySessionId) ||
+    (dm.isError && dm.messages.length === 0);
+  const loading = !bot || !chatData || !threaded || dm.isLoading || Boolean(dm.isPending);
   const { loadOlder, hasOlder, isLoadingOlder } = dm;
   const retry = React.useCallback(() => {
     haptics.tap();
@@ -341,50 +468,60 @@ export function AgentChatPage({
   const title = bot ? (
     <SessionThreadTitle title={bot.name} leading={<BotThreadMark bot={bot} />} />
   ) : undefined;
+  const pageBackground = THEME[isDark ? 'dark' : 'light'].background;
 
-  return (
+  const page = (
     <View className="flex-1 bg-background">
-      <KeyboardAvoidingView className="flex-1" behavior="padding">
-        <View className="flex-1">
-          {botMissing && !bot ? (
-            <View className="flex-1 items-center justify-center gap-2 px-8">
-              <Text variant="small" className="text-center leading-5">
-                {t('bots.chat.notFoundTitle')}
-              </Text>
-              <Text variant="muted" className="text-center">
-                {t('bots.chat.notFoundDescription')}
-              </Text>
-            </View>
-          ) : failed ? (
-            <View className="flex-1 items-center justify-center gap-2 px-4">
-              <Text variant="small" className="leading-5">
-                {t('bots.chat.loadFailed')}
-              </Text>
-              <Button variant="secondary" size="sm" onPress={retry}>
-                <Text>{t('bots.chat.tryAgain')}</Text>
-              </Button>
-            </View>
-          ) : loading ? (
-            <View className="flex-1 items-center justify-center">
-              <KortixLoader />
-            </View>
-          ) : rows.length === 0 ? (
-            <View className="flex-1" style={{ paddingTop: insets.top + FLOATING_MENU_CLEARANCE }}>
-              {earlierRow}
-              <View className="flex-1 items-center justify-center gap-3 px-8" onTouchStart={Keyboard.dismiss}>
-                <AgentPixelMark slug={botMarkSlug(bot)} size={21} tile={32} />
-                <Text className="text-center text-muted-foreground">{t('bots.chat.empty', { name: bot.name })}</Text>
-              </View>
-            </View>
-          ) : (
+      <View className="flex-1">
+        {botMissing && !bot ? (
+          <Reanimated.View className="flex-1 items-center justify-center gap-2 px-8" style={centerShiftStyle}>
+            <Text variant="small" className="text-center leading-5">
+              {t('bots.chat.notFoundTitle')}
+            </Text>
+            <Text variant="muted" className="text-center">
+              {t('bots.chat.notFoundDescription')}
+            </Text>
+          </Reanimated.View>
+        ) : failed ? (
+          <Reanimated.View className="flex-1 items-center justify-center gap-2 px-4" style={centerShiftStyle}>
+            <Text variant="small" className="leading-5">
+              {t('bots.chat.loadFailed')}
+            </Text>
+            <Button variant="secondary" size="sm" className="rounded-full" onPress={retry}>
+              <Text>{t('bots.chat.tryAgain')}</Text>
+            </Button>
+          </Reanimated.View>
+        ) : loading ? (
+          <Reanimated.View className="flex-1 items-center justify-center" style={centerShiftStyle}>
+            <KortixLoader />
+          </Reanimated.View>
+        ) : rows.length === 0 ? (
+          <View className="flex-1" style={{ paddingTop: insets.top + FLOATING_MENU_CLEARANCE }}>
+            {earlierRow}
+            <Reanimated.View
+              className="flex-1 items-center justify-center gap-3 px-8"
+              style={centerShiftStyle}
+              onTouchStart={Keyboard.dismiss}>
+              <AgentPixelMark slug={botMarkSlug(bot)} size={21} tile={32} />
+              <Text className="text-center text-muted-foreground">{t('bots.chat.empty', { name: bot.name })}</Text>
+            </Reanimated.View>
+          </View>
+        ) : (
+          <Reanimated.View className="flex-1" style={keyboardShiftStyle}>
             <FlatList
               ref={listRef}
               inverted
               data={listRows}
               keyExtractor={rowKey}
               renderItem={renderItem}
-              keyboardDismissMode="interactive"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
               keyboardShouldPersistTaps="handled"
+              scrollsChildToFocus={false}
+              overScrollMode="never"
+              windowSize={5}
+              maxToRenderPerBatch={5}
+              initialNumToRender={8}
+              updateCellsBatchingPeriod={50}
               // Inverted: the top padding is the bottom of the screen, the bottom padding its top.
               contentContainerStyle={{ paddingTop: 16, paddingBottom: insets.top + FLOATING_MENU_CLEARANCE }}
               onEndReached={hasOlder ? () => void loadOlder() : undefined}
@@ -402,26 +539,190 @@ export function AgentChatPage({
                 )
               }
             />
-          )}
-
-          <Reanimated.View className="px-4" style={[{ paddingBottom: restingGap }, composerStyle]}>
-            {needing && rows.length > 0 ? <ThreadInputBar thread={needing} onAnswer={answerInThread} /> : null}
-            <Composer
-              projectId={projectId}
-              value={value}
-              onChangeText={setValue}
-              onSubmit={handleSubmit}
-              placeholder={bot ? t('bots.chat.placeholder', { name: bot.name }) : undefined}
-              disabled={!threaded}
-              inputRef={inputRef}
-              header={replyTo ? <ReplyChip target={replyTo} onCancel={() => setReplyTo(null)} /> : undefined}
-            />
           </Reanimated.View>
-        </View>
-      </KeyboardAvoidingView>
+        )}
+
+        <Reanimated.View className="px-4" style={[{ paddingBottom: restingGap }, keyboardShiftStyle]}>
+          <BotComposer
+            projectId={projectId}
+            placeholder={bot ? t('bots.chat.placeholder', { name: bot.name }) : undefined}
+            disabled={!threaded}
+            inputRef={inputRef}
+            replyTo={replyTo}
+            onCancelReply={cancelReply}
+            needing={rows.length > 0 ? needing : null}
+            onAnswerNeeding={answerInThread}
+            onSend={handleSend}
+          />
+        </Reanimated.View>
+      </View>
 
       <FloatingMenuButton onPress={onOpenDrawer} fade title={title} />
+
+      <KortixBottomSheetModal
+        ref={fileSheetRef}
+        title={previewFile?.name}
+        titleTrailing={previewCopyText ? <CopyContentButton text={previewCopyText} /> : undefined}
+        snapPoints={FILE_SHEET_SNAP_POINTS}
+        enableDynamicSizing={false}
+        topInset={insets.top}
+        enablePanDownToClose
+        enableContentPanningGesture={false}
+        backgroundStyle={{ backgroundColor: pageBackground }}
+        onDismiss={() => {
+          setPreviewCopyText('');
+          setPreviewFile(null);
+        }}>
+        {previewFile ? (
+          <BotFilePreviewBody
+            projectId={projectId}
+            file={previewFile}
+            onCopyTextChange={setPreviewCopyText}
+            onOpenSession={openPreviewSession}
+          />
+        ) : null}
+      </KortixBottomSheetModal>
     </View>
+  );
+  // A connect card in a reply opens its sign-in sheet over this chat.
+  return <ConnectorHandoffProvider projectId={projectId}>{page}</ConnectorHandoffProvider>;
+}
+
+/**
+ * Isolated composer child so typing a character only re-renders the composer
+ * card and never re-renders `AgentChatPage` or its `FlatList`.
+ */
+const BotComposer = React.memo(function BotComposer({
+  projectId,
+  placeholder,
+  disabled,
+  inputRef,
+  replyTo,
+  onCancelReply,
+  needing,
+  onAnswerNeeding,
+  onSend,
+}: {
+  projectId: string;
+  placeholder?: string;
+  disabled: boolean;
+  inputRef: React.RefObject<TextInputInstance | null>;
+  replyTo: ReplyTarget | null;
+  onCancelReply: () => void;
+  needing: ThreadNeedingInput | null;
+  onAnswerNeeding: (rootId: string) => void;
+  onSend: (text: string, target: ReplyTarget | null) => Promise<boolean>;
+}) {
+  const [value, setValue] = React.useState('');
+  const valueRef = React.useRef(value);
+  valueRef.current = value;
+  const replyToRef = React.useRef(replyTo);
+  replyToRef.current = replyTo;
+  const submittingRef = React.useRef(false);
+
+  const handleChangeText = React.useCallback((next: string) => {
+    valueRef.current = next;
+    setValue(next);
+  }, []);
+
+  const handleSubmit = React.useCallback(async () => {
+    if (submittingRef.current || disabled) return;
+    const text = valueRef.current.trim();
+    if (!text) return;
+    submittingRef.current = true;
+    const target = replyToRef.current;
+    valueRef.current = '';
+    setValue('');
+    try {
+      const ok = await onSend(text, target);
+      if (!ok) {
+        setValue((current) => {
+          const next = current || text;
+          valueRef.current = next;
+          return next;
+        });
+      }
+    } finally {
+      submittingRef.current = false;
+    }
+  }, [disabled, onSend]);
+
+  const header = React.useMemo(
+    () => (replyTo ? <ReplyChip target={replyTo} onCancel={onCancelReply} /> : undefined),
+    [replyTo, onCancelReply]
+  );
+
+  return (
+    <>
+      {needing ? <ThreadInputBar thread={needing} onAnswer={onAnswerNeeding} /> : null}
+      <Composer
+        projectId={projectId}
+        value={value}
+        onChangeText={handleChangeText}
+        onSubmit={handleSubmit}
+        placeholder={placeholder}
+        disabled={disabled}
+        inputRef={inputRef}
+        header={header}
+      />
+    </>
+  );
+});
+
+/** Preview body for a file tapped inside a Bot message. */
+function BotFilePreviewBody({
+  projectId,
+  file,
+  onCopyTextChange,
+  onOpenSession,
+}: {
+  projectId: string;
+  file: MessagePreviewFile;
+  onCopyTextChange: (text: string) => void;
+  onOpenSession: (sessionId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const branches = useProjectBranches(projectId);
+  const refName = branches.data?.default_branch ?? '';
+  const relPath = repoRelativePath(file.path);
+  const content = useProjectFileContent(projectId, relPath, refName);
+  const copyText = !content.isError && typeof content.data?.content === 'string' ? content.data.content : '';
+  React.useEffect(() => {
+    onCopyTextChange(copyText);
+  }, [copyText, onCopyTextChange]);
+
+  if (branches.isPending || (refName && content.isPending)) {
+    return (
+      <View className="flex-1 items-center justify-center">
+        <KortixLoader size="small" />
+      </View>
+    );
+  }
+  if (!refName || content.isError || !content.data) {
+    return (
+      <View className="flex-1 items-center justify-center gap-3 px-8">
+        <Text variant="muted" className="text-center">
+          {file.path}
+        </Text>
+        {file.sessionId ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="rounded-full"
+            onPress={() => onOpenSession(file.sessionId!)}>
+            <Text>{t('bots.chat.viewWork')}</Text>
+          </Button>
+        ) : null}
+      </View>
+    );
+  }
+  return (
+    <FilePreview
+      content={content.data.content}
+      fileName={file.name}
+      previewType={getFilePreviewType(file.name)}
+      filePath={relPath}
+    />
   );
 }
 
@@ -449,7 +750,7 @@ function ThreadInputBar({ thread, onAnswer }: { thread: ThreadNeedingInput; onAn
   const orange = THEME.accent[useTone()].orange;
   return (
     <View accessibilityRole="summary" className="mb-2 flex-row items-center gap-2 rounded-xl bg-secondary px-4 py-3">
-      <SessionDotMatrix sessionId={thread.rootId} size={12} color={orange} />
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: orange }} />
       <Text numberOfLines={1} className="flex-1 text-sm">
         <Text className="text-sm font-medium">{t('bots.chat.threadNeedsInput', { count: thread.count })}</Text>
         {thread.excerpt ? <Text className="text-sm text-muted-foreground">{` · ${thread.excerpt}`}</Text> : null}
@@ -476,12 +777,19 @@ function AskCard({
   const { ask } = row;
   const question = React.useMemo(() => (ask.kind === 'question' ? askAsQuestion(ask) : null), [ask]);
   const permission = React.useMemo(() => (ask.kind === 'permission' ? askAsPermission(ask) : null), [ask]);
+  const permissions = React.useMemo(() => (permission ? [permission] : []), [permission]);
   return (
     <View className="mt-3 px-4">
       {question ? (
         <QuestionPrompt key={ask.request_id} request={question} onReply={onAnswerQuestion} onReject={onDismissQuestion} />
       ) : permission ? (
-        <PermissionPromptCard key={ask.request_id} permission={permission} onReply={onAnswerPermission} />
+        <PermissionPromptCard
+          key={ask.request_id}
+          permissions={permissions}
+          sessionId={ask.session_id}
+          sessionControls={false}
+          onReply={onAnswerPermission}
+        />
       ) : null}
     </View>
   );
@@ -506,6 +814,8 @@ const ChatRow = React.memo(function ChatRow({
   onReply,
   onExpand,
   onOpenSession,
+  onOpenFile,
+  onOpenArtifact,
   onAnswerQuestion,
   onDismissQuestion,
   onAnswerPermission,
@@ -515,6 +825,8 @@ const ChatRow = React.memo(function ChatRow({
   onReply: (rootId: string) => void;
   onExpand: (rootId: string) => void;
   onOpenSession: (sessionId: string) => void;
+  onOpenFile: (path: string, messageSessionId: string | null, threadId: string) => void;
+  onOpenArtifact: (artifact: BotMessageArtifact) => void;
   onAnswerQuestion: (requestId: string, answers: QuestionAnswer[]) => Promise<void>;
   onDismissQuestion: (requestId: string) => Promise<void>;
   onAnswerPermission: (requestId: string, reply: PermissionReply) => Promise<void>;
@@ -544,7 +856,12 @@ const ChatRow = React.memo(function ChatRow({
     const workSessionId = row.workSessionId;
     return (
       <View className="mt-1 gap-1 px-1">
-        {row.working ? (
+        {row.starting ? (
+          // Nothing works yet: the same line, still.
+          <Text variant="muted" numberOfLines={1} className="px-3 pt-2">
+            {t('bots.chat.starting')}
+          </Text>
+        ) : row.working ? (
           <TextShimmer variant="muted" tone="muted" numberOfLines={1} containerStyle={{ paddingTop: 8, paddingHorizontal: 12 }}>
             {t('bots.chat.working')}
           </TextShimmer>
@@ -579,14 +896,29 @@ const ChatRow = React.memo(function ChatRow({
       </View>
     );
   }
-  const files = message.files.length > 0 ? <MessageFiles paths={message.files.map((f) => f.path)} /> : null;
+  const hasFiles = message.files.length > 0 || (message.artifacts?.length ?? 0) > 0;
+  const files = hasFiles ? (
+    <MessageFiles
+      paths={message.files.map((f) => f.path)}
+      artifacts={message.artifacts}
+      onOpenFile={(path) => onOpenFile(path, message.session_id, row.threadId)}
+      onOpenArtifact={onOpenArtifact}
+    />
+  ) : null;
   if (message.author === 'person') {
+    // The reference blocks of `@` mentions are for the agent.
+    const text = stripReferenceBlocks(message.text);
     return (
       <View className={`${gap} px-4`}>
         <View className="items-end self-end gap-1.5" style={{ maxWidth: '80%' }}>
-          {message.text ? (
-            <UserMessageBubble isDark={isDark} fullText={message.text}>
-              <MessageBody text={message.text} sessions={NO_SESSIONS} />
+          {text ? (
+            <UserMessageBubble isDark={isDark} fullText={text}>
+              <MarkdownText
+                selectable
+                style={[PERSON_MESSAGE_TEXT_STYLE, { color: THEME[isDark ? 'dark' : 'light'].foreground }]}
+              >
+                {text}
+              </MarkdownText>
             </UserMessageBubble>
           ) : null}
           {files}
@@ -596,24 +928,66 @@ const ChatRow = React.memo(function ChatRow({
   }
   return (
     <View className={`${gap} gap-1.5 px-4`}>
-      {message.text ? <TextPartBlock text={message.text} isDark={isDark} revealKey={message.message_id} /> : null}
+      {message.text ? (
+        <ConnectorHandoffSession sessionId={message.session_id}>
+          <TextPartBlock text={message.text} isDark={isDark} revealKey={message.message_id} />
+        </ConnectorHandoffSession>
+      ) : null}
       {files}
     </View>
   );
 });
 
-/** The files a message carries: one muted line each, by name. */
-function MessageFiles({ paths }: { paths: string[] }) {
+/** The files and artifacts a message carries: tappable rows that preview or open them. */
+function MessageFiles({
+  paths,
+  artifacts,
+  onOpenFile,
+  onOpenArtifact,
+}: {
+  paths: string[];
+  artifacts?: readonly BotMessageArtifact[];
+  onOpenFile: (path: string) => void;
+  onOpenArtifact: (artifact: BotMessageArtifact) => void;
+}) {
   return (
-    <View className="gap-1">
-      {paths.map((path) => (
-        <View key={path} className="flex-row items-center gap-1.5">
-          <Icon as={FileTextIcon} size={16} className="text-muted-foreground" />
-          <Text variant="muted" numberOfLines={1} className="shrink leading-5">
-            {path.split('/').pop() || path}
-          </Text>
-        </View>
-      ))}
+    <View className="gap-1.5">
+      {paths.map((path) => {
+        const name = path.split('/').pop() || path;
+        return (
+          <Pressable
+            key={path}
+            onPress={() => onOpenFile(path)}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel={name}
+            className="flex-row items-center gap-2 self-start rounded-xl bg-secondary px-3 py-2 active:opacity-70">
+            <Icon as={FileTextIcon} size={16} className="text-muted-foreground" />
+            <Text variant="small" numberOfLines={1} className="shrink leading-5">
+              {name}
+            </Text>
+            <Icon as={CaretRightIcon} size={14} className="text-muted-foreground" />
+          </Pressable>
+        );
+      })}
+      {(artifacts ?? []).map((artifact) => {
+        const label = artifact.url.split('/').pop() || artifact.artifact_id;
+        return (
+          <Pressable
+            key={artifact.artifact_id}
+            onPress={() => onOpenArtifact(artifact)}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            className="flex-row items-center gap-2 self-start rounded-xl bg-secondary px-3 py-2 active:opacity-70">
+            <Icon as={FileTextIcon} size={16} className="text-muted-foreground" />
+            <Text variant="small" numberOfLines={1} className="shrink leading-5">
+              {label}
+            </Text>
+            <Icon as={CaretRightIcon} size={14} className="text-muted-foreground" />
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

@@ -1,3 +1,4 @@
+import type { SessionDeliveryOutcome } from './types';
 import type { SessionPromptAdmissionReason } from '@kortix/api-contract';
 import { notifyAuthorOfUndeliveredMessage } from './undelivered-notice';
 import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
@@ -207,25 +208,20 @@ export async function recordSteerFallback(
  * caller can drain exactly it.
  */
 export async function promoteNextInboxRow(sessionId: string): Promise<string | null> {
-  const [next] = await db
-    .select({
-      commandId: sessionLifecycleCommands.commandId,
-      idempotencyKey: sessionLifecycleCommands.idempotencyKey,
-    })
+  const eligible = and(
+    eq(sessionLifecycleCommands.sessionId, sessionId),
+    eq(sessionLifecycleCommands.commandType, 'continue_session'),
+    eq(sessionLifecycleCommands.status, 'queued'),
+    notHeldSql,
+    sql`(${sessionLifecycleCommands.result} ? 'admission_reason' OR ${sessionLifecycleCommands.availableAt} <= now())`,
+  );
+  const next = db
+    .select({ commandId: sessionLifecycleCommands.commandId })
     .from(sessionLifecycleCommands)
-    .where(
-      and(
-        eq(sessionLifecycleCommands.sessionId, sessionId),
-        eq(sessionLifecycleCommands.commandType, 'continue_session'),
-        eq(sessionLifecycleCommands.status, 'queued'),
-        notHeldSql,
-        sql`(${sessionLifecycleCommands.result} ? 'admission_reason' OR ${sessionLifecycleCommands.availableAt} <= now())`,
-      ),
-    )
+    .where(eligible)
     .orderBy(...inboxOrderBy())
     .limit(1);
-  if (!next) return null;
-  await db
+  const [promoted] = await db
     .update(sessionLifecycleCommands)
     // A woken row starts the backoff curve again, so it never sits out the
     // stale-wait minute (`INBOX_STALE_ORDER_BACKOFF_MS`) after its kick.
@@ -234,13 +230,11 @@ export async function promoteNextInboxRow(sessionId: string): Promise<string | n
       result: sql`${sessionLifecycleCommands.result} - 'admission_refusals'`,
       updatedAt: new Date(),
     })
-    .where(
-      and(
-        eq(sessionLifecycleCommands.commandId, next.commandId),
-        eq(sessionLifecycleCommands.status, 'queued'),
-      ),
-    );
-  return next.idempotencyKey ?? null;
+    // The scalar subquery fixes one candidate. Recheck that same row after
+    // a concurrent hold/status write wins its lock; never skip to a follower.
+    .where(and(sql`${sessionLifecycleCommands.commandId} = (${next})`, eligible))
+    .returning({ idempotencyKey: sessionLifecycleCommands.idempotencyKey });
+  return promoted?.idempotencyKey ?? null;
 }
 
 export async function markCommandQueued(
@@ -401,6 +395,7 @@ export async function markCommandFailed(
   opts: {
     retryable: boolean;
     attempts: number;
+    deliveryOutcome?: SessionDeliveryOutcome;
     sessionId?: string | null;
     result?: Record<string, unknown>;
     /** The prompt was fenced by goal state, not by an unhealthy session. */
@@ -437,7 +432,7 @@ export async function markCommandFailed(
   // console.warn deep in the drain — invisible to alerting while the user's
   // session sat "queued — agent picking up" forever. Make it a real error.
   const payload = (row.payload ?? {}) as Record<string, unknown>;
-  const cause = deadLetterCause(error);
+  const cause = deadLetterCause(error, opts.deliveryOutcome);
   // Severity follows the CAUSE — see `deadLetterCause` and the sampler above:
   // a terminal customer-state refusal (out of credits, a model the account is
   // not entitled to, a workspace mode its manifest forbids) is not a platform

@@ -218,10 +218,10 @@ test.describe('50 — a new project opens on the setup wizard, then the first ch
       await expect(page.getByTestId('workspace-onboarding')).toHaveCount(0);
 
       // Model setup must not lock the owner out of workspace administration.
-      await page.goto(`/workspaces/${user.projectId}/admin/danger-zone`);
+      await page.goto(`/workspaces/${user.projectId}/settings/danger-zone`);
       await expect(page.getByRole('button', { name: 'Delete workspace', exact: true })).toBeVisible();
       await expect(page.getByTestId('connect-model-step')).toHaveCount(0);
-      await page.goto(`/workspaces/${user.projectId}/admin/api-keys`);
+      await page.goto(`/workspaces/${user.projectId}/settings/api-keys`);
       await expect(page.getByRole('heading', { name: 'API keys', exact: true })).toBeVisible();
       await page.keyboard.press('ControlOrMeta+k');
       const palette = page.getByRole('dialog', { name: 'Command Palette', exact: true });

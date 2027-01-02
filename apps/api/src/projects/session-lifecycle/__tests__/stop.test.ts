@@ -6,6 +6,14 @@ import * as realBoxQueries from '../../reaping/box-queries';
 import * as realInboxRows from '../inbox-rows';
 import * as realSandboxProxyBackend from '../../../sandbox-proxy/backend';
 import * as realTurnLedger from '../../session-turn-ledger';
+import * as realChatMessages from '../../lib/agent-bots/messages';
+
+let notedStops: string[] = [];
+let notedStopAt: Date | undefined;
+mock.module('../../lib/agent-bots/messages', () => ({
+  ...realChatMessages,
+  noteStoppedTurns: async (sessionId: string, _metadata: unknown, stoppedAt: Date) => { notedStops.push(sessionId); notedStopAt = stoppedAt; },
+}));
 
 let sandboxRow: Record<string, unknown> | null = null;
 let stopCalls: string[] = [];
@@ -174,6 +182,8 @@ afterEach(() => {
 
 beforeEach(() => {
   sandboxRow = null;
+  notedStops = [];
+  notedStopAt = undefined;
   stopCalls = [];
   stopError = null;
   stopGate = null;
@@ -366,6 +376,20 @@ describe('stopSession', () => {
     expect(stopCalls).toEqual(['ext-1', 'ext-1']);
     expect(updateCalls).toEqual([]);
     expect(pausedCompute).toEqual([]);
+    expect(notedStops).toEqual([]);
+  });
+
+  test('a successful stop settles its chat; a resize that resumes it does not', async () => {
+    const before = Date.now();
+    sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'platinum', status: 'active', metadata: {} };
+    expect((await stopSession(baseInput)).status).toBe(200);
+    expect(notedStops).toEqual(['sess-1']);
+    expect(notedStopAt).toBeInstanceOf(Date);
+    expect(notedStopAt?.getTime()).toBeGreaterThanOrEqual(before);
+    expect(notedStopAt?.getTime()).toBeLessThanOrEqual(Date.now());
+    notedStops = [];
+    expect((await stopSession({ ...baseInput, resumes: true })).status).toBe(200);
+    expect(notedStops).toEqual([]);
   });
 
   // KRTX-520: a degraded platform edge intermittently answers the stop
@@ -449,9 +473,11 @@ describe('stopSession', () => {
     // Nothing is claimed stopped while the provider has not confirmed.
     expect(updateCalls).toEqual([]);
     expect(pausedCompute).toEqual([]);
+    expect(notedStops).toEqual([]);
 
     release();
     await Bun.sleep(50);
+    expect(notedStops).toEqual(['sess-1']);
     expect(pausedCompute).toEqual(['sess-1']);
     expect(
       updateCalls.some((c) => c.table === sessionSandboxes && c.updates.status === 'stopped'),

@@ -110,11 +110,11 @@ export const APPROVAL_ACTION_ICON: Record<ApprovalActionIcon, IconCmp> = {
 /**
  * The inbox row's leading tile: a filled glyph names the kind, the
  * tint says it waits on you. A decided or waiting row goes neutral, so the
- * colored tiles in the list are exactly the rows that need you. Purple stays
- * reserved for the owner role (kortix-brand color law), so no kind uses it.
+ * colored tiles in the list are exactly the rows that need you. Purple means
+ * merged (kortix-brand D58), so no kind uses it.
  */
 export const ROW_TILE: Record<ReviewKind, { icon: IconCmp; tint: string }> = {
-  change: { icon: filled(GitPullRequest), tint: 'bg-kortix-blue/15 text-kortix-blue' },
+  change: { icon: filled(GitPullRequest), tint: 'bg-kortix-green/15 text-kortix-green' },
   approval: { icon: filled(ShieldCheckSolid), tint: 'bg-kortix-orange/15 text-kortix-orange' },
   output: { icon: filled(FileText), tint: 'bg-kortix-blue/15 text-kortix-blue' },
   decision: { icon: filled(ChatCircleDots), tint: 'bg-kortix-yellow/15 text-kortix-yellow' },
@@ -140,8 +140,15 @@ export const ROW_STATUS_GLYPH: Record<ReviewStatus, { icon: IconCmp; className: 
   expired: { icon: Hourglass, className: 'text-muted-foreground' },
 };
 
-/** A merged change reads as a merge, not a generic check. */
-export const ROW_MERGED_GLYPH = { icon: GitMerge, className: 'text-kortix-green' } as const;
+/** A merged change reads as a merge, in the merged purple (D58), not a generic check. */
+export const ROW_MERGED_GLYPH = { icon: GitMerge, className: 'text-kortix-purple' } as const;
+
+/** A change closed without a merge: red (D58). */
+export const ROW_CLOSED_GLYPH = { icon: GitPullRequest, className: 'text-kortix-red' } as const;
+
+/** How a change ended, or null: an open one, and a "no" that is not a close, keep the status glyph. */
+export const changeEndGlyph = (status: ReviewStatus) =>
+  status === 'approved' ? ROW_MERGED_GLYPH : status === 'dismissed' ? ROW_CLOSED_GLYPH : null;
 
 export const SEGMENT_LABEL = {
   needs_you: 'Needs you',

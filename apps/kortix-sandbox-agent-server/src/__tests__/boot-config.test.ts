@@ -40,6 +40,7 @@ import {
   readReleaseManifest,
   releaseDir,
   verifyRelease,
+  verifyReleaseDetail,
   writeReleaseManifest,
   type ReleaseManifest,
 } from '@/services/config-provider/boot-config'
@@ -172,6 +173,36 @@ describe('extractConfigArchive refuses an archive that does not match its descri
 })
 
 describe('verifyRelease', () => {
+  test('checks empty and multi-chunk files and reports the first failing manifest entry', async () => {
+    // Use the real store verification against Git objects. The fixture's archive helper caps stdout below this file size.
+    const dir = join(root, 'verify-large')
+    const large = Buffer.alloc(1024 * 1024 + 17, 0x61)
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'a-large'), large)
+    writeFileSync(join(dir, 'b-empty'), '')
+    const input: Parameters<typeof verifyReleaseDetail>[0] = {
+      dir,
+      managedSkillsDir: overlay,
+      files: [
+        ['a-large', '100644', git(repo, 'hash-object', join(dir, 'a-large'))],
+        ['b-empty', '100644', git(repo, 'hash-object', join(dir, 'b-empty'))],
+      ],
+    }
+    expect(await verifyReleaseDetail(input)).toEqual({ ok: true })
+    large[large.length - 1] = 0x62
+    writeFileSync(join(dir, 'a-large'), large)
+    rmSync(join(dir, 'b-empty'))
+    expect(await verifyReleaseDetail(input)).toEqual({ ok: false, problem: 'a-large does not match its blob ID' })
+    large[large.length - 1] = 0x61
+    writeFileSync(join(dir, 'a-large'), large)
+    expect(await verifyReleaseDetail(input)).toEqual({
+      ok: false,
+      problem: expect.stringContaining('b-empty'),
+    })
+    mkdirSync(join(dir, 'b-empty'))
+    expect(await verifyReleaseDetail(input)).toEqual({ ok: false, problem: 'b-empty has the wrong type' })
+  })
+
   test('a tampered, a deleted, or an ADDED project file fails verification', async () => {
     const built = release('v1')
     const { dir } = await materialize(built)

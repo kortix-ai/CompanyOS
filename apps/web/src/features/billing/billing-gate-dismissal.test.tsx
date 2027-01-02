@@ -49,6 +49,7 @@ mock.module('@kortix/ui/internal/billing/index', () => ({
   useCreatePortalSession: () => ({ isPending: false, mutate() {} }),
   invalidateAccountState() {},
   useAccountState: () => ({}),
+  useSignupTrialOffer: () => null,
 }));
 
 const { createRoot } = await import('react-dom/client');

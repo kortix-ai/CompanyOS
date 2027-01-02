@@ -98,6 +98,8 @@ export interface UpgradePlansModalProps {
   trigger?: UpgradeTrigger;
   /** The blocked account, when the opener named one (analytics only). */
   accountId?: string;
+  /** Open the top-up view on its auto top-up settings. */
+  autoTopup?: boolean;
 }
 
 /**
@@ -206,6 +208,7 @@ const BILLING_GATE_TRIGGERS: Record<UpgradeTrigger, boolean> = {
   send_gate: true,
   session_blocked: true,
   session_gate_card: true,
+  turn_error_card: true,
   new_session: true,
   new_session_refused: true,
   api_402: true,
@@ -275,6 +278,7 @@ function UpgradePlansModalContent({
   accountLoading,
   trigger,
   accountId,
+  autoTopup,
   exitConfirmation,
   overlayClassName,
 }: UpgradePlansModalProps & BillingExitOverlayProps) {
@@ -333,6 +337,7 @@ function UpgradePlansModalContent({
         billingState={resolvedState}
         accountLoading={accountLoading}
         leadWithTopUp={layout === 'topup-first'}
+        autoTopup={autoTopup}
         reportClick={reportClick}
         exitConfirmation={exitConfirmation}
         overlayClassName={overlayClassName}
@@ -579,6 +584,8 @@ interface CreditTopUpModalProps extends BillingExitOverlayProps {
   accountLoading?: boolean;
   /** Out of credits or payment failed: the fix leads. */
   leadWithTopUp: boolean;
+  /** Open the auto top-up settings under the slider. */
+  autoTopup?: boolean;
   reportClick: ReportModalClick;
 }
 
@@ -602,6 +609,7 @@ function CreditTopUpModal({
   billingState,
   accountLoading,
   leadWithTopUp,
+  autoTopup,
   reportClick,
   exitConfirmation,
   overlayClassName,
@@ -697,7 +705,7 @@ function CreditTopUpModal({
           />
         ) : showTopUp ? (
           <div className="pb-2">
-            <TopupControls state={accountState} variant="hero" />
+            <TopupControls state={accountState} variant="hero" autoTopupOpen={autoTopup} />
             {!isEnterprise ? (
               <div className="flex justify-center border-t px-6 py-3">
                 <button
@@ -895,8 +903,16 @@ export function GlobalUpgradeModal() {
 }
 
 function GlobalUpgradeModalContent() {
-  const { isOpen, closeUpgradeDialog, accountId, reason, hasSubscription, billingState, trigger } =
-    useUpgradeDialogStore();
+  const {
+    isOpen,
+    closeUpgradeDialog,
+    accountId,
+    reason,
+    hasSubscription,
+    billingState,
+    trigger,
+    autoTopup,
+  } = useUpgradeDialogStore();
   const { data: accountState, isLoading: accountLoading } = useAccountState({ accountId });
   const queryClient = useQueryClient();
 
@@ -919,6 +935,7 @@ function GlobalUpgradeModalContent() {
         accountLoading={accountLoading}
         trigger={trigger}
         accountId={accountId}
+        autoTopup={autoTopup}
       />
     </BillingAccountProvider>
   );

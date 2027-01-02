@@ -262,6 +262,15 @@ export async function templateDockerfilePaths(projectId: string): Promise<string
   return rows.flatMap((row) => (row.path ? [row.path] : []));
 }
 
+/** Does one of this project's own template rows (made in the dashboard) run a command of its own when a box starts (`entrypoint`)? */
+export async function templatesRunCommand(projectId: string): Promise<boolean> {
+  const rows = await db
+    .select({ entrypoint: sandboxTemplates.entrypoint })
+    .from(sandboxTemplates)
+    .where(and(eq(sandboxTemplates.projectId, projectId), isNotNull(sandboxTemplates.entrypoint)));
+  return rows.some((row) => !!row.entrypoint?.trim());
+}
+
 export async function getTemplateById(templateId: string): Promise<DbSandboxTemplate | null> {
   const [row] = await db
     .select()

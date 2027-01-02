@@ -362,6 +362,9 @@ export interface GatewayRoutingPolicyDocument {
     visionModel: string;
     defaultFallback: GatewayFallbackChain;
   };
+  /** Agents with their own chain, by name. An agent that is not listed inherits
+   *  the workspace's chain and rules. Absent on a server built before this field. */
+  agents?: Record<string, GatewayFallbackChain>;
   platform: {
     defaultModel: string;
     visionModel: string;
@@ -418,6 +421,36 @@ export async function resetGatewayRoutingPolicy(
       `/workspaces/${projectId}/gateway/routing-policy`,
     ),
     'Gateway routing policy request failed',
+  );
+}
+
+const agentFallbackPath = (workspaceId: string, agentName: string) =>
+  `/workspaces/${workspaceId}/gateway/routing-policy/agents/${encodeURIComponent(agentName)}`;
+
+/**
+ * Give one agent its own fallback chain. It replaces the workspace's chain and
+ * per-model rules for that agent's sessions; an empty `models` means no
+ * fallback. The agent's model and the workspace's model access do not change.
+ */
+export async function setGatewayAgentFallback(
+  workspaceId: string,
+  agentName: string,
+  chain: GatewayFallbackChain,
+): Promise<GatewayRoutingPolicyDocument> {
+  return unwrap(
+    await backendApi.put<GatewayRoutingPolicyDocument>(agentFallbackPath(workspaceId, agentName), chain),
+    'Agent routing request failed',
+  );
+}
+
+/** Remove one agent's own chain, so the agent inherits the workspace's again. */
+export async function resetGatewayAgentFallback(
+  workspaceId: string,
+  agentName: string,
+): Promise<GatewayRoutingPolicyDocument> {
+  return unwrap(
+    await backendApi.delete<GatewayRoutingPolicyDocument>(agentFallbackPath(workspaceId, agentName)),
+    'Agent routing request failed',
   );
 }
 

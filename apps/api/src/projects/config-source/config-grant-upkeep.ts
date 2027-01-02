@@ -45,6 +45,9 @@
  *   unless it moves to the new file. A top folder's row never goes: the
  *   top folders are never cleared.
  *
+ * A change GitHub sync brings in ends no share of anyone else (`keepsShares`):
+ * a push deletes the file, and who has access to its path is decided in Kortix.
+ *
  * Runs while `path_access` is on, and on a seeded workspace while it is off
  * (apply-change.ts `pathAccessState`): the grants stay in line for the day
  * the flag is on again. A failure is logged by the caller and never undoes
@@ -110,6 +113,11 @@ export interface ConfigGrantUpkeepInput {
   /** `path_access` is on. Off (a seeded workspace): a removal takes no grant of anyone but the removed agent (G2). */
   on: boolean;
   /**
+   * The change came from a push (GitHub sync): it names nobody who may end a share (AD37), so a removed path keeps
+   * every grant but the removed agent's own, and they hold again when a push brings the path back.
+   */
+  keepsShares?: boolean;
+  /**
    * The tree paths of `trees` the writer may share (AD18; config-share.ts
    * `shareableTrees`): a renamed agent's grants move only there. Null: Kortix
    * itself saved the change, and every grant moves.
@@ -160,7 +168,8 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
   // config path of the same level tree path held a file already (beside a root in a folder, `skills/<s>` and `config/skills/<s>`).
   const added = new Set(input.added);
   const leftovers = new Set<string>();
-  for (const path of input.added) {
+  const endsShares = input.on && !input.keepsShares;
+  for (const path of input.keepsShares ? [] : input.added) {
     const tree = ownLevelTreePath(path, root);
     if (tree === null || leftovers.has(tree)) continue;
     let heldBefore = false;
@@ -246,7 +255,7 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
       setConfigGrant({ accountId: project.accountId, projectId: project.projectId, path, principal, level, source, grantedBy });
     const remove = (g: ConfigGrantRow) => removeConfigGrant(project.accountId, g.grantId);
     // T16: what the change removed takes its grants with it; with the flag off, only the removed agents' own (G2).
-    for (const g of await configGrantsOf(project.projectId, { paths: input.on ? gone : [], principals: goneAccounts })) await remove(g);
+    for (const g of await configGrantsOf(project.projectId, { paths: endsShares ? gone : [], principals: goneAccounts })) await remove(g);
     const rows = await listConfigRows(project.projectId);
     for (const g of rows.grants.filter((g): g is ConfigGrantRow => !!g.grantId && !!g.source && leftovers.has(g.path))) await remove(g);
     // A general access row goes as a grant on its path goes (module doc): a leftover, or on a removed path with the flag on.
@@ -254,7 +263,7 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
     const tops = new Set<string>([...Object.values(CONFIG_TREE), ...configRestTrees(root)]);
     // A "Can list" row (AD82) is a general access row too: it goes and moves as they do.
     const generalRows = [...rows.general, ...rows.listed];
-    const stale = (r: GeneralAccessRow | GeneralListRow) => !tops.has(r.path) && (leftovers.has(r.path) || (input.on && gone.some((p) => pathWithinFolder(r.path, p))));
+    const stale = (r: GeneralAccessRow | GeneralListRow) => !tops.has(r.path) && (leftovers.has(r.path) || (endsShares && gone.some((p) => pathWithinFolder(r.path, p))));
     for (const r of generalRows.filter(stale)) await removeConfigGrant(project.accountId, r.grantId);
     const general = generalRows.filter((r) => !stale(r));
     if (rename) {

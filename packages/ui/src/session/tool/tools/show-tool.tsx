@@ -23,11 +23,8 @@ import {
   ToolSurfaceContext,
   useToolNavigation,
 } from '../shared/infrastructure';
-import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
 import { ToolRegistry } from '../shared/registry';
 import {
-  buildHtmlStaticUrl,
-  isShowHtmlFile,
   ServicePreviewViewport,
   ShowCarousel,
   ShowCarouselItem,
@@ -112,23 +109,16 @@ export function ShowTool({ call, sessionId }: ToolProps) {
 
   const [contentStatus, setContentStatus] = useState<ShowLoadStatus>('loading');
 
-  const activeType = isCarousel ? currentItem?.type || '' : type;
   const activeUrl = isCarousel ? currentItem?.url || '' : url;
   const activePath = isCarousel ? currentItem?.path || '' : path;
   const activeTitle = isCarousel ? currentItem?.title || '' : title;
 
-  // Resolving the preview target parses `activeUrl` as a URL twice
-  // (`parseLocalhostUrl`, then `isAppRouteUrl`) and scans `activePath` with the
-  // extension regex. None of it depends on render state, so uncached it ran on
-  // every frame of every `show` row still mounted in the transcript.
-  const resolvedPreviewUrl = useMemo(() => {
-    const hasLocalhostUrl = !!parseLocalhostUrl(activeUrl) && !isAppRouteUrl(activeUrl);
-    if (hasLocalhostUrl) return activeUrl;
-    // A page in a session drive mount (`/drives/<mount>/…`, a Bot's folder) is not under
-    // /workspace, which is all the static file server serves: `ShowContentRenderer`
-    // reads it through the drive API instead.
-    return isShowHtmlFile(activeType, activePath) && !sessionDriveMountPath(activePath) ? buildHtmlStaticUrl(activePath) : '';
-  }, [activeUrl, activePath, activeType]);
+  // Static files, including HTML, go through ShowContentRenderer. Only an
+  // actual service URL asks the sandbox preview resolver to open a port.
+  const resolvedPreviewUrl = useMemo(
+    () => !!parseLocalhostUrl(activeUrl) && !isAppRouteUrl(activeUrl) ? activeUrl : '',
+    [activeUrl],
+  );
   const isWebsitePreview = !!resolvedPreviewUrl;
 
   /**

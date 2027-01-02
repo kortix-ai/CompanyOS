@@ -50,12 +50,12 @@ FOUND=0
 EXCLUDE_RE='(globals\.css|packages/ui/src/styles/|\.test\.|\.stories\.|\.generated\.|packages/ui/src/i18n/en\.ts|/browser-noise/|/lib/blog-posts|node_modules|\.next)'
 
 # Art layer (D4d): raw hex, gradients and WebGL live here and only here.
-ART_RE='(/paper-wallpaper-shaders\.|/wallpaper-gradients\.|/gradient-wallpaper|/wallpaper-shaders\.|/wallpaper-background\.|/shader-wallpaper\.|/shader-safe\.|/pixel-kortix-mark\.|/dot-matrix/|/kortix-hyper-logo\.|/prismatic-burst\.|/animated-bg\.|/dotmatrix-loader\.|/kortix-logo\.tsx|/components/brand/brand-logos\.|/marketing/stories/art/)'
+ART_RE='(/paper-wallpaper-shaders\.|/wallpaper-gradients\.|/gradient-wallpaper|/wallpaper-shaders\.|/wallpaper-background\.|/shader-wallpaper\.|/shader-safe\.|/pixel-kortix-mark\.|/pixel-bot/core/|/dot-matrix/|/kortix-hyper-logo\.|/prismatic-burst\.|/animated-bg\.|/dotmatrix-loader\.|/kortix-logo\.tsx|/components/brand/brand-logos\.|/marketing/stories/art/)'
 
 # Third-party logo files: provider colors are the escape hatch. House glyphs in the
 # same folder (kortix, home, download, solid-check-icon, sidebar-toggle, plus, close,
 # copy, email, monitor, moon, sun, schedule) are audited.
-LOGO_RE='(/(features/icon/icons|internal/icons)/(apple-cursor|chat-gpt|claude|gemini|github|gmail|linear|microsoft-teams|new-google|notion|open-ai|open-claw|open-code|playstore|slack|telegram|whats-app|zapier)\.)'
+LOGO_RE='(/(features/icon/icons|internal/icons)/(apple-cursor|chat-gpt|claude|gemini|github|gmail|linear|microsoft-teams|new-google|notion|open-ai|open-claw|open-code|playstore|slack|telegram|whats-app|zapier)\.|/markdown/app-link-icons\.)'
 
 # Escape hatch: a third-party brand color in a named constant next to the component.
 CONST_RE=':[0-9]+: *(export )?const [A-Z][A-Z0-9_]* ='

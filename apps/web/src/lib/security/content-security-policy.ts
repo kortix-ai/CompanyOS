@@ -98,13 +98,19 @@ export function enforcedContentSecurityPolicy(): string {
   );
 }
 
-/** Session embeds reuse authentication and allow only Kortix-owned same-site hosts. */
+/**
+ * Session embeds reuse authentication and allow only Kortix-owned same-site
+ * hosts. Every other enforced directive is kept, so the session page has the
+ * same script allowlist and report collector as the rest of the app.
+ */
 export function embedContentSecurityPolicy(): string {
   return (
     [
+      scriptSourceDirective(),
       "frame-ancestors 'self' https://kortix.com https://*.kortix.com",
       "object-src 'none'",
       "base-uri 'self'",
+      `report-uri ${CSP_REPORT_PATH}`,
     ].join('; ') + ';'
   );
 }

@@ -31,7 +31,8 @@ import { AgentRoleSelect } from '../../access/access/agent-role-select';
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
-import { Skeleton } from '../../primitives/skeleton';
+import { AgentRulesSkeleton } from '../connectors/detail/agent-rules-skeleton';
+import { SkeletonButton } from '../shared/settings-list-skeleton';
 import { errorToast, successToast } from '../../primitives/toast';
 import { agentDisplayName } from '../../internal/components/agent-mark';
 import { useAgentConnectorAccess } from '../access/use-connector-access';
@@ -170,11 +171,7 @@ export function AgentKortixView({
         }
       />
     ) : !kortix || !kortixCell || !roleReady ? (
-      <div className="space-y-2">
-        {[0, 1, 2].map((row) => (
-          <Skeleton key={row} className="h-12 rounded-lg" />
-        ))}
-      </div>
+      <AgentRulesSkeleton agentLabel={agentLabel} toolbar={editorPart !== 'agents'} />
     ) : (
       <ConnectorTools
         projectId={projectId}
@@ -229,7 +226,7 @@ export function AgentKortixView({
         <SettingRow label={t('role')} help={t('roleHelp')}>
           <div className="flex sm:justify-end" data-testid="agent-role-select">
             {isLoading || detail.isPending ? (
-              <Skeleton className="h-8 w-40 rounded-lg" />
+              <SkeletonButton className="w-40" />
             ) : hidden || !accountId ? (
               <span className="text-muted-foreground text-sm">{t('roleHidden')}</span>
             ) : !mine ? (

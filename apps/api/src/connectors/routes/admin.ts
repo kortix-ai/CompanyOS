@@ -116,15 +116,14 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
         ? await deps.resolveReader(c, projectId)
         : await deps.resolveAdmin(c, projectId);
       if (!reader) return c.json({ error: 'forbidden' }, 403);
-      const canReadSecretIdentifiers = deps.resolveSecretReader
-        ? Boolean(await deps.resolveSecretReader(c, projectId))
-        : false;
       const query = c.req.valid('query') as { include_schemas?: 'true' | 'false' };
-      // Whose own credentialed accounts count as "connected" for a connector
-      // with no project-wide shared credential — see listConnectors' doc.
-      const connectors = await deps.listConnectors(projectId, reader.userId, {
-        includeSchemas: query.include_schemas !== 'false',
-      });
+      const [secretReader, connectors] = await Promise.all([
+        deps.resolveSecretReader?.(c, projectId),
+        // Whose own credentialed accounts count as "connected" for a connector
+        // with no project-wide shared credential — see listConnectors' doc.
+        deps.listConnectors(projectId, reader.userId, { includeSchemas: query.include_schemas !== 'false' }),
+      ]);
+      const canReadSecretIdentifiers = Boolean(secretReader);
       return c.json({
         connectors: canReadSecretIdentifiers
           ? connectors

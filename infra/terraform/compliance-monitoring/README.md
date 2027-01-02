@@ -20,7 +20,7 @@ It manages:
 - Prod outage alarms that page a person (`prod-outage-alarms.tf`, added
   after the 2026-12-15 brownout that no alarm reported): API p95 above 8 s for
   3 minutes, API `/v1` 5xx rate above 2 % (from the API request log, sandbox
-  proxy excluded), and gateway 5xx rate above 5 %. They publish to
+  proxy excluded), and gateway 5xx rate above 5 % over 15 minutes. They publish to
   `kortix-prod-euc1-outage-alerts`, which delivers to the Better Stack AWS
   CloudWatch integration (an ALARM opens an incident, the OK resolves it).
   The integration's endpoint is the Secrets Manager secret

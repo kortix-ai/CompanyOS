@@ -31,9 +31,9 @@
 #   percentile, almost all hosted App routes (/api/chats 502) and sandbox
 #   proxy 503s that the API passes through.
 # - Gateway 5xx rate: the gateway ALB's target and load balancer 5xx above 5 %
-#   over 5 minutes with at least 100 requests. Incident 14.4 %; otherwise at
-#   most 3.4 %. Gateway latency is not alarmed: LLM streams make its p95 18 s
-#   at the 90th percentile by design.
+#   over 15 minutes with at least 100 requests. A longer window reduces
+#   pages caused by short upstream error bursts. Gateway latency is not
+#   alarmed because LLM streams keep requests open by design.
 
 locals {
   prod_outage_api_alb       = "kortix-prod-euc1-alb"
@@ -221,7 +221,7 @@ resource "aws_cloudwatch_metric_alarm" "prod_api_5xx_rate" {
 resource "aws_cloudwatch_metric_alarm" "prod_gateway_5xx_rate" {
   provider            = aws.euc1
   alarm_name          = "kortix-prod-euc1-gateway-5xx-rate"
-  alarm_description   = "Prod LLM gateway errors: more than 5 % of gateway requests answered 5xx over 5 minutes (normal: under 2 %). Check the API's /internal/gateway/authorize latency and the model providers."
+  alarm_description   = "Prod LLM gateway errors: more than 5 % of gateway requests answered 5xx over 15 minutes (normal: under 2 %). Check the API's /internal/gateway/authorize latency and the model providers."
   evaluation_periods  = 1
   datapoints_to_alarm = 1
   threshold           = 5
@@ -243,7 +243,7 @@ resource "aws_cloudwatch_metric_alarm" "prod_gateway_5xx_rate" {
       namespace   = "AWS/ApplicationELB"
       metric_name = "RequestCount"
       dimensions  = { LoadBalancer = data.aws_lb.prod_outage_gateway.arn_suffix }
-      period      = 300
+      period      = 900
       stat        = "Sum"
     }
   }
@@ -253,7 +253,7 @@ resource "aws_cloudwatch_metric_alarm" "prod_gateway_5xx_rate" {
       namespace   = "AWS/ApplicationELB"
       metric_name = "HTTPCode_Target_5XX_Count"
       dimensions  = { LoadBalancer = data.aws_lb.prod_outage_gateway.arn_suffix }
-      period      = 300
+      period      = 900
       stat        = "Sum"
     }
   }
@@ -263,7 +263,7 @@ resource "aws_cloudwatch_metric_alarm" "prod_gateway_5xx_rate" {
       namespace   = "AWS/ApplicationELB"
       metric_name = "HTTPCode_ELB_5XX_Count"
       dimensions  = { LoadBalancer = data.aws_lb.prod_outage_gateway.arn_suffix }
-      period      = 300
+      period      = 900
       stat        = "Sum"
     }
   }

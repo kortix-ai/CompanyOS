@@ -2100,7 +2100,7 @@ React: `useReachableAgents`, `usePeerMessages`, `useTeamTasks`, `useSessionWorkf
 | --- | --- |
 | `action` | `generate` new images, or `edit` the reference images. Required. |
 | `prompts` | 1 to 4 non-empty strings, one per image: what the image shows, or what to change. Required. |
-| `model` | An image model id, for example `codex/gpt-image-2`, `openai/gpt-image-1`, `google/gemini-2.5-flash-image`, or `openrouter/google/gemini-2.5-flash-image`. Omit it to use `auto`. See [Which model makes the image](/docs/developers#which-model-makes-the-image). |
+| `model` | An image model id, for example `codex/gpt-image-2`, `openai/gpt-image-2`, `google/gemini-2.5-flash-image`, or `openrouter/google/gemini-2.5-flash-image`. Omit it to use `auto`. See [Which model makes the image](/docs/developers#which-model-makes-the-image). |
 | `aspect_ratio` | `auto` (the default), `1:1`, `3:2`, `2:3`, `16:9`, `9:16`, `4:3`, or `3:4`. |
 | `quality` | `auto` (the default), `low`, `medium`, or `high`. |
 | `transparent_background` | `true` for a transparent background. The default is `false`. |
@@ -2189,7 +2189,7 @@ The `image_gen` tool and the gateway's `/v1/images/*` endpoints use one image mo
 
 1. `codex/gpt-image-2`, when a ChatGPT account is connected.
 2. One model per connected provider, in this order. Each provider uses the first id the model catalog lists as an image model.
-   - OpenAI key: `gpt-image-1.5`, `gpt-image-1`, `gpt-image-1-mini`.
+   - OpenAI key: `gpt-image-2`.
    - Google key: `gemini-2.5-flash-image`, `gemini-3.1-flash-image`.
    - OpenRouter key: `google/gemini-2.5-flash-image`, `google/gemini-3.1-flash-image`.
    - xAI key: `grok-imagine-image`.

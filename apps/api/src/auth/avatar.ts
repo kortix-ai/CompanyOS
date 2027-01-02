@@ -1,8 +1,10 @@
 import { sql } from 'drizzle-orm';
 import sharp from 'sharp';
+import { config } from '../config';
 import { bucketStorage, storageBackend, type BucketStorage } from '../object-store/bucket-storage';
 import { withStorageWrite } from '../object-store/storage-drain';
 import { db } from '../shared/db';
+import { rewriteStorageOrigin } from '../shared/storage-url';
 import { getSupabase } from '../shared/supabase';
 
 const avatars = () => bucketStorage('avatars', () => getSupabase().storage.from('avatars'));
@@ -77,7 +79,13 @@ export async function storeAvatar(userId: string, bytes: Uint8Array) {
   const bucket = avatars();
   const { error } = await bucket.upload(path, png, { contentType: 'image/png', upsert: true, cacheControl: '0' });
   if (error) throw error;
-  const url = new URL(bucket.getPublicUrl(path).data.publicUrl);
+  // This URL goes into the user's metadata and straight into <img src>. On a
+  // split internal/public self-host it must carry the public origin.
+  const url = new URL(rewriteStorageOrigin(
+    bucket.getPublicUrl(path).data.publicUrl,
+    config.SUPABASE_URL,
+    config.SUPABASE_PUBLIC_URL,
+  ));
   url.searchParams.set('v', crypto.randomUUID());
   return url.toString();
 }

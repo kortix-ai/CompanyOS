@@ -24,7 +24,7 @@ import { useProjectAgentIdentities } from '../../../access/access/agent-principa
 import { useAddForAgent } from '../add-for-agent';
 import { connectorHref } from '../connector-routes';
 import { AudienceFields } from '../../../access/access/audience-fields';
-import { isAuthChallenge } from '../../sections/connector-connection-form';
+import { isAuthChallenge, isConnectorNameValid } from '../../sections/connector-connection-form';
 import {
   newAccountGrantees,
   type NewAccountDraft,
@@ -171,7 +171,7 @@ export function AddMcpServerDialog({
     (audience.picked.agentIds?.length ?? 0);
   const canSubmit =
     identity !== null &&
-    /[a-z0-9]/i.test(name) &&
+    isConnectorNameValid(name) &&
     !add.isPending &&
     (audience.audience === 'private' ||
       (canManageConnections && (audience.audience === 'project' || (Boolean(accountId) && picks > 0))));

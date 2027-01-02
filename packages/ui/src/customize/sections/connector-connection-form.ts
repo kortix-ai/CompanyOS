@@ -51,6 +51,11 @@ export function normalizeConnectorConnectionSlug(input: string): string {
     .slice(0, MAX_CONNECTOR_SLUG_LENGTH);
 }
 
+/** A connector's display name needs a letter or digit, in any script. */
+export function isConnectorNameValid(name: string): boolean {
+  return /[\p{L}\p{N}]/u.test(name);
+}
+
 export function isConnectorConnectionSlugAvailable(
   slug: string,
   existingSlugs: readonly string[],

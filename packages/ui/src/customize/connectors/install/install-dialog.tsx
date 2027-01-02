@@ -18,6 +18,7 @@ import {
 } from '../../../primitives/modal';
 import { useTranslations } from '../../../i18n';
 
+import { isConnectorNameValid } from '../../sections/connector-connection-form';
 import { wayKindLabel, type WayKind } from './way-kind';
 
 /** One way to connect, as the Install dialog describes it. */
@@ -57,7 +58,7 @@ export function InstallDialog({
   const id = useId();
   const [name, setName] = useState(appName);
   const [renaming, setRenaming] = useState(false);
-  const valid = /[a-z0-9]/i.test(name);
+  const valid = isConnectorNameValid(name);
 
   return (
     <Modal open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>

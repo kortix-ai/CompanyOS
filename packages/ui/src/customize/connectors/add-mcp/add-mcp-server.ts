@@ -41,13 +41,18 @@ export function mcpServerIdentity(
 
 /**
  * A catalogue app's connector is named after the app, not after its MCP host:
- * `gmailmcp.googleapis.com` would name every Google app "Googleapis".
+ * `gmailmcp.googleapis.com` would name every Google app "Googleapis". A name
+ * with nothing a slug can hold (`示例`) takes its slug from the server's URL.
  */
 export function mcpAppIdentity(
   appName: string,
   takenSlugs: readonly string[],
+  url = '',
 ): { slug: string; name: string } {
-  const root = normalizeConnectorConnectionSlug(appName) || 'mcp';
+  const named = normalizeConnectorConnectionSlug(appName);
+  const fromUrl = named ? null : mcpServerIdentity(url, takenSlugs);
+  if (fromUrl) return { slug: fromUrl.slug, name: appName };
+  const root = named || 'mcp';
   const taken = new Set(takenSlugs);
   let slug = root;
   for (let n = 2; taken.has(slug); n++) slug = `${root}-${n}`;
@@ -123,7 +128,7 @@ export async function addMcpServer(
   const identity = input.appName
     ? input.slug
       ? { slug: input.slug, name: input.appName }
-      : mcpAppIdentity(input.appName, input.takenSlugs)
+      : mcpAppIdentity(input.appName, input.takenSlugs, input.url)
     : mcpServerIdentity(input.url, input.takenSlugs);
   if (!identity) throw new Error('Enter the MCP server URL, starting with https://');
   const { slug, name } = identity;

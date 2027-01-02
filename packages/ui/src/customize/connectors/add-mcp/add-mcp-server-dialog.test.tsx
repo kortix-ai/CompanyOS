@@ -167,3 +167,25 @@ test('a pending Connect press names the phase it waits on (KRTX-4640)', async ()
   expect(stageText(renderer)).toBeNull();
   expect(calls.at(-1)).toBe(false);
 });
+
+function connectDisabled(renderer: ReactTestRenderer): boolean {
+  const button = renderer.root.findAll((node) => node.type === 'button' && node.props.type === 'submit')[0];
+  if (!button) throw new Error('No submit button');
+  return Boolean(button.props.disabled);
+}
+
+test.each([
+  ['示例清单', false],
+  ['Пример', false],
+  ['Example', false],
+  ['---', true],
+])('a setup link named %s: Connect disabled is %p', async (name, disabled) => {
+  const renderer = await render(
+    React.createElement(AddMcpServerDialog, {
+      ...baseProps,
+      projectId: 'synthetic-project',
+      initial: { url: 'https://mcp.example.test/mcp', name },
+    }),
+  );
+  expect(connectDisabled(renderer)).toBe(disabled);
+});

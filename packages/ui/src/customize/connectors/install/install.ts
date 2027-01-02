@@ -130,7 +130,9 @@ export async function runInstall(
   );
   if (existing && !input.asNewProfile) return { status: 'installed', slug: existing.slug, existing: true };
   const slugs = connectors.map((connector) => connector.slug);
-  const slug = proposeConnectorConnectionSlug(target.appName, slugs, deps.random);
+  // A name with nothing a slug can hold (`示例`) takes its slug from the app.
+  const slugName = normalizeConnectorConnectionSlug(target.appName) ? target.appName : input.target.appName;
+  const slug = proposeConnectorConnectionSlug(slugName, slugs, deps.random);
   const name = proposeConnectorConnectionName(target.appName, slugs);
   const result = await deps.createConnector(projectId, target.buildDraft({ slug, name }));
   if (result.existing && result.slug) return { status: 'installed', slug: result.slug, existing: true };

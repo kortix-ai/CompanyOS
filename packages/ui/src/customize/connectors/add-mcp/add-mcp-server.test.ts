@@ -252,4 +252,16 @@ describe('mcpAppIdentity', () => {
     expect(mcpAppIdentity('Gmail', [])).toEqual({ slug: 'gmail', name: 'Gmail' });
     expect(mcpAppIdentity('Google Calendar', ['google-calendar']).slug).toBe('google-calendar-2');
   });
+
+  test('a name with no Latin letter or digit keeps the name and takes its slug from the server', async () => {
+    const { deps, drafts, calls } = fakes({ signInPending: false });
+    const result = await addMcpServer(
+      'p1',
+      { url: 'https://mcp.example.com/mcp', appName: '示例清单', audience: 'private', takenSlugs: ['example'], returnUrl: () => 'http://app/x' },
+      deps,
+    );
+    expect(drafts[0]).toMatchObject({ slug: 'example-2', name: '示例清单' });
+    expect(calls).toContain('member:example-2:示例清单');
+    expect(result).toMatchObject({ slug: 'example-2', name: '示例清单' });
+  });
 });

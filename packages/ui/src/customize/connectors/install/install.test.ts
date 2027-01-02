@@ -155,6 +155,13 @@ describe('runInstall', () => {
     expect(drafts[0]).toMatchObject({ slug: 'support-mail-abc123', name: 'Support mail', provider: 'composio', app: 'resend' });
   });
 
+  test('a name with no Latin letter or digit is kept, and the slug comes from the app', async () => {
+    const { deps, drafts } = fakeDeps();
+    const result = await runInstall(deps, { projectId: 'p1', target: managed, connectors: [], name: '客服邮箱' });
+    expect(result).toEqual({ status: 'installed', slug: 'resend-abc123' });
+    expect(drafts[0]).toMatchObject({ slug: 'resend-abc123', name: '客服邮箱', provider: 'composio', app: 'resend' });
+  });
+
   test('an app the project already has reuses its profile, never a second one', async () => {
     const { deps, drafts } = fakeDeps();
     const result = await runInstall(deps, {

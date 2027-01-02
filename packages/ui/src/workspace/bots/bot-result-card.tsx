@@ -24,7 +24,7 @@ import { postedFileOwner, useFilePreview } from '../../internal/stores/file-prev
 import { useNearViewport } from '../../hooks/use-near-viewport';
 import { inertHtmlPage, resultPreview, shownResultGlyph, type BotMediaItem, type ResultPreview } from './bot-media';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
-import { VideoFrame } from './video-frame';
+import { VideoFrame } from '../../files/viewer/video-frame';
 import { ChatOutcomeAction, ChatOutcomeCard, ChatOutcomeTile, type ChatOutcomePageState } from '../../internal/components/chat-outcome-card';
 
 type FileResult = Extract<BotMediaItem, { kind: 'file' }>;

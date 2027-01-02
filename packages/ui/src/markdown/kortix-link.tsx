@@ -100,8 +100,9 @@ function useRead<T>(queryKey: QueryKey, read: (() => Promise<T>) | null, staleTi
 function useTime() {
   const locale = useLocale();
   const t = useTranslations('markdownAppLinks');
-  return (at: string | null | undefined, edited = false) =>
-    at ? <time key="at" dateTime={at}>{edited ? t('artifactUpdated', { date: relativeTime(at, locale) }) : relativeTime(at, locale)}</time> : null;
+  return function renderTime(at: string | null | undefined, edited = false) {
+    return at ? <time key="at" dateTime={at}>{edited ? t('artifactUpdated', { date: relativeTime(at, locale) }) : relativeTime(at, locale)}</time> : null;
+  };
 }
 
 function agentFact(name: string) {

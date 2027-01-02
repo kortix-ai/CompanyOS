@@ -26,7 +26,7 @@ import { cn } from '../../lib/utils';
 import { workspaceFileSource } from '../../files/runtime/file-source';
 import { NO_OWNER, readOwnedAttachmentPart, useSessionFileSource } from '../../files/runtime/session-file-source';
 import { useNearViewport } from '../../hooks/use-near-viewport';
-import { VideoFrame } from '../../workspace/bots/video-frame';
+import { VideoFrame } from '../../files/viewer/video-frame';
 import { postedFileOwner, useFilePreview } from '../../internal/stores/file-preview-store';
 import {
   AttachmentTile,

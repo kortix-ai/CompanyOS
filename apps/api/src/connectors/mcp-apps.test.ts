@@ -118,6 +118,23 @@ describe('the Kortix MCP app catalogue', () => {
     ]);
   });
 
+  test('Atomic Mail is discoverable by name and opens the hosted MCP server without a Kortix client', async () => {
+    const catalog = v2Catalog();
+    const url = 'https://mcp.atomicmail.ai/mcp';
+    for (const q of ['atomic mail', 'atomicmail']) {
+      const { items } = await catalog.list({ q });
+      expect(items[0]).toMatchObject({
+        id: 'kortix:atomicmail', categories: ['email'], icon: '/connector-icons/atomicmail.svg',
+        oneClick: true, oauth: true, mcpUrl: url,
+      });
+    }
+    const surfaces = await connectorsV2Surfaces('atomicmail.ai', { items: async () => [], surfaces: async () => [] });
+    expect(surfaces).toEqual([
+      expect.objectContaining({ recommended: true, connector: { provider: 'mcp', url, transport: 'http' } }),
+    ]);
+    expect(kortixClientApplication(url, GOOGLE)).toBeNull();
+  });
+
   test('one card per app: a one-click MCP server, else the managed toolkit, else the API', async () => {
     const catalog = v2Catalog();
     const card = async (q: string) => (await catalog.list({ q })).items[0];

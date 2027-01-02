@@ -224,11 +224,13 @@ describe('the prod hold', () => {
     for (const env of ['dev', 'staging', 'preview']) expect(threadRouterNoticeServed(env, '2026-12-17')).toBe(true);
   });
 
-  test('prod never calls a vendor that has no subprocessor row', async () => {
-    const { SUBPROCESSORS_CORE, SUBPROCESSORS_OPTIONAL } = await import('@kortix/shared/subprocessors');
-    const listed = [...SUBPROCESSORS_CORE, ...SUBPROCESSORS_OPTIONAL].some((row) => row.name.startsWith(THREAD_ROUTER_SUBPROCESSOR));
-    // The row is added by a person, with the vendor's legal name and its notice date. Until then: off.
-    if (!listed) expect(threadRouterNoticeServed('prod', '2099-01-01')).toBe(false);
-    else expect(threadRouterNoticeServed('prod', '2000-01-01')).toBe(false);
+  test("prod calls the vendor from its subprocessor row's effective date, and not a day earlier", async () => {
+    const { SUBPROCESSORS_CORE, SUBPROCESSORS_OPTIONAL, subprocessorEffectiveDate } = await import('@kortix/shared/subprocessors');
+    const row = [...SUBPROCESSORS_CORE, ...SUBPROCESSORS_OPTIONAL].find((r) => r.name.startsWith(THREAD_ROUTER_SUBPROCESSOR));
+    const effective = row && subprocessorEffectiveDate(row);
+    if (!effective) throw new Error('the vendor needs a row with addedOn');
+    const dayBefore = new Date(Date.parse(`${effective}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    expect(threadRouterNoticeServed('prod', dayBefore)).toBe(false);
+    expect(threadRouterNoticeServed('prod', effective)).toBe(true);
   });
 });

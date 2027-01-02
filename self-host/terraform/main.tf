@@ -69,11 +69,13 @@ module "kortix_selfhost" {
 
   dns_ttl = var.dns_ttl
 
-  instance_name          = var.instance_name
-  kortix_channel         = var.kortix_channel
-  kortix_version         = var.kortix_version
-  kortix_cli_install_url = var.kortix_cli_install_url
-  kortix_cli_channel     = var.kortix_cli_channel
-  auto_update            = var.auto_update
-  acme_email             = var.acme_email
+  instance_name            = var.instance_name
+  kortix_channel           = var.kortix_channel
+  kortix_version           = var.kortix_version
+  kortix_cli_version       = var.kortix_cli_version
+  kortix_cli_sha256_amd64  = var.kortix_cli_sha256_amd64
+  kortix_cli_sha256_arm64  = var.kortix_cli_sha256_arm64
+  cloudwatch_agent_version = var.cloudwatch_agent_version
+  auto_update              = var.auto_update
+  acme_email               = var.acme_email
 }

@@ -12,7 +12,9 @@ provisioning an AWS/EC2 box declaratively, plus this README.
 ## 1. Any VPS — quickstart
 
 **Prerequisites:** a VPS (2 vCPU / 4GB RAM floor; 4 vCPU / 16GB+ recommended
-for real use) running Linux, and a domain you control.
+for real use) running Linux, and a domain you control. The script installs
+Docker automatically on Ubuntu and Debian; on another distribution install
+Docker Engine and the Compose plugin first.
 
 1. **Point DNS at the box.** Create an A/AAAA record for your domain (and its
    API subdomain, `api.<domain>` by default) pointing at the box's public IP.
@@ -23,14 +25,15 @@ for real use) running Linux, and a domain you control.
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/kortix-ai/CompanyOS/dev/scripts/kortix-selfhost-up.sh \
-     | bash -s -- --domain kortix.example.com --email ops@example.com
+     -o /tmp/kortix-selfhost-up.sh
+   bash /tmp/kortix-selfhost-up.sh --domain kortix.example.com --email ops@example.com
    ```
 
    This is [`scripts/kortix-selfhost-up.sh`](../scripts/kortix-selfhost-up.sh)
-   in the main repo: it installs Docker if missing, installs the `kortix` CLI
-   (the one-click installer at `kortix.com/install`), and drives the same
-   `init`/`start` flow described below. Re-running it is safe — every step is
-   idempotent.
+   in the main repo: it installs Docker from Docker's signed apt repository,
+   downloads the pinned `kortix` CLI release asset and checks its SHA-256, and
+   drives the same `init`/`start` flow described below. Re-running it is safe —
+   every step is idempotent.
 
    Or drive it by hand once the CLI is installed:
 

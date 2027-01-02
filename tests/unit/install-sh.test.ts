@@ -48,6 +48,10 @@ const ASSET = `kortix-${OS}-${ARCH}`;
 
 const BENIGN = Buffer.from('#!/bin/sh\necho "kortix 9.9.9-test # fixture-binary"\n');
 const TAMPERED = Buffer.from('#!/bin/sh\necho "not-kortix"\n');
+// A stand-in for the Sigstore bundle; the fixture cosign stub accepts only a
+// bundle marked valid, so the installer's fail-closed signature path is real.
+const VALID_BUNDLE = '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","valid":true}';
+const INVALID_BUNDLE = '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","valid":false}';
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 /** One `SHA256SUMS` line, in the format the release workflow writes it. */
@@ -88,8 +92,12 @@ afterAll(() => rmSync(certDir, { recursive: true, force: true }));
 interface FixtureRelease {
   /** The `SHA256SUMS` body, or null to serve 404 (no checksum asset). */
   sums: string | null;
+  /** The `SHA256SUMS.bundle` body, or null to serve 404 (no signature asset). */
+  bundle?: string | null;
   /** The bytes the asset URL serves. */
   asset: Buffer;
+  /** The bytes served for the pinned cosign asset, or null/absent for 404. */
+  cosignAsset?: Buffer | null;
 }
 
 /** Serve one fixture release on 127.0.0.1 and return its port. */
@@ -113,9 +121,28 @@ async function startFixture(
       res.end(release.sums);
       return;
     }
+    if (url === `/${REPO}/releases/download/${TAG}/SHA256SUMS.bundle`) {
+      const bundle = release.bundle === undefined ? VALID_BUNDLE : release.bundle;
+      if (bundle === null) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200);
+      res.end(bundle);
+      return;
+    }
     if (url === `/${REPO}/releases/download/${TAG}/${ASSET}`) {
       res.writeHead(200);
       res.end(release.asset);
+      return;
+    }
+    if (
+      release.cosignAsset &&
+      url.startsWith('/sigstore/cosign/releases/download/')
+    ) {
+      res.writeHead(200);
+      res.end(release.cosignAsset);
       return;
     }
     res.writeHead(404);
@@ -137,6 +164,23 @@ function makeFakeHome(): string {
   const home = realpathSync(mkdtempSync(resolve(tmpdir(), 'kortix-install-home-')));
   mkdirSync(resolve(home, 'tmp'));
   mkdirSync(resolve(home, 'bin'));
+  // A cosign stub first on PATH: it verifies only the --bundle file is
+  // readable and marked valid, so a missing or failed signature still refuses.
+  const stub = resolve(home, 'bin', 'cosign');
+  writeFileSync(
+    stub,
+    [
+      '#!/bin/sh',
+      'bundle=""; prev=""',
+      'for arg in "$@"; do',
+      '  if [ "$prev" = --bundle ]; then bundle="$arg"; fi',
+      '  prev="$arg"',
+      'done',
+      '[ -n "$bundle" ] && [ -s "$bundle" ] && grep -q \'"valid":true\' "$bundle"',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(stub, 0o755);
   return home;
 }
 
@@ -157,9 +201,14 @@ function makeFakeHome(): string {
 function runInstaller(
   home: string,
   port: number,
-  opts: { stubLn?: boolean } = {},
+  opts: { stubLn?: boolean; noCosign?: boolean } = {},
 ): Promise<{ status: number; out: string }> {
   const pathParts: string[] = [];
+  if (opts.noCosign) {
+    // Drop every PATH directory that holds cosign so the installer must
+    // bootstrap its pinned copy (or refuse when that download fails).
+    rmSync(resolve(home, 'bin', 'cosign'), { force: true });
+  }
   if (opts.stubLn) {
     // A no-op `ln` FIRST on PATH: the BASE installer (no KORTIX_BIN_DIR seam)
     // would otherwise link into this sandbox's writable /usr/local/bin and
@@ -187,7 +236,10 @@ function runInstaller(
   }
   env.HOME = home;
   env.TMPDIR = resolve(home, 'tmp');
-  env.PATH = [...pathParts, env.PATH as string].join(':');
+  const inherited = (env.PATH as string)
+    .split(':')
+    .filter((dir) => dir && !(opts.noCosign && existsSync(resolve(dir, 'cosign'))));
+  env.PATH = [...pathParts, ...inherited].join(':');
   env.KORTIX_BIN_DIR = resolve(home, 'bin');
   env.NO_COLOR = '1';
   return new Promise((done, fail) => {
@@ -244,6 +296,82 @@ describe('scripts/install.sh refuses an unverifiable release', () => {
     }
   });
 
+  it('refuses a release that publishes no SHA256SUMS.bundle', async () => {
+    const fixture = await startFixture({
+      sums: `${sumsLine(sha256(BENIGN))}\n`,
+      bundle: null,
+      asset: BENIGN,
+    });
+    const home = makeFakeHome();
+    try {
+      const run = await runInstaller(home, fixture.port);
+      expect(run.status).not.toBe(0);
+      expect(run.out).toContain('no SHA256SUMS.bundle');
+      expect(existsSync(resolve(home, '.kortix/kortix'))).toBe(false);
+      expect(readdirSync(resolve(home, 'tmp'))).toEqual([]);
+    } finally {
+      await fixture.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a release whose SHA256SUMS signature does not verify', async () => {
+    const fixture = await startFixture({
+      sums: `${sumsLine(sha256(BENIGN))}\n`,
+      bundle: INVALID_BUNDLE,
+      asset: BENIGN,
+    });
+    const home = makeFakeHome();
+    try {
+      const run = await runInstaller(home, fixture.port);
+      expect(run.status).not.toBe(0);
+      expect(run.out).toContain('signature verification failed');
+      expect(existsSync(resolve(home, '.kortix/kortix'))).toBe(false);
+      expect(readdirSync(resolve(home, 'tmp'))).toEqual([]);
+    } finally {
+      await fixture.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a cosign bootstrap download that fails its pinned checksum', async () => {
+    const fixture = await startFixture({
+      sums: `${sumsLine(sha256(BENIGN))}\n`,
+      asset: BENIGN,
+      cosignAsset: Buffer.from('#!/bin/sh\necho not-cosign\n'),
+    });
+    const home = makeFakeHome();
+    try {
+      const run = await runInstaller(home, fixture.port, { noCosign: true });
+      expect(run.status).not.toBe(0);
+      expect(run.out).toContain('Checksum mismatch for cosign');
+      expect(existsSync(resolve(home, '.kortix/kortix'))).toBe(false);
+      expect(existsSync(resolve(home, '.kortix/bin/cosign'))).toBe(false);
+      expect(readdirSync(resolve(home, 'tmp'))).toEqual([]);
+    } finally {
+      await fixture.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses when cosign is absent and cannot be bootstrapped', async () => {
+    const fixture = await startFixture({
+      sums: `${sumsLine(sha256(BENIGN))}\n`,
+      asset: BENIGN,
+    });
+    const home = makeFakeHome();
+    try {
+      const run = await runInstaller(home, fixture.port, { noCosign: true });
+      expect(run.status).not.toBe(0);
+      expect(run.out).toMatch(/cosign/i);
+      expect(existsSync(resolve(home, '.kortix/kortix'))).toBe(false);
+      expect(readdirSync(resolve(home, 'tmp'))).toEqual([]);
+    } finally {
+      await fixture.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('refuses an asset the manifest does not list', async () => {
     const fixture = await startFixture({
       sums: `${sumsLine(sha256(BENIGN), '')}\n`.replace(ASSET, 'kortix-tui-linux-x64'),
@@ -274,6 +402,7 @@ describe('scripts/install.sh installs a verified release', () => {
       const run = await runInstaller(home, fixture.port);
       expect(run.status).toBe(0);
       expect(run.out).toContain('Checksum verified');
+      expect(run.out).toContain('SHA256SUMS signature verified (Sigstore)');
       const bin = resolve(home, '.kortix/kortix');
       expect(readFileSync(bin).equals(BENIGN)).toBe(true);
       expect(realpathSync(resolve(home, 'bin/kortix'))).toBe(bin);

@@ -20,6 +20,9 @@ CHANNEL="${KORTIX_CHANNEL:-prod}"
 # Stable releases are tagged `vX.Y.Z` (unified version). The dev channel uses
 # the mutable `dev-latest` prerelease.
 DEV_TAG="dev-latest"
+# Pinned cosign release used to verify SHA256SUMS when cosign is not on PATH.
+# The SHA-256 digests below are the GitHub release asset digests.
+COSIGN_VERSION="v3.1.7"
 
 # ─── Colors ───────────────────────────────────────────────────────────────────
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -110,27 +113,89 @@ resolve_version() {
   ok "Latest release: $VERSION"
 }
 
-# ─── Verify the checksum manifest's signature ────────────────────────────────
+# ─── Checksum helper ─────────────────────────────────────────────────────────
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    # macOS ships shasum, not sha256sum.
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
+
+# ─── A pinned cosign to verify the manifest signature ────────────────────────
 # SHA256SUMS and the binary come over the same channel, so on its own the
 # checksum proves only that the download was not corrupted. The release
 # publishes SHA256SUMS.bundle (Sigstore keyless, built by the release workflow
 # — scripts/ci/cosign-sign-blob.sh), which binds the manifest to the workflow's
-# OIDC identity. A machine without `cosign` still installs (the installer's only
-# dependency stays curl); it just cannot see the stronger guarantee.
+# OIDC identity. Signature verification is mandatory: if cosign is not on PATH
+# the installer fetches a pinned, SHA-256-verified copy, and fails closed when
+# it cannot.
+cosign_asset_and_sha256() {
+  case "${OS}-${ARCH}" in
+    linux-x64)
+      COSIGN_ASSET="cosign-linux-amd64"
+      COSIGN_SHA256="51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"
+      ;;
+    linux-arm64)
+      COSIGN_ASSET="cosign-linux-arm64"
+      COSIGN_SHA256="c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977"
+      ;;
+    darwin-x64)
+      COSIGN_ASSET="cosign-darwin-amd64"
+      COSIGN_SHA256="95e7b4de8ede9874d7e3550e80ba792341490fa6ad33b8dd704dec9fa86943b6"
+      ;;
+    darwin-arm64)
+      COSIGN_ASSET="cosign-darwin-arm64"
+      COSIGN_SHA256="b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150522"
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+ensure_cosign() {
+  if command -v cosign >/dev/null 2>&1; then
+    COSIGN_BIN="$(command -v cosign)"
+    return 0
+  fi
+  if ! cosign_asset_and_sha256; then
+    fatal "No pinned cosign build for ${OS}-${ARCH}. Install cosign and re-run."
+  fi
+  local cache="$INSTALL_HOME/bin/cosign"
+  if [ -x "$cache" ] && [ "$(sha256_file "$cache")" = "$COSIGN_SHA256" ]; then
+    COSIGN_BIN="$cache"
+    return 0
+  fi
+  local tmp
+  tmp="$(mktemp -t kortix-cosign.XXXXXX)"
+  info "Downloading cosign ${COSIGN_VERSION} to verify SHA256SUMS…"
+  if ! curl -fsSL "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/${COSIGN_ASSET}" -o "$tmp"; then
+    rm -f "$tmp"
+    fatal "Could not download cosign ${COSIGN_VERSION}. Install cosign and re-run."
+  fi
+  if [ "$(sha256_file "$tmp")" != "$COSIGN_SHA256" ]; then
+    rm -f "$tmp"
+    fatal "Checksum mismatch for cosign ${COSIGN_VERSION}; refusing to run it."
+  fi
+  mkdir -p "$INSTALL_HOME/bin"
+  chmod +x "$tmp"
+  mv "$tmp" "$cache"
+  COSIGN_BIN="$cache"
+  ok "cosign ${COSIGN_VERSION} verified"
+}
+
+# ─── Verify the checksum manifest's signature ────────────────────────────────
 verify_manifest_signature() {
   local sums_url="$1" sums="$2" bundle
-  if ! command -v cosign >/dev/null 2>&1; then
-    ok "SHA256SUMS signature not checked (cosign not installed)"
-    return 0
-  fi
   bundle="$(mktemp -t kortix-sums-bundle.XXXXXX)"
   if ! curl -fsSL "${sums_url}.bundle" -o "$bundle"; then
-    rm -f "$bundle"
-    ok "No SHA256SUMS.bundle for ${VERSION} (older release); checksum only"
-    return 0
+    rm -f "$bundle" "$sums" "$TMP_BIN"
+    fatal "Release ${VERSION} publishes no SHA256SUMS.bundle. Refusing to install without a verified signature."
   fi
   info "Verifying SHA256SUMS signature…"
-  if cosign verify-blob "$sums" \
+  if "$COSIGN_BIN" verify-blob "$sums" \
     --bundle "$bundle" \
     --certificate-identity-regexp "^https://github.com/${REPO}/" \
     --certificate-oidc-issuer "https://token.actions.githubusercontent.com" >/dev/null 2>&1; then
@@ -147,6 +212,7 @@ download_binary() {
   local url="https://github.com/${REPO}/releases/download/${VERSION}/${ASSET}"
   local sums_url="https://github.com/${REPO}/releases/download/${VERSION}/SHA256SUMS"
   local sums expected actual
+  ensure_cosign
   sums="$(mktemp -t kortix-sums.XXXXXX)"
   TMP_BIN="$(mktemp -t kortix-install.XXXXXX)"
   # Verify before anything becomes executable (same rule as the TUI downloader,
@@ -170,12 +236,7 @@ download_binary() {
     rm -f "$sums" "$TMP_BIN"
     fatal "Failed to download $url. Check the release page on github.com/${REPO}/releases."
   fi
-  if command -v sha256sum >/dev/null 2>&1; then
-    actual="$(sha256sum "$TMP_BIN" | awk '{print $1}')"
-  else
-    # macOS ships shasum, not sha256sum.
-    actual="$(shasum -a 256 "$TMP_BIN" | awk '{print $1}')"
-  fi
+  actual="$(sha256_file "$TMP_BIN")"
   if [ "$actual" != "$expected" ]; then
     rm -f "$sums" "$TMP_BIN"
     fatal "Checksum mismatch for ${ASSET}: expected ${expected}, got ${actual}. The download is corrupt or tampered with — refusing to install."

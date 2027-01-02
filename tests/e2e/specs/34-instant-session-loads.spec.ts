@@ -294,36 +294,46 @@ async function setup(page: Page, label: string, messages?: SavedMessages, realRu
   return { user, auth, accountId, project, sessionId, root: seeded.root, seeded: seeded.messages };
 }
 
+const heldStart = (holding: () => boolean = () => false) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const hold = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
+    if (holding()) await held;
+    await route.continue().catch(() => {});
+  };
+  const install = (page: Page, sessionId: string) => page.route(`**/sessions/${sessionId}/start*`, async (route) => {
+    await held;
+    await route.continue().catch(() => {});
+  });
+  return { hold, release, install };
+};
+
+const installReloadReads = async (page: Page, sessionId: string, projectId: string, hold: Parameters<Page['route']>[1]) => {
+  for (const path of ['snapshot', 'log']) {
+    await page.route(`**/sessions/${sessionId}/${path}*`, hold);
+  }
+  await page.route(
+    (url) =>
+      url.pathname === `${API_PATH}/projects/${projectId}` ||
+      url.pathname === `${API_PATH}/projects/${projectId}/sessions`,
+    hold,
+  );
+};
+
 test('34 — a reload with every read held shows the project, its session list and the conversation', async ({
   page,
 }, testInfo) => {
   test.setTimeout(300_000);
   const { user, project, sessionId } = await setup(page, 'reload');
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
   let holding = false;
-  const hold = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
-    if (holding) await held;
-    await route.continue().catch(() => {});
-  };
+  const { hold, release, install } = heldStart(() => holding);
   try {
     // The computer never comes up: the conversation can only come from a saved copy.
-    await page.route(`**/sessions/${sessionId}/start*`, async (route) => {
-      await held;
-      await route.continue().catch(() => {});
-    });
+    await install(page, sessionId);
     // Once `holding`, every read the reload depends on waits for the end of the test.
-    for (const path of ['snapshot', 'log']) {
-      await page.route(`**/sessions/${sessionId}/${path}*`, hold);
-    }
-    await page.route(
-      (url) =>
-        url.pathname === `${API_PATH}/projects/${project.id}` ||
-        url.pathname === `${API_PATH}/projects/${project.id}/sessions`,
-      hold,
-    );
+    await installReloadReads(page, sessionId, project.id, hold);
 
     // First open, with nothing held: the device keeps what it was shown.
     await page.goto(`/workspaces/${project.id}/sessions/${sessionId}`, { waitUntil: 'commit' });
@@ -484,31 +494,13 @@ test('34 — a saved tool call shows its command and output, from the server and
 }, testInfo) => {
   test.setTimeout(300_000);
   const { project, sessionId } = await setup(page, 'tools', savedToolTurn);
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
   let holding = false;
-  const hold = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
-    if (holding) await held;
-    await route.continue().catch(() => {});
-  };
+  const { hold, release, install } = heldStart(() => holding);
   const commandRow = () => page.getByText(TOOL_COMMAND, { exact: true }).first();
   try {
     // The computer never comes up: every tool detail can only come from a saved copy.
-    await page.route(`**/sessions/${sessionId}/start*`, async (route) => {
-      await held;
-      await route.continue().catch(() => {});
-    });
-    for (const path of ['snapshot', 'log']) {
-      await page.route(`**/sessions/${sessionId}/${path}*`, hold);
-    }
-    await page.route(
-      (url) =>
-        url.pathname === `${API_PATH}/projects/${project.id}` ||
-        url.pathname === `${API_PATH}/projects/${project.id}/sessions`,
-      hold,
-    );
+    await install(page, sessionId);
+    await installReloadReads(page, sessionId, project.id, hold);
 
     // From the server's saved copy.
     await page.goto(`/workspaces/${project.id}/sessions/${sessionId}`, { waitUntil: 'commit' });
@@ -637,16 +629,10 @@ const savedSubagentTurn: SavedMessages = (root) => {
 test("34 — a saved sub-agent's steps open while the computer is off", async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const { project, sessionId } = await setup(page, 'subagent', savedSubagentTurn);
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { release, install } = heldStart();
   try {
     // The computer never comes up: the sub-agent's steps can only come from saved history.
-    await page.route(`**/sessions/${sessionId}/start*`, async (route) => {
-      await held;
-      await route.continue().catch(() => {});
-    });
+    await install(page, sessionId);
 
     await page.goto(`/workspaces/${project.id}/sessions/${sessionId}`, { waitUntil: 'commit' });
     await expect(page.getByText(SUBAGENT_REPLY, { exact: true })).toBeVisible({ timeout: 120_000 });
@@ -706,17 +692,11 @@ test('34 — a tool call saved before tool calls were kept 1:1 shows its command
 }, testInfo) => {
   test.setTimeout(300_000);
   const { project, sessionId } = await setup(page, 'stripped', strippedToolTurn);
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { release, install } = heldStart();
   const commandRow = () => page.getByText(TOOL_COMMAND, { exact: true }).first();
   try {
     // The computer never comes up: the command can only come from saved history.
-    await page.route(`**/sessions/${sessionId}/start*`, async (route) => {
-      await held;
-      await route.continue().catch(() => {});
-    });
+    await install(page, sessionId);
 
     await page.goto(`/workspaces/${project.id}/sessions/${sessionId}`, { waitUntil: 'commit' });
     await expect(page.getByText(TOOL_REPLY, { exact: true })).toBeVisible({ timeout: 120_000 });
@@ -738,16 +718,10 @@ test('34 — a session proven empty opens on its composer, not the boot screen',
   // A stored session log whose root thread holds no message: what a box that journaled an
   // empty conversation stores. The page's empty root thread proves the session empty.
   const { project, sessionId } = await setup(page, 'empty', () => []);
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { release, install } = heldStart();
   try {
     // The computer never comes up: nothing but the saved copy can answer.
-    await page.route(`**/sessions/${sessionId}/start*`, async (route) => {
-      await held;
-      await route.continue().catch(() => {});
-    });
+    await install(page, sessionId);
     await installFirstShown(page, sessionId);
 
     await page.goto(`/workspaces/${project.id}/sessions/${sessionId}`, { waitUntil: 'commit' });
@@ -773,24 +747,15 @@ test("34 — a reload shows the server's newer saved copy, not only the one this
   const { user, auth, accountId, project, sessionId, root, seeded } = await setup(page, 'newer-copy');
   const newerPrompt = 'How many tasks are in progress?';
   const newerReply = 'Three tasks are in progress.';
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
   let holding = false;
+  const { hold, release, install } = heldStart(() => holding);
   try {
     // The computer never comes up: the conversation can only come from a saved copy.
-    await page.route(`**/sessions/${sessionId}/start*`, async (route) => {
-      await held;
-      await route.continue().catch(() => {});
-    });
+    await install(page, sessionId);
     // After the first open, the session-open snapshot never answers either, so
     // only the saved-history read can bring the newer copy. It waits for a
     // snapshot in flight for 2 s at most (KRTX-189), then asks its route.
-    await page.route(`**/sessions/${sessionId}/snapshot*`, async (route) => {
-      if (holding) await held;
-      await route.continue().catch(() => {});
-    });
+    await page.route(`**/sessions/${sessionId}/snapshot*`, hold);
 
     // First open: the device keeps the saved copy it was shown.
     await page.goto(`/workspaces/${project.id}/sessions/${sessionId}`, { waitUntil: 'commit' });
@@ -973,16 +938,10 @@ test('34 — an open reads the saved copy once: the session-open snapshot carrie
 }, testInfo) => {
   test.setTimeout(300_000);
   const { project, sessionId } = await setup(page, 'one-read');
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { release, install } = heldStart();
   try {
     // The computer never comes up: the conversation can only come from a saved copy.
-    await page.route(`**/sessions/${sessionId}/start*`, async (route) => {
-      await held;
-      await route.continue().catch(() => {});
-    });
+    await install(page, sessionId);
     const reads = countOpenTranscriptReads(page, sessionId);
 
     // A first open and a reload. Each one's snapshot answers, and each one

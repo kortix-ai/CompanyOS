@@ -76,12 +76,12 @@ function chip(markup: string): { className: string; text: string } {
 
 // KRTX-5400: a merged request read as an error because its chip was purple.
 describe('ChangeRequestLinkCard state chip', () => {
-  test('merged reads as success: the green tint, the word Merged, and the title still opens the request', () => {
+  test('merged has the purple tint, the word Merged, and the title still opens the request', () => {
     const markup = render('merged');
     const { className, text } = chip(markup);
-    expect(className).toContain('bg-kortix-green/15');
-    expect(className).toContain('text-kortix-green/85');
-    expect(className).not.toMatch(/kortix-(purple|red)/);
+    expect(className).toContain('bg-kortix-purple/15');
+    expect(className).toContain('text-kortix-purple/85');
+    expect(className).not.toMatch(/kortix-(green|red)/);
     expect(text).toBe('Merged');
     expect(markup).toContain('href="/workspaces/synthetic-project/review?id=cr:cr-synthetic-1"');
   });
@@ -89,7 +89,7 @@ describe('ChangeRequestLinkCard state chip', () => {
   test('the other states keep their own tones and words', () => {
     expect(chip(render('open'))).toEqual({ className: expect.stringContaining('bg-kortix-green/15'), text: 'Open' });
     expect(chip(render('open', { conflicts: ['a.md'] })).className).toContain('bg-kortix-orange/15');
-    expect(chip(render('closed'))).toEqual({ className: expect.stringContaining('bg-muted'), text: 'Closed' });
+    expect(chip(render('closed'))).toEqual({ className: expect.stringContaining('bg-kortix-red/15'), text: 'Closed' });
   });
 });
 

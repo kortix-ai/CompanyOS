@@ -39,7 +39,7 @@ export function resolveOpenablePath(filePath: string): string | null {
 // ClickablePath — renders a single file path as a clickable element
 // ---------------------------------------------------------------------------
 
-interface ClickablePathProps {
+interface ClickablePathProps extends Omit<React.ComponentPropsWithRef<'button'>, 'onClick' | 'type'> {
   /** The file path to display and link */
   filePath: string;
   /** Display text (defaults to filePath) */
@@ -61,6 +61,8 @@ export function ClickablePath({
   column,
   className,
   variant = 'inline',
+  title: ownTitle,
+  ...buttonProps
 }: ClickablePathProps) {
   const { openPreview } = useFilePreview();
 
@@ -77,7 +79,7 @@ export function ClickablePath({
     [filePath, lineNumber, openPreview],
   );
 
-  const title = lineNumber
+  const title = ownTitle !== undefined ? ownTitle || undefined : lineNumber
     ? `${filePath}:${lineNumber}${column ? `:${column}` : ''} — Click to preview`
     : `${filePath} — Click to preview`;
 
@@ -87,6 +89,7 @@ export function ClickablePath({
   // reads as prose.
   return (
     <button
+      {...buttonProps}
       type="button"
       onClick={handleClick}
       title={title}

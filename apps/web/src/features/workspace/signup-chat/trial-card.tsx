@@ -13,7 +13,7 @@ import { type SignupTrialTerms, useSignupTrialCopyValues } from '@/features/bill
 import { useFormatter, useLocale, useTranslations } from '@/i18n/use-translations';
 import { cn } from '@kortix/ui';
 
-import { openTrialCheckout, trialAppearance, type TrialCheckout } from './trial-payment';
+import { openTrialCheckout, trialAppearance, trialCardFailure, type TrialCardFailure, type TrialCheckout } from './trial-payment';
 
 /** The day the trial ends and the first payment is due. */
 export function useTrialEnd(days: number): string {
@@ -25,8 +25,9 @@ export function useTrialEnd(days: number): string {
 /**
  * The trial's terms and its card form, in the chat. Stripe holds the card.
  * When the form cannot show (Stripe.js blocked, an older API), the button
- * opens Stripe's own page instead. `onUnavailable`: the API has no trial for
- * this workspace.
+ * opens Stripe's own page instead. When Stripe could not verify the person (a
+ * failed captcha or 3-D Secure), that page is offered under the message.
+ * `onUnavailable`: the API has no trial for this workspace.
  */
 export function TrialCard({
   terms,
@@ -36,6 +37,7 @@ export function TrialCard({
   onStarted,
   onUnavailable,
   onFailed,
+  onHosted,
 }: {
   terms: SignupTrialTerms;
   projectId: string;
@@ -44,7 +46,9 @@ export function TrialCard({
   onShown: () => void;
   onStarted: () => void;
   onUnavailable: () => void;
-  onFailed: (reason: 'load' | 'declined') => void;
+  onFailed: (failure: TrialCardFailure) => void;
+  /** They chose Stripe's page after a failed attempt. */
+  onHosted: () => void;
 }) {
   const t = useTranslations('signupChat.trial');
   const tTrial = useTranslations('signupTrial');
@@ -58,7 +62,10 @@ export function TrialCard({
   const [form, setForm] = useState<'loading' | 'ready' | 'hosted'>('loading');
   const [wallets, setWallets] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<'card' | 'hosted' | null>(null);
+  // Stripe's own page is worth a try: the card was not refused.
+  const [offerHosted, setOfferHosted] = useState(false);
+  const complete = useRef(false);
   const busy = useRef(false);
 
   const handlers = useRef({ onShown, onStarted, onUnavailable, onFailed });
@@ -67,30 +74,35 @@ export function TrialCard({
   const confirm = async (session: TrialCheckout, wallet?: unknown) => {
     if (busy.current) return;
     busy.current = true;
-    setPending(true);
+    setPending('card');
     setError(null);
+    setOfferHosted(false);
     const result = await session
       .confirm({ redirect: 'if_required', ...(wallet ? { expressCheckoutConfirmEvent: wallet } : {}) })
-      .catch(() => ({ type: 'error' as const, error: {} as { message?: string } }));
-    if (result.type === 'success') {
+      .catch(() => null);
+    if (result?.type === 'success') {
       handlers.current.onStarted();
       return;
     }
     busy.current = false;
-    setPending(false);
-    setError(result.error.message ?? t('declined'));
-    handlers.current.onFailed('declined');
+    setPending(null);
+    const failure: TrialCardFailure = result ? trialCardFailure(result.error, Boolean(wallet) || complete.current) : { reason: 'error' };
+    const hosted = failure.reason === 'unconfirmed' || failure.reason === 'error';
+    setOfferHosted(hosted);
+    setError(hosted ? t('unconfirmed') : (result?.error.message ?? t('declined')));
+    handlers.current.onFailed(failure);
   };
   const confirmRef = useRef(confirm);
   confirmRef.current = confirm;
 
   useEffect(() => {
     let live = true;
+    complete.current = false;
     let elements: Array<{ destroy: () => void }> = [];
     const fail = () => {
       if (!live) return;
       setForm('hosted');
-      handlers.current.onFailed('load');
+      handlers.current.onFailed({ reason: 'load' });
     };
     void (async () => {
       try {
@@ -104,6 +116,9 @@ export function TrialCard({
         const express = session.createExpressCheckoutElement({ buttonHeight: 40, paymentMethods: { link: 'never', amazonPay: 'never' } });
         elements = [payment, express];
         payment.on('ready', () => live && setForm('ready'));
+        payment.on('change', (event: { complete: boolean }) => {
+          complete.current = event.complete;
+        });
         payment.on('loaderror', () => live && fail());
         express.on('ready', (event: { availablePaymentMethods?: object }) => live && setWallets(Boolean(event.availablePaymentMethods)));
         express.on('confirm', (event: unknown) => void confirmRef.current(session, event));
@@ -129,10 +144,10 @@ export function TrialCard({
   }, [checkout, resolvedTheme]);
 
   const openHosted = async () => {
-    setPending(true);
+    setPending('hosted');
     const opened = await openSignupTrialCheckout(projectId, accountId).catch(() => false);
     if (opened) return;
-    setPending(false);
+    setPending(null);
     errorToast(tTrial('offerFailed'));
   };
 
@@ -191,13 +206,30 @@ export function TrialCard({
         type="button"
         size="lg"
         className="mt-4 w-full"
-        disabled={pending || form === 'loading'}
-        aria-busy={pending}
+        disabled={pending !== null || form === 'loading'}
+        aria-busy={pending !== null && !(offerHosted && pending === 'hosted')}
         onClick={() => (form === 'hosted' ? void openHosted() : checkout ? void confirm(checkout) : undefined)}
       >
-        {pending ? <Loading className="size-4 shrink-0" /> : null}
-        {pending && form !== 'hosted' ? t('starting') : tTrial('startAction')}
+        {pending && !offerHosted ? <Loading className="size-4 shrink-0" /> : null}
+        {pending === 'card' ? t('starting') : tTrial('startAction')}
       </Button>
+      {offerHosted ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          className="mt-2 w-full"
+          disabled={pending !== null}
+          aria-busy={pending === 'hosted'}
+          onClick={() => {
+            onHosted();
+            void openHosted();
+          }}
+        >
+          {pending === 'hosted' ? <Loading className="size-4 shrink-0" /> : null}
+          {t('openHosted')}
+        </Button>
+      ) : null}
       <p className="text-muted-foreground mt-3 text-center text-xs text-balance">{t('note', { date: end })}</p>
     </section>
   );

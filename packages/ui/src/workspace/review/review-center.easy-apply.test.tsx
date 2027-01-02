@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, setSystemTime, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -251,13 +251,15 @@ test('an output with versions has no checkbox: a bulk approval of it would be re
 });
 
 test('a change row is its title, agent and time: no files, icons of files or status circle', async () => {
+  setSystemTime(new Date('2027-01-01T00:00:00Z'));
+  onTestFinished(() => { setSystemTime(); });
   const { host, unmount } = await mount([change(5, 'low', { riskReasons: [], whatChanged: ['people/plan.docx: Plan'] })]);
   try {
     const row = [...host.querySelectorAll('li')].find((li) => li.textContent?.includes('Change 5'))!;
     expect(row.querySelector('svg[data-file-kind]')).toBeNull();
     expect(row.querySelector('[aria-label="Needs you"]')).toBeNull();
     expect(row.textContent).not.toContain('plan.docx');
-    expect(row.textContent).toMatch(/\d+[dhm]/);
+    expect([...row.querySelectorAll('span')].map((span) => span.textContent)).toContain('1y');
   } finally {
     unmount();
   }

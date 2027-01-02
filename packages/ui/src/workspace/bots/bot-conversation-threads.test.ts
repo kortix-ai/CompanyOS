@@ -1,6 +1,7 @@
 import type { BotChatDraft, BotChatWorker, BotMessage, BotRun, BotRunStep } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
+import { appendMentionRefs } from '../../internal/lib/project-preamble';
 import { conversationRows, runPartCorners, type ConversationItem } from './bot-conversation-items';
 import { anyThreadWaits, chatTimeline, liveSessions, PENDING_WORK_MS, START_GRACE_MS, WORK_LINE_AFTER_MS, threadedItems, withSending } from './bot-conversation-threads';
 
@@ -83,6 +84,21 @@ describe('chatTimeline', () => {
     expect(items[5]).toMatchObject({ workSessionId: 'sess-9' });
   });
 
+  test('a message that names a file reads it from the session that handed it over last, else from its own thread', () => {
+    const files = [{ path: '/workspace/film/teaser.mp4', kind: 'file' }];
+    const messages = [
+      msg('a', 1, 'person', { text: 'Make a teaser' }),
+      msg('a1', 2, 'agent', { thread_root_id: 'a', session_id: 'w-a', files }),
+      msg('b', 3, 'person', { text: 'Make @/workspace/film/teaser.mp4 slower' }),
+      msg('b1', 4, 'agent', { thread_root_id: 'b', session_id: 'w-b', files }),
+      msg('c', 5, 'person', { text: '@/workspace/film/teaser.mp4 is good' }),
+      msg('d', 6, 'person', { text: 'And @/workspace/notes.md?' }),
+      msg('e', 7, 'person', { text: 'Thanks' }),
+    ];
+    const items = chatTimeline({ messages, workers: [worker('d', 'done', 'w-d'), worker('e', 'done', 'w-e')], now: later });
+    expect(items.flatMap((item) => (item.kind === 'person' ? [item.filesFrom] : []))).toEqual([undefined, 'w-a', 'w-b', 'w-d', undefined]);
+  });
+
   test('an answer names its question when another question, or the answer to one, stands between them, and only once', () => {
     const messages = [
       msg('a', 1, 'person', { text: 'Build a **website**\nfor Acme Labs' }),
@@ -116,6 +132,14 @@ describe('chatTimeline', () => {
     expect(answers(items, 'b')).toBeNull();
     expect(answers(items, 'far')).toEqual({ rootId: 'a', messageId: 'near', text: 'near text' });
     expect(answers(items, 'a2')).toBeNull();
+  });
+
+  test('the work line and a preview name a file by its name, never by its path', () => {
+    const text = appendMentionRefs('@/workspace/film/teaser-v2.mp4 Make it slower', [{ kind: 'file', label: '/workspace/film/teaser-v2.mp4' }]);
+    const messages = [msg('a', 1, 'person', { text }), msg('a1', 2, 'agent', { thread_root_id: 'a' })];
+    expect(chatTimeline({ messages, workers: [worker('a', 'running', 's-a')], now: later }).at(-1)).toMatchObject({ kind: 'working', about: 'teaser-v2.mp4 Make it slower' });
+    const started = [{ run_id: 'new', session_id: 's-new', trigger: 'child', status: 'running', title: '@/workspace/film/teaser-v2.mp4 Make it slower', created_at: at(4) } as BotRun];
+    expect(chatTimeline({ messages, background: started, now: later }).at(-1)).toMatchObject({ kind: 'working', about: 'teaser-v2.mp4 Make it slower' });
   });
 
   test('dots until the first answer; a worker that goes on then names its ask, and a new ask brings the dots back', () => {

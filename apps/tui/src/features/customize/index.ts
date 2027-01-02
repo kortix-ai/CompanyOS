@@ -9,8 +9,6 @@ export {
   CUSTOMIZE_KEYS,
   CUSTOMIZE_TABS,
   type CustomizeTabId,
-  type ScreenBinding,
-  type ScreenScope,
   matchesCustomizeBinding,
   tabIndexForDigit,
 } from './keys.ts';

@@ -339,6 +339,61 @@ Global options:
   -h, --help         Show this help.
 `;
 
+const SESSION_RUNNERS: Readonly<Partial<Record<string, (argv: string[]) => Promise<number>>>> = {
+  // `chat` owns its own flag parsing (incl. --prompt + a positional session
+  // id), so route it before we consume flags below.
+  'chat': runSessionsChat, 'talk': runSessionsChat,
+  // `shell` owns its own flag parsing (incl. --new + a positional session id).
+  'shell': runSessionsShell, 'terminal': runSessionsShell, 'ssh': runSessionsShell,
+  // `forward` owns its own flag parsing (repeatable --port + a positional
+  // session id) and blocks in the foreground until Ctrl+C.
+  'forward': runSessionsForward, 'ports': runSessionsForward,
+  // `log` owns its own flag parsing (incl. --limit + a positional session id),
+  // so route it before we consume flags below.
+  'log': runSessionsLog, 'messages': runSessionsLog, 'history': runSessionsLog,
+  // `status` fans out live per-session reads; owns its own flag parsing.
+  'status': runSessionsStatus, 'overview': runSessionsStatus, 'ps': runSessionsStatus,
+  // `digest` owns its own time-window + compaction flags.
+  'digest': runSessionsDigest, 'review': runSessionsDigest, 'summary': runSessionsDigest,
+  // `cp` owns its own flag parsing (scp-style refs + -r/--json).
+  'cp': runSessionsCp, 'copy': runSessionsCp,
+  // `wait-for` owns its own flag parsing (--timeout + a positional session id).
+  'wait-for': runSessionsWaitFor, 'wait': runSessionsWaitFor,
+  // Interactive-prompt commands own their own flag parsing (repeatable
+  // --option, --message, positional request ids).
+  'pending': runSessionsPending, 'prompts': runSessionsPending,
+  'approve': runSessionsApprove, 'answer': runSessionsAnswer,
+  'scope': runSessionsScope, 'access': runSessionsScope,
+  'update': runSessionsUpdate, 'label': runSessionsUpdate, 'set': runSessionsUpdate,
+  // Messages between sessions own their flags, a positional `to` and a stdin body.
+  'message': runSessionsMessage,
+  'reachable': runSessionsReachable,
+  'network': runSessionsNetwork,
+  'inbound': runSessionsInbound,
+  // Everything below owns its own flag parsing (repeatable flags, positional
+  // subcommands, or a stdin body), so route before the shared parse.
+  'queue': runSessionsQueue,
+  'approvals': runSessionsConnectorApprovals,
+  'share': runSessionsShare, 'sharing': runSessionsShare,
+  'links': runSessionsLinks, 'link': runSessionsLinks,
+  'files': runSessionsFiles,
+  // `attachments` reads the platform's private store, never the sandbox.
+  'attachments': runSessionsAttachments,
+  'stop': runSessionsStop, 'pause': runSessionsStop,
+  'resize': runSessionsResize,
+  'start': runSessionsStart, 'wake': runSessionsStart,
+  'restore': runSessionsRestore, 'undelete': runSessionsRestore,
+  'recover': runSessionsRecover,
+  'model': runSessionsModel,
+  'agent': runSessionsAgent,
+  'usage': runSessionsUsage, 'cost': runSessionsUsage,
+  'compact': runSessionsCompact, 'summarize': runSessionsCompact,
+  'pin': (argv) => runSessionsListState('pin', argv),
+  'unpin': (argv) => runSessionsListState('unpin', argv),
+  'archive': (argv) => runSessionsListState('archive', argv),
+  'unarchive': (argv) => runSessionsListState('unarchive', argv),
+};
+
 export async function runSessions(argv: string[]): Promise<number> {
   if (argv.length === 0 || argv[0] === '-h' || argv[0] === '--help') {
     process.stdout.write(HELP);
@@ -346,122 +401,8 @@ export async function runSessions(argv: string[]): Promise<number> {
   }
 
   const sub = argv[0];
-  // `chat` owns its own flag parsing (incl. --prompt + a positional session
-  // id), so route it before we consume flags below.
-  if (sub === 'chat' || sub === 'talk') {
-    return runSessionsChat(argv.slice(1));
-  }
-  // `shell` owns its own flag parsing (incl. --new + a positional session id).
-  if (sub === 'shell' || sub === 'terminal' || sub === 'ssh') {
-    return runSessionsShell(argv.slice(1));
-  }
-  // `forward` owns its own flag parsing (repeatable --port + a positional
-  // session id) and blocks in the foreground until Ctrl+C.
-  if (sub === 'forward' || sub === 'ports') {
-    return runSessionsForward(argv.slice(1));
-  }
-  // `log` owns its own flag parsing (incl. --limit + a positional session id),
-  // so route it before we consume flags below.
-  if (sub === 'log' || sub === 'messages' || sub === 'history') {
-    return runSessionsLog(argv.slice(1));
-  }
-  // `status` fans out live per-session reads; owns its own flag parsing.
-  if (sub === 'status' || sub === 'overview' || sub === 'ps') {
-    return runSessionsStatus(argv.slice(1));
-  }
-  // `digest` owns its own time-window + compaction flags.
-  if (sub === 'digest' || sub === 'review' || sub === 'summary') {
-    return runSessionsDigest(argv.slice(1));
-  }
-  // `cp` owns its own flag parsing (scp-style refs + -r/--json).
-  if (sub === 'cp' || sub === 'copy') {
-    return runSessionsCp(argv.slice(1));
-  }
-  // `wait-for` owns its own flag parsing (--timeout + a positional session id).
-  if (sub === 'wait-for' || sub === 'wait') {
-    return runSessionsWaitFor(argv.slice(1));
-  }
-  // Interactive-prompt commands own their own flag parsing (repeatable
-  // --option, --message, positional request ids).
-  if (sub === 'pending' || sub === 'prompts') {
-    return runSessionsPending(argv.slice(1));
-  }
-  if (sub === 'approve') {
-    return runSessionsApprove(argv.slice(1));
-  }
-  if (sub === 'answer') {
-    return runSessionsAnswer(argv.slice(1));
-  }
-  if (sub === 'scope' || sub === 'access') {
-    return runSessionsScope(argv.slice(1));
-  }
-  if (sub === 'update' || sub === 'label' || sub === 'set') {
-    return runSessionsUpdate(argv.slice(1));
-  }
-  // Messages between sessions own their flags, a positional `to` and a stdin body.
-  if (sub === 'message') {
-    return runSessionsMessage(argv.slice(1));
-  }
-  if (sub === 'reachable') {
-    return runSessionsReachable(argv.slice(1));
-  }
-  if (sub === 'network') {
-    return runSessionsNetwork(argv.slice(1));
-  }
-  if (sub === 'inbound') {
-    return runSessionsInbound(argv.slice(1));
-  }
-  // Everything below owns its own flag parsing (repeatable flags, positional
-  // subcommands, or a stdin body), so route before the shared parse.
-  if (sub === 'queue') {
-    return runSessionsQueue(argv.slice(1));
-  }
-  if (sub === 'approvals') {
-    return runSessionsConnectorApprovals(argv.slice(1));
-  }
-  if (sub === 'share' || sub === 'sharing') {
-    return runSessionsShare(argv.slice(1));
-  }
-  if (sub === 'links' || sub === 'link') {
-    return runSessionsLinks(argv.slice(1));
-  }
-  if (sub === 'files') {
-    return runSessionsFiles(argv.slice(1));
-  }
-  // `attachments` reads the platform's private store, never the sandbox.
-  if (sub === 'attachments') {
-    return runSessionsAttachments(argv.slice(1));
-  }
-  if (sub === 'stop' || sub === 'pause') {
-    return runSessionsStop(argv.slice(1));
-  }
-  if (sub === 'resize') {
-    return runSessionsResize(argv.slice(1));
-  }
-  if (sub === 'start' || sub === 'wake') {
-    return runSessionsStart(argv.slice(1));
-  }
-  if (sub === 'restore' || sub === 'undelete') {
-    return runSessionsRestore(argv.slice(1));
-  }
-  if (sub === 'recover') {
-    return runSessionsRecover(argv.slice(1));
-  }
-  if (sub === 'model') {
-    return runSessionsModel(argv.slice(1));
-  }
-  if (sub === 'agent') {
-    return runSessionsAgent(argv.slice(1));
-  }
-  if (sub === 'usage' || sub === 'cost') {
-    return runSessionsUsage(argv.slice(1));
-  }
-  if (sub === 'compact' || sub === 'summarize') {
-    return runSessionsCompact(argv.slice(1));
-  }
-  if (sub === 'pin' || sub === 'unpin' || sub === 'archive' || sub === 'unarchive') {
-    return runSessionsListState(sub, argv.slice(1));
-  }
+  const runner = Object.hasOwn(SESSION_RUNNERS, sub) ? SESSION_RUNNERS[sub] : undefined;
+  if (runner) return runner(argv.slice(1));
   const rest = argv.slice(1);
   // None of the subcommands below (ls/new/info/preview/restart/rename/rm/
   // open) own dedicated help text or parse -h/--help themselves, so without

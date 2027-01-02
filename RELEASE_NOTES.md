@@ -1,25 +1,49 @@
-Clearer signup, smoother file playback, and session reliability fixes
+Reply to files, open Drive beside chat, and clearer media previews
+
+Reply to files, open Drive beside chat, and clearer media previews
 
 ### New
-- Open the account form directly when signing up. (#15363)
+- Reply directly to a picture, video, file or link from an agent. (#15426)
+- Open a Drive link beside the chat. (#15418)
+- See a video's preview frame and length before opening it, and use the video player from the keyboard. (#15416, #15417)
+- Link hover cards show what a link opens and its state. (#15430)
+- Continue a card payment on Stripe's page when its captcha fails. (#15407)
 
 ### Improved
-- Check tool files in parallel when merging or saving configuration. (#15353)
-- Play Drive videos while they load, with an option to open them in Drive. (#15357)
+- Chat and channel entry points defer Drive viewers to reduce their initial JavaScript. (#15379, #15399)
+- The side panel uses the agent page's message box, without a mini map. (#15424, #15420)
+- Files named in sent messages appear as chips with previews. (#15428)
+- Generated images retain their full shape and open in a full view. (#15414, #15415)
+- The agent page fits a phone browser and includes a Thinking slider. (#15427)
+- Browser tabs name the open agent, and running work names files directly. (#15423, #15422)
+- A single SDK call returns a complete audit export. (#15384)
+- Connector details use fewer flag reads, bounded concurrent reads and a bounded icon fallback wait. (#15392, #15393, #15405)
 
 ### Fixed
-- Renew sandbox egress trust during long sessions. (#15355)
-- Show titles for very long command lines immediately on mobile. (#15361)
-- Open session Preview without a blank wait. (#15358)
-- Show that a configuration merge is still running after 25 seconds. (#15364)
-- Reject invalid connector draft slugs. (#15365)
-- Use one project-file name in Drive and sessions, and make its path open correctly. (#15354)
-- Fail over when an upstream model provider returns HTTP 424. (#15371)
+- Selecting text while scrolling no longer crashes the page. (#15382)
+- Mobile sign-in callbacks complete once, and Google sign-in returns to the app rather than the website. (#15388, #15419)
+- Long iOS chats scroll to the end of the last answer, and bottom sheets regain corners that follow the screen. (#15389, #15429)
+- Workspace setup keeps its suggested apps when the API is busy. (#15397)
+- Desktop downloads work when the latest release has no installer. (#15413)
+- A new prompt removes the previous steps list, and side-panel messages no longer appear twice. (#15421, #15425)
+- Errors inside the Leadfeeder tracker no longer enter application error reporting. (#15386)
+- Removed accounts no longer seed trial models. (#15412)
+- CLI session connector calls stay within their workspace. (#15431)
 
 ### Security
-- Updated dependencies to address published security advisories. (#15375)
+- Require a verified identity before completing web sign-in. (#15443)
+- Update release dependencies to patched versions. (#15375)
+- Tighten authorization approval checks and align their authorization-matrix tests. (#15408, #15411)
+- Separate sandbox egress throttling and isolate its budgets by session. (#15383, #15403)
 
 ### Internal
-- Relay bounded daemon-stop evidence from sandboxes. (#15367)
-- Attribute manifest database reads in API telemetry. (#15372)
-- Advance the development version target to 0.18.34. (fd6e7c0)
+- Simplify the web sign-in callback with early returns. (#15377)
+- Separate mobile prompt decoding, Files sheets and shared secret forms. (#15387, #15398)
+- Consolidate CLI session dispatch and worker pools, separate provider credential flows, and separate terminal command dispatch from rendering. (#15400, #15402, #15404)
+- Distinguish App ingress refusals in logs and attribute connector-list stages. (#15395, #15406)
+- Freeze the change-row test clock at the year cutoff. (#15401)
+- Set the development version target to 0.18.35. (e62e62e)
+- Check the CLI audit time window across calendar years. (#15436)
+- Name the link timestamp renderer for React lint without changing link cards. (#15437)
+- Document the Drive rows loading component and sync its embedded reference. (#15438)
+- Keep shared video previews in the file-viewer layer. (#15439)

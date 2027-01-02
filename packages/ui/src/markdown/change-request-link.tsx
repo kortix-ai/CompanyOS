@@ -17,13 +17,11 @@ import { ChangeRequestGlyph, useChangeRequestState } from '../internal/component
 import { useNearViewport } from '../hooks/use-near-viewport';
 import { useLocale, useTranslations } from '../i18n';
 import { relativeTime } from '../internal/lib/relative-time';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '../primitives/hover-card';
 import { KIND_GLYPH, artifactKindOf } from '../primitives/kind-glyphs';
-import { InlineMeta } from '../primitives/inline-meta';
-import { SkeletonText } from '../primitives/skeleton';
 import { DiffStat } from '../primitives/status';
 import { UiLink } from '../providers/ui-provider';
 import { isArtifactLink } from './artifact-link';
+import { LinkCard, LinkHoverCard } from './link-card';
 import { WorkLinks, onKortix, parseSessionLink } from './session-link';
 
 /**
@@ -41,9 +39,14 @@ type ChangeRequestLinkProps = {
 export const REVIEW_PATH =
   /^(?:\/(?:en|de|es|fr|it|ja|pt|sr|zh))?\/(?:workspaces|projects)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/review\/?$/i;
 
+/** The address a request had before Review. It still opens it. */
+const REQUEST_PATH =
+  /^(?:\/(?:en|de|es|fr|it|ja|pt|sr|zh))?\/(?:workspaces|projects)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/change-requests\/([^/]+)\/?$/i;
+
 /**
  * The change request a link opens: the session that opened it (`?cr=<id>`) or
- * its Review item (`/review?id=cr:<id>`), as `change-request-links` writes them.
+ * its Review item (`/review?id=cr:<id>`), as `change-request-links` writes them,
+ * or its older page (`/change-requests/<id>`).
  */
 export function parseChangeRequestLink(href: string): { projectId: string; crId: string } | null {
   let url: URL;
@@ -54,8 +57,9 @@ export function parseChangeRequestLink(href: string): { projectId: string; crId:
   }
   const session = parseSessionLink(href);
   const review = session ? null : REVIEW_PATH.exec(url.pathname);
-  const projectId = session?.projectId ?? (review && onKortix(href, url) ? review[1]!.toLowerCase() : null);
-  const ref = session ? url.searchParams.get('cr') : url.searchParams.get('id')?.match(/^cr:(.+)$/)?.[1];
+  const page = session ? null : REQUEST_PATH.exec(url.pathname);
+  const projectId = session?.projectId ?? (onKortix(href, url) ? (review ?? page)?.[1]!.toLowerCase() : null);
+  const ref = page ? page[2] : session ? url.searchParams.get('cr') : url.searchParams.get('id')?.match(/^cr:(.+)$/)?.[1];
   const crId = ref ? normalizeChangeRequestRef(ref) : null;
   return projectId && crId ? { projectId, crId } : null;
 }
@@ -88,12 +92,9 @@ function ResolvedChangeRequestLink({ href, raw, children }: ChangeRequestLinkPro
   );
   if (!cr) return children(undefined, read.isError ? undefined : lead);
   return (
-    <HoverCard openDelay={300} closeDelay={100}>
-      <HoverCardTrigger asChild>{children(raw ? `${cr.title} #${cr.number}` : undefined, lead)}</HoverCardTrigger>
-      <HoverCardContent side="top" align="start" animated={false} className="w-80 max-w-[calc(100vw-2rem)] text-xs">
-        <ChangeRequestCard projectId={projectId} cr={cr} />
-      </HoverCardContent>
-    </HoverCard>
+    <LinkHoverCard card={<ChangeRequestCard projectId={projectId} cr={cr} />}>
+      {children(raw ? `${cr.title} #${cr.number}` : undefined, lead)}
+    </LinkHoverCard>
   );
 }
 
@@ -103,28 +104,31 @@ function text(value: unknown): string | null {
 
 function ChangeRequestCard({ projectId, cr }: { projectId: string; cr: ChangeRequest }) {
   const t = useTranslations('markdownChangeRequestLinks');
+  const tLink = useTranslations('markdownAppLinks');
   const locale = useLocale();
   const state = useChangeRequestState(cr);
+  // How much changed. Read when the card opens, into the entry Review reads.
+  const diff = useQuery({
+    queryKey: changeRequestKeys.diff(projectId, cr.cr_id),
+    queryFn: () => getChangeRequestDiffWithRevision(projectId, cr.cr_id, { change_request: cr, showErrors: false }),
+    staleTime: 30_000,
+    retry: false,
+  }).data?.diff;
   const outcome = (cr.metadata?.outcome ?? {}) as Record<string, unknown>;
-  const summary = text(outcome.summary) ?? text(cr.description);
   const at = cr.merged_at ?? cr.closed_at ?? cr.created_at;
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex min-w-0 items-start gap-2">
-        <ChangeRequestGlyph cr={cr} className="mt-0.5" />
-        <div className="min-w-0">
-          <p className="text-foreground text-sm font-medium text-pretty break-words">{cr.title}</p>
-          <InlineMeta className="mt-0.5 tabular-nums">
-            <span>#{cr.number}</span>
-            <span>{state}</span>
-            <time dateTime={at}>{relativeTime(at, locale, undefined, { style: 'long' })}</time>
-          </InlineMeta>
-          {summary ? <p className="text-muted-foreground mt-2 line-clamp-3 text-pretty break-words">{summary}</p> : null}
-        </div>
-      </div>
-      <CardArtifact url={text(outcome.preview_url)} />
-      <CardSize projectId={projectId} cr={cr} />
-    </div>
+    <LinkCard
+      title={cr.title}
+      reference={`${tLink('cardChangeRequest')} #${cr.number}`}
+      description={text(outcome.summary) ?? text(cr.description)}
+      facts={[
+        <time key="at" dateTime={at}>{relativeTime(at, locale)}</time>,
+        diff?.additions || diff?.deletions ? <DiffStat key="size" additions={diff.additions} deletions={diff.deletions} /> : null,
+        diff?.files_changed ? <span key="files">{t('files', { count: diff.files_changed })}</span> : null,
+      ]}
+      more={<CardArtifact url={text(outcome.preview_url)} />}
+      state={{ tone: state.tone, label: state.label, glyph: <state.icon aria-hidden className="size-3.5 shrink-0" /> }}
+    />
   );
 }
 
@@ -141,38 +145,9 @@ function CardArtifact({ url }: { url: string | null }) {
   if (!url || !read.data) return null;
   const Glyph = KIND_GLYPH[artifactKindOf(read.data)];
   return (
-    <UiLink href={url} className="text-foreground flex min-w-0 items-center gap-2 hover:underline">
+    <UiLink href={url} className="text-foreground mt-3 flex min-w-0 items-center gap-1.5 hover:underline">
       <Glyph className="size-4 shrink-0" />
       <span className="truncate">{read.data.title}</span>
     </UiLink>
-  );
-}
-
-/** How much changed: the number of files and the lines. The files themselves are in the request. */
-function CardSize({ projectId, cr }: { projectId: string; cr: ChangeRequest }) {
-  const t = useTranslations('markdownChangeRequestLinks');
-  // Read when the card opens, into the entry Review reads.
-  const read = useQuery({
-    queryKey: changeRequestKeys.diff(projectId, cr.cr_id),
-    queryFn: () => getChangeRequestDiffWithRevision(projectId, cr.cr_id, { change_request: cr, showErrors: false }),
-    staleTime: 30_000,
-    retry: false,
-  });
-  const diff = read.data?.diff;
-  if (read.isError || diff?.files_changed === 0) return null;
-  return (
-    <div className="border-border text-muted-foreground -mx-4 flex h-7 items-end justify-between border-t px-4 tabular-nums" aria-busy={!diff}>
-      {diff ? (
-        <>
-          <span>{t('files', { count: diff.files_changed })}</span>
-          <DiffStat additions={diff.additions} deletions={diff.deletions} />
-        </>
-      ) : (
-        <>
-          <SkeletonText className="text-xs" barClassName="w-10" />
-          <SkeletonText className="text-xs" barClassName="w-14" />
-        </>
-      )}
-    </div>
   );
 }

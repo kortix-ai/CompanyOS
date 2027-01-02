@@ -544,9 +544,9 @@ export async function createApp(projectId: string, input: CreateAppInput): Promi
   );
 }
 
-export async function getApp(projectId: string, appId: string): Promise<App> {
+export async function getApp(projectId: string, appId: string, options?: { showErrors?: boolean }): Promise<App> {
   return unwrap(
-    await backendApi.get<App>(appPath(projectId, appId)),
+    await backendApi.get<App>(appPath(projectId, appId), { showErrors: options?.showErrors }),
     'Failed to load App',
   );
 }

@@ -17,7 +17,5 @@ export {
 } from './artifacts-model.ts';
 export {
   ARTIFACTS_KEYS,
-  type ArtifactsBinding,
-  type ArtifactsKeyScope,
   matchesArtifactsBinding,
 } from './keys.ts';

@@ -50,8 +50,17 @@ function elide(value: string): string {
  * a raw id.
  */
 export function sessionTabTitle(name: string | null | undefined): string {
+  return tabTitle(name, UNAVAILABLE);
+}
+
+/** `<agent name> — Kortix CompanyOS`: the page of one Agent. An Agent that could not be read is "Agent". */
+export function agentTabTitle(name: string | null | undefined): string {
+  return tabTitle(name, 'Agent');
+}
+
+function tabTitle(name: string | null | undefined, unavailable: string): string {
   const clean = name ? flatten(name) : '';
-  return `${elide(clean || UNAVAILABLE)}${SEPARATOR}${siteMetadata.name}`;
+  return `${elide(clean || unavailable)}${SEPARATOR}${siteMetadata.name}`;
 }
 
 /**

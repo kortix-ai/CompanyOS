@@ -135,6 +135,10 @@ function parseTarget(target: string): { host: string; port: number } | null {
   return { host, port }
 }
 
+function refusalHeaders(retryAfter: string | null): Record<string, string> {
+  return { 'content-type': 'application/json', ...(retryAfter === null ? {} : { 'retry-after': retryAfter }) }
+}
+
 /**
  * Hand the guest's request to Kortix, which holds the credential — BUFFERED.
  *
@@ -232,7 +236,7 @@ async function relayBuffered(
     const detail = await response.text().catch(() => '')
     return new Response(detail || JSON.stringify({ error: 'broker refused the request' }), {
       status: response.status,
-      headers: { 'content-type': 'application/json' },
+      headers: refusalHeaders(response.headers.get('retry-after')),
     })
   }
 
@@ -360,7 +364,7 @@ export async function createEgressShim(options: EgressShimOptions): Promise<http
           }
           return new Response(err.payload, {
             status: err.status,
-            headers: { 'content-type': 'application/json' },
+            headers: refusalHeaders(err.retryAfter),
           })
         }
         throw err

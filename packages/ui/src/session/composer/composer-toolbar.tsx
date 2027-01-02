@@ -56,6 +56,8 @@ import { SendStopControl } from './send-stop-control';
 export interface ComposerToolbarProps {
   /** One-row `inline` composer: the two halves become the row's outer columns. */
   collapsed?: boolean;
+  /** The `inline` composer: the model stands right, before the microphone, in the quiet text color of the Agent chat's box. */
+  modelAtEnd?: boolean;
   models: FlatModel[];
   /** Threaded through to ModelSelector so it can show its loading state —
    *  added on main while this toolbar was being extracted. */
@@ -147,6 +149,7 @@ export interface ComposerToolbarProps {
 
 export function ComposerToolbar({
   collapsed = false,
+  modelAtEnd = false,
   models,
   modelsLoading,
   onRetryModels,
@@ -232,6 +235,25 @@ export function ComposerToolbar({
     />
   );
 
+  const modelSelector = showModel ? (
+    <ModelSelector
+      models={models}
+      modelsLoading={modelsLoading}
+      onRetryModels={onRetryModels}
+      selectedModel={selectedModel}
+      onSelect={onModelChange!}
+      providers={providers}
+      defaultControls={modelDefaultControls}
+      triggerClassName={modelAtEnd ? 'text-muted-foreground hover:text-foreground' : undefined}
+      triggerLabelClassName={modelAtEnd ? 'max-w-32' : 'max-w-[7rem]'}
+      projectId={projectId}
+      offerProviderAccounts
+      open={pickerOpen}
+      onOpenChange={onPickerOpenChange}
+      reasoning={{ variants, selectedVariant, onVariantChange }}
+    />
+  ) : null;
+
   if (recordingBar) {
     return (
       <div className="kortix-composer-toolbar flex items-center gap-1.5 overflow-visible">
@@ -265,23 +287,7 @@ export function ComposerToolbar({
       <div className={cn('flex min-w-0 items-center gap-1 overflow-visible', collapsed && 'col-start-1 row-start-1')}>
         {leading}
 
-        {showModel && (
-          <ModelSelector
-            models={models}
-            modelsLoading={modelsLoading}
-            onRetryModels={onRetryModels}
-            selectedModel={selectedModel}
-            onSelect={onModelChange!}
-            providers={providers}
-            defaultControls={modelDefaultControls}
-            triggerLabelClassName="max-w-[7rem]"
-            projectId={projectId}
-            offerProviderAccounts
-            open={pickerOpen}
-            onOpenChange={onPickerOpenChange}
-            reasoning={{ variants, selectedVariant, onVariantChange }}
-          />
-        )}
+        {modelAtEnd ? null : modelSelector}
 
         {!showModel && !noModel && modelPickerEnabled && !pickersInChatInput && <ReasoningEffortSelector
           variants={variants}
@@ -323,6 +329,8 @@ export function ComposerToolbar({
             </HoverCardContent>
           </HoverCard>
         )}
+
+        {modelAtEnd ? modelSelector : null}
 
         {toolbarSlot}
 

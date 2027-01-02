@@ -43,7 +43,7 @@ export function ChangeRequestStatusBadge({
   }
   if (outcome.kind === 'merged' && outcome.auto) {
     return (
-      <Badge variant="badgeSuccess" className="mt-0.5 shrink-0">
+      <Badge variant="royal" className="mt-0.5 shrink-0">
         {t('mergedAutomatically')}
       </Badge>
     );
@@ -69,7 +69,7 @@ export function ChangeRequestStatusBadge({
   }
 
   return (
-    <Badge variant={cr.status === 'merged' ? 'badgeSuccess' : 'secondary'} className="mt-0.5 shrink-0">
+    <Badge variant={cr.status === 'merged' ? 'royal' : 'secondary'} className="mt-0.5 shrink-0">
       {translateUiCatalogText(
         cr.status === 'merged' ? 'Applied' : 'Dismissed',
         tI18nComplete,

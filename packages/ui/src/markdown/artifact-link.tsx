@@ -3,13 +3,10 @@
 import { getArtifact, getPublicArtifact, parseArtifactUrl } from "@kortix/sdk";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { useContext, type ReactElement, type ReactNode } from "react";
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "../primitives/hover-card";
 import { KIND_GLYPH, artifactKindOf } from "../primitives/kind-glyphs";
 import { useLocale, useTranslations } from "../i18n";
+import { relativeTime } from "../internal/lib/relative-time";
+import { LinkCard, LinkHoverCard } from "./link-card";
 
 /**
  * Enrich a chat link without changing its destination or click behavior.
@@ -22,16 +19,6 @@ type ArtifactLinkProps = {
   raw: boolean;
   children: (label: ReactNode, lead: ReactNode | undefined) => ReactElement;
 };
-
-const artifactDateFormatters = new Map<string, Intl.DateTimeFormat>();
-function getArtifactDateFormat(locale: string): Intl.DateTimeFormat {
-  let formatter = artifactDateFormatters.get(locale);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
-    artifactDateFormatters.set(locale, formatter);
-  }
-  return formatter;
-}
 
 export function ArtifactLink(props: ArtifactLinkProps) {
   const client = useContext(QueryClientContext);
@@ -62,45 +49,27 @@ function ResolvedArtifactLink({ href, raw, children }: ArtifactLinkProps) {
   const read = ref.projectId && !project.isError ? project : shared;
   const artifact = read.data;
   if (!artifact) return children(undefined, read.isError ? undefined : null);
-  const updated = new Date(artifact.updated_at);
   const kind = artifactKindOf(artifact);
   const Glyph = KIND_GLYPH[kind];
   return (
-    <HoverCard>
-      <HoverCardTrigger asChild>
-        {children(raw ? artifact.title : undefined, <Glyph className="block size-full" />)}
-      </HoverCardTrigger>
-      <HoverCardContent
-        align="start"
-        className="w-72 max-w-[calc(100vw-2rem)] text-xs"
-      >
-        <div className="flex flex-col gap-2">
-          {/* The card's head: the kind glyph and the title, a step above the details under them. */}
-          {/* The sheet is drawn 2.5 of 16 units in: -2.8px puts its edge on the text edge below. */}
-          <div className="flex min-w-0 items-start gap-1">
-            <Glyph className="mt-px -ml-[2.8px] size-[18px]" />
-            <span className="text-foreground min-w-0 break-words text-sm font-medium">{artifact.title}</span>
-          </div>
-          {artifact.description && (
-            <p className="text-muted-foreground break-words whitespace-pre-wrap">
-              {artifact.description}
-            </p>
-          )}
-          <div className="text-muted-foreground">
-            {t(KIND_LABEL[kind])}
-          </div>
-          {!Number.isNaN(updated.getTime()) && (
-            <div className="text-muted-foreground">
-              <time dateTime={artifact.updated_at}>
-                {t("artifactUpdated", {
-                  date: getArtifactDateFormat(locale).format(updated),
-                })}
+    <LinkHoverCard
+      card={
+        <LinkCard
+          title={artifact.title}
+          reference={t(KIND_LABEL[kind])}
+          description={artifact.description}
+          facts={[
+            Number.isNaN(Date.parse(artifact.updated_at)) ? null : (
+              <time key="at" dateTime={artifact.updated_at}>
+                {t("artifactUpdated", { date: relativeTime(artifact.updated_at, locale) })}
               </time>
-            </div>
-          )}
-        </div>
-      </HoverCardContent>
-    </HoverCard>
+            ),
+          ]}
+        />
+      }
+    >
+      {children(raw ? artifact.title : undefined, <Glyph className="block size-full" />)}
+    </LinkHoverCard>
   );
 }
 

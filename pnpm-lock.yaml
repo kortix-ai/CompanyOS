@@ -984,6 +984,9 @@ importers:
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
+      yoga-layout:
+        specifier: 3.2.1
+        version: 3.2.1
 
   apps/tui:
     dependencies:
@@ -33284,6 +33287,10 @@ packages:
   /yoctocolors@2.2.0:
     resolution: {integrity: sha512-xYqdZFUK/VYazNl/oCDYN+3WloWQwMfZxBoiNt6qNyk+xfOdi598muWE42rNZFp1kNOiqW936q5RhUdnpqElSg==}
     engines: {node: '>=18'}
+    dev: true
+
+  /yoga-layout@3.2.1:
+    resolution: {integrity: sha512-0LPOt3AxKqMdFBZA3HBAt/t/8vIKq7VaQYbuA8WxCgung+p9TVyKRYdpvCb80HcdTN2NkbIKbhNwKUfm3tQywQ==}
     dev: true
 
   /yuku-analyzer@0.8.7:

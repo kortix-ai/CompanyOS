@@ -210,7 +210,7 @@ test('the state is a tinted badge once a change is not simply open; an open one 
       expect(status.querySelector('svg')).not.toBeNull();
       // The status is a read-only badge: a tint and a 1px inset edge, no shadow.
       expect(status.getAttribute('class')).toContain('shadow-[inset_0_0_0_1px_var(--border)]');
-      expect(status.getAttribute('class')).toMatch(/bg-(kortix-blue|kortix-green|muted)/);
+      expect(status.getAttribute('class')).toMatch(/bg-(kortix-purple|kortix-red|muted)/);
       // Every other property stays an icon and a word, with no pill.
       const props = [...row.children].filter((el) => el !== status);
       for (const el of props) {

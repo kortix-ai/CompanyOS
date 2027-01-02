@@ -27,6 +27,7 @@ import {
   type PendingApprovalRow,
   resolveApprovalAs,
 } from './lib/connector-approval-decision';
+import type { DecidingCaller } from './lib/http-approval-caller';
 import {
   CALL_ID_PREFIX,
   CR_REVIEW_STATUS,
@@ -1013,7 +1014,7 @@ export async function bulkActReview(
   opts: {
     verdict: ReviewVerdict;
     accountId: string;
-    caller: ApprovalCaller;
+    caller: DecidingCaller;
     view?: ReadView;
     auditSource: string;
     updateStaleCard?: (row: PendingApprovalRow, decision: ApprovalDecision) => Promise<void>;

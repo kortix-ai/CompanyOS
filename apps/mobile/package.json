@@ -144,7 +144,8 @@
     "react-test-renderer": "19.2.3",
     "sharp": "^0.35.5",
     "sql.js": "^1.14.1",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "yoga-layout": "3.2.1"
   },
   "private": true,
   "expo": {

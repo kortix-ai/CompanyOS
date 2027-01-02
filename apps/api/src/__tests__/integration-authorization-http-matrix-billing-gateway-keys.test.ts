@@ -30,7 +30,8 @@ registerAuthorizationMatrix('billing-gateway-keys', Object.fromEntries(['gateway
         expect((await cell.resolve(id, cell.decision)).status).toBe(cell.role === 'none' ? 403 : 200);
         if (cell.role !== 'none') {
           await cell.runHeldCall(id);
-          ran = ['owner', 'manager'].includes(cell.role) && cell.decision === 'approve';
+          // An unattended session has no person: who approves is the authority, an owner when the member may not.
+          ran = (['owner', 'manager'].includes(cell.role) || cell.caller === 'cron') && cell.decision === 'approve';
           expect(await cell.held(id)).toMatchObject(cell.decision === 'deny' ? { state: 'cancelled' } : ran
             ? { state: 'ok', outcome: { output_preview: expect.stringContaining('"status":200') } }
             : { state: 'error', outcome: { message: expect.stringContaining('answered HTTP 403') } });

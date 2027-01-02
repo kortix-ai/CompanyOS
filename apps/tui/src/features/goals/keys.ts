@@ -1,10 +1,8 @@
 /**
  * The Goals screen's key table.
  *
- * Same `Binding` shape as `src/keymap.ts`, so the integrator can splice this
- * array into the global KEYMAP and the help overlay (`?`) renders these rows.
- * `KeyScope` has no `'goals'` member yet and widening a shared file is the
- * integrator's call, so the scope is widened locally (`ScreenBinding`).
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`).
  *
  * A binding that is not in this table does not exist: the Goals screen never
  * compares `key.name` inline.
@@ -12,17 +10,9 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-/** `KeyScope` plus the scope this feature owns. Local until `keymap.ts` widens. */
-export type ScreenScope = KeyScope | 'goals';
-
-/** A `Binding` whose scope may be `'goals'`. */
-export interface ScreenBinding extends Omit<Binding, 'scope'> {
-  scope: ScreenScope;
-}
-
-export const GOALS_KEYS: readonly ScreenBinding[] = [
+export const GOALS_KEYS: readonly Binding[] = [
   {
     id: 'goals.down',
     scope: 'goals',
@@ -97,7 +87,5 @@ export const GOALS_KEYS: readonly ScreenBinding[] = [
 
 /** True when `event` matches any chord of the Goals binding with this id. */
 export function matchesGoalsBinding(event: KeyEvent, id: string): boolean {
-  const binding = GOALS_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(GOALS_KEYS, event, id);
 }

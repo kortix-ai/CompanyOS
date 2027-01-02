@@ -1377,20 +1377,20 @@ export function formatFullTimestamp(iso: string, locale?: string, timeZone?: str
 type ChangeStatusGlyph = 'open' | 'merged' | 'undone' | 'dismissed';
 
 /**
- * The status as one 14 px glyph. Merged: a green disc
- * with a check. Dismissed: a muted disc with an x. Merge undone: a muted disc
+ * The status as one 14 px glyph. Merged: a purple disc
+ * with a check. Dismissed: a red disc with an x. Merge undone: a muted disc
  * with a curved arrow back.
  */
-/** The status badge's fill: merged green (as the list's merge glyph), closed and undone neutral. */
+/** The status badge's fill: merged purple and closed red (as the list's glyphs), undone neutral. */
 const STATUS_BADGE_TONE: Record<Exclude<ChangeStatusGlyph, 'open'> | 'other', string> = {
-  merged: 'bg-kortix-green/15 text-foreground',
-  dismissed: 'bg-muted text-muted-foreground',
+  merged: 'bg-kortix-purple/15 text-foreground',
+  dismissed: 'bg-kortix-red/15 text-foreground',
   undone: 'bg-muted text-muted-foreground',
   other: 'bg-muted text-muted-foreground',
 };
 
 function StatusGlyph({ status }: { status: Exclude<ChangeStatusGlyph, 'open'> }) {
-  const tone = status === 'merged' ? 'text-kortix-green' : 'text-muted-foreground';
+  const tone = status === 'merged' ? 'text-kortix-purple' : status === 'dismissed' ? 'text-kortix-red' : 'text-muted-foreground';
   const mark =
     status === 'merged'
       ? 'M5.25 8.25 7.1 10 10.75 6.25'

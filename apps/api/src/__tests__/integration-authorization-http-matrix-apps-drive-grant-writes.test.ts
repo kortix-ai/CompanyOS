@@ -65,7 +65,7 @@ const contracts = Object.fromEntries(operations.map(operation => [operation, asy
   const member = cell.role !== 'none' && cell.caller !== 'service-account';
   const manager = cell.role === 'owner' || cell.role === 'manager';
   const governed = cell.caller === 'named-agent' || cell.caller === 'child';
-  const allowed = member && cell.caller !== 'cron' && (manager || governed);
+  const allowed = member && cell.caller !== 'cron' && (manager || governed) && !cell.memberApproves;
   const refusal = !member || (!manager && !governed && cell.caller !== 'cron') ? 404 : 403;
   let executed = false;
   if (cell.sessionCaller && cell.policy === 'deny') {

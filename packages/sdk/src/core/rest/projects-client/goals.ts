@@ -606,8 +606,8 @@ export async function listWorkspaceGoalRecords(projectId: string, filter?: { rol
 }
 
 /** One goal by its `goal_id`. Throws `ApiError` 404 (no such goal) or 403 (no access). */
-export async function getWorkspaceGoal(projectId: string, goalId: string, options?: { now?: number }): Promise<ProjectGoal> {
-  const { goal } = unwrap(await backendApi.get<{ goal: ProjectGoalRecord }>(goalPath(projectId, goalId)), 'Goal request failed');
+export async function getWorkspaceGoal(projectId: string, goalId: string, options?: { now?: number; showErrors?: boolean }): Promise<ProjectGoal> {
+  const { goal } = unwrap(await backendApi.get<{ goal: ProjectGoalRecord }>(goalPath(projectId, goalId), { showErrors: options?.showErrors }), 'Goal request failed');
   return toProjectGoal(goal, options?.now);
 }
 

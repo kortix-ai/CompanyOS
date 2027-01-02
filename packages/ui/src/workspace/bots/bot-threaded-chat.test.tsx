@@ -206,6 +206,30 @@ describe('the time over the introduction', () => {
   });
 });
 
+describe('Reply on what the agent hands over', () => {
+  const files = [{ path: '/workspace/film/poster.png', kind: 'png' }, { path: '/workspace/film/teaser-v2.mp4', kind: 'mp4' }, { path: '/workspace/film/notes.md', kind: 'md' }];
+  const reply = () => [...document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${messages.botPage.chat.reply}"]`)];
+
+  test('a picture, a video and a file each take a reply, which names that one over the box', async () => {
+    stored = [message({ message_id: 'a', text: 'Make a teaser' }), message({ message_id: 'b', seq: 2, author: 'agent', session_id: 's', thread_root_id: 'a', text: '', files })];
+    await draw();
+    // The person's own message first, then one per file: this post has no words to reply to.
+    expect(reply()).toHaveLength(4);
+    for (const [at, name] of ['poster.png', 'teaser-v2.mp4', 'notes.md'].entries()) {
+      await act(async () => reply()[at + 1]!.click());
+      const quoted = [...document.querySelectorAll(`button[aria-label="${messages.botPage.chat.cancelReply}"]`)].map((node) => node.parentElement?.textContent);
+      expect(quoted).toHaveLength(1);
+      expect(quoted[0]).toContain(name);
+    }
+  });
+
+  test('a viewer who may not post gets none', async () => {
+    stored = [message({ message_id: 'b', author: 'agent', session_id: 's', text: '', files })];
+    await draw({ bot: { ...BOT, access: { ...BOT.access, use: false } } });
+    expect(reply()).toHaveLength(0);
+  });
+});
+
 describe('the working state', () => {
   const ask = message({ message_id: 'a', text: 'Close the month' });
   const working: BotChat = { ...CHAT, workers: [{ run_id: 'r', session_id: 's', thread_root_id: 'a', status: 'running', created_at: ask.created_at }] };

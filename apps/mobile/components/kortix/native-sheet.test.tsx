@@ -446,6 +446,12 @@ describe('NativeSheet', () => {
     expect(sheet().props.nativeContainerStyle).toEqual({ backgroundColor: 'page' });
   });
 
+  test('the corners are the system default, concentric with the display', () => {
+    mount();
+    call((r) => r.present());
+    expect(sheet().props.preferredCornerRadius).toBe('systemDefault');
+  });
+
   test('content parts render the plain part inside the native sheet', () => {
     mount({}, React.createElement(React.Fragment, null, React.createElement(SheetScrollView), React.createElement(DismissProbe)));
     call((r) => r.present());

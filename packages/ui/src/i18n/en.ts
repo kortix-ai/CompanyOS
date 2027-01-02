@@ -9557,6 +9557,8 @@ const catalog = {
       "verifier": "This session verifies this goal."
     },
     "openGoal": "Open goal",
+    "met": "Met",
+    "items": "Items",
     "sessions": "Sessions",
     "you": "You",
     "anotherMember": "A teammate",
@@ -12211,6 +12213,16 @@ const catalog = {
     "imageSaveFailed": "Couldn't save the image",
     "attachAsContext": "Attach as context"
   },
+  "videoPlayer": {
+    "play": "Play",
+    "pause": "Pause",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "volume": "Volume",
+    "seek": "Seek",
+    "fullScreen": "Full screen",
+    "exitFullScreen": "Exit full screen"
+  },
   "mediaViewer": {
     "title": "Preview",
     "close": "Close preview",
@@ -12809,14 +12821,33 @@ const catalog = {
     "cardCommit": "Commit",
     "cardLinearIssue": "Linear issue",
     "cardGithubUser": "GitHub account",
-    "cardGithubRepo": "Repository"
+    "cardGithubRepo": "Repository",
+    "stateOpen": "Open",
+    "stateDraft": "Draft",
+    "stateMerged": "Merged",
+    "stateClosed": "Closed",
+    "stateCompleted": "Done",
+    "stateCanceled": "Canceled",
+    "stars": "{count, plural, one {{shown} star} other {{shown} stars}}",
+    "googleFile": "Google Drive file",
+    "googleFolder": "Google Drive folder",
+    "cardConnect": "Connect a {app} account that can open this to see its details.",
+    "cardChangeRequest": "Change request",
+    "cardConnector": "Connector",
+    "cardAgent": "Agent",
+    "cardGoal": "Goal",
+    "cardTask": "Task",
+    "cardApp": "App",
+    "cardFile": "File",
+    "cardFolder": "Folder",
+    "items": "{count, plural, one {# item} other {# items}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Open",
     "checking": "Checking",
     "merged": "Merged",
     "reverted": "Reverted",
-    "closed": "Dismissed",
+    "closed": "Closed",
     "files": "{count, plural, one {# file} other {# files}}"
   },
   "markdownSessionLinks": {
@@ -14367,6 +14398,7 @@ const catalog = {
       "sessionWorking": "Working",
       "driveRoot": "All files",
       "driveFileMissing": "This file is no longer in the Drive.",
+      "driveFolderMissing": "This folder is no longer in the Drive.",
       "reviewKind": {
         "output": "Output",
         "change": "Change",

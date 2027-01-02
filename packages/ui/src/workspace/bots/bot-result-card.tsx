@@ -15,6 +15,7 @@ import { track } from '../../lib/telemetry';
 import { FileAnnotationsProvider } from '../../files/viewer/file-annotations';
 import { HTML_PREVIEW_IFRAME_CLASS } from '../../files/viewer/html-preview';
 // The runtime binding: the live workspace's files, the same reads the panel's preview makes.
+import { FileName } from '../../files/project/components/file-name';
 import { FileContentRenderer } from '../../files/runtime/components/file-content-renderer';
 import { workspaceFileSource } from '../../files/runtime/file-source';
 import { NO_OWNER, useSessionFileSource } from '../../files/runtime/session-file-source';
@@ -23,6 +24,7 @@ import { postedFileOwner, useFilePreview } from '../../internal/stores/file-prev
 import { useNearViewport } from '../../hooks/use-near-viewport';
 import { inertHtmlPage, resultPreview, shownResultGlyph, type BotMediaItem, type ResultPreview } from './bot-media';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
+import { VideoFrame } from '../../files/viewer/video-frame';
 import { ChatOutcomeAction, ChatOutcomeCard, ChatOutcomeTile, type ChatOutcomePageState } from '../../internal/components/chat-outcome-card';
 
 type FileResult = Extract<BotMediaItem, { kind: 'file' }>;
@@ -37,7 +39,7 @@ const scaled = (scale: number) => ({ transform: `scale(${scale})`, width: `${100
 
 /**
  * A file the Agent made, as a preview card: its first lines (Markdown, a PDF,
- * a sheet, code, an HTML page) framed over its icon and name, or its kind's
+ * a sheet, code, an HTML page, a frame of a video) framed over its icon and name, or its kind's
  * glyph in the frame when it has nothing to read. A `row` is the icon and name
  * alone, for a reply with many files. Either opens the file in the side panel
  * on a click, and its one action is Download.
@@ -126,20 +128,6 @@ function FileGlyph({ result, className = 'size-4' }: { result: FileResult; class
   return <FileTypeIcon name={result.path} className={className} />;
 }
 
-/** The letters a long name always keeps: its version and extension tell two files apart. */
-const NAME_END = 9;
-
-/** The file's name. A long one gives way before its ending. */
-function FileName({ name }: { name: string }) {
-  const cut = Math.max(0, name.length - NAME_END);
-  return (
-    <span className="flex min-w-0 whitespace-pre">
-      <span className="min-w-0 truncate">{name.slice(0, cut)}</span>
-      <span className="shrink-0">{name.slice(cut)}</span>
-    </span>
-  );
-}
-
 /** Download: the bytes take a moment to arrive, so the button spins and takes no second click meanwhile. */
 function DownloadAction({ target, label }: { target: FileTarget; label: string }) {
   const [pending, setPending] = useState(false);
@@ -215,6 +203,8 @@ function FilePreviewCard({
         ) : (
           <SvgPage svg={text} onLoad={ready} onError={fail} />
         )
+      ) : preview === 'video' ? (
+        <VideoFrame source={source} path={result.path} onStatus={onRendererStatus} />
       ) : (
         <RendererPage source={source} path={result.path} picture={preview === 'picture'} onStatus={onRendererStatus} onFail={fail} />
       )}

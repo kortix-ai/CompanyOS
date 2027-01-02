@@ -29087,6 +29087,16 @@
     "imageSaveFailed": "No se pudo guardar la imagen",
     "attachAsContext": "Adjuntar como contexto"
   },
+  "videoPlayer": {
+    "play": "Reproducir",
+    "pause": "Pausar",
+    "mute": "Silenciar",
+    "unmute": "Activar sonido",
+    "volume": "Volumen",
+    "seek": "Posición",
+    "fullScreen": "Pantalla completa",
+    "exitFullScreen": "Salir de pantalla completa"
+  },
   "mediaViewer": {
     "title": "Vista previa",
     "close": "Cerrar vista previa",
@@ -29723,14 +29733,33 @@
     "cardCommit": "Commit",
     "cardLinearIssue": "Incidencia de Linear",
     "cardGithubUser": "Cuenta de GitHub",
-    "cardGithubRepo": "Repositorio"
+    "cardGithubRepo": "Repositorio",
+    "stateOpen": "Abierta",
+    "stateDraft": "Borrador",
+    "stateMerged": "Fusionada",
+    "stateClosed": "Cerrada",
+    "stateCompleted": "Completada",
+    "stateCanceled": "Cancelada",
+    "stars": "{count, plural, one {{shown} estrella} other {{shown} estrellas}}",
+    "googleFile": "Archivo de Google Drive",
+    "googleFolder": "Carpeta de Google Drive",
+    "cardConnect": "Conecta una cuenta de {app} que pueda abrirlo para ver los detalles.",
+    "cardChangeRequest": "Solicitud de cambio",
+    "cardConnector": "Conector",
+    "cardAgent": "Agente",
+    "cardGoal": "Objetivo",
+    "cardTask": "Tarea",
+    "cardApp": "App",
+    "cardFile": "Archivo",
+    "cardFolder": "Carpeta",
+    "items": "{count, plural, one {# elemento} other {# elementos}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Abierta",
     "checking": "Comprobando",
     "merged": "Fusionada",
     "reverted": "Revertida",
-    "closed": "Descartada",
+    "closed": "Cerrada",
     "files": "{count, plural, one {# archivo} other {# archivos}}"
   },
   "markdownSessionLinks": {
@@ -31426,6 +31455,7 @@
       "sessionWorking": "Trabajando",
       "driveRoot": "Todos los archivos",
       "driveFileMissing": "Este archivo ya no está en el Drive.",
+      "driveFolderMissing": "Esta carpeta ya no está en el Drive.",
       "reviewKind": {
         "output": "Resultado",
         "change": "Cambio",
@@ -32271,6 +32301,8 @@
       "orCard": "o paga con tarjeta",
       "loading": "Cargando el formulario de la tarjeta",
       "declined": "La tarjeta no fue aceptada. Revísala e inténtalo de nuevo.",
+      "unconfirmed": "No pudimos verificar tu tarjeta. No se cobró nada. Inténtalo de nuevo o usa la página segura de Stripe.",
+      "openHosted": "Continuar en la página de Stripe",
       "starting": "Iniciando tu prueba",
       "note": "Sin cargo hoy. Cancela antes del {date} y no pagas nada."
     },

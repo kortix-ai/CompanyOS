@@ -21,4 +21,4 @@ export {
   toCommitRow,
   treePath,
 } from './repo-model.ts';
-export { REPO_KEYS, type RepoBinding, type RepoKeyScope, matchesRepoBinding } from './keys.ts';
+export { REPO_KEYS, matchesRepoBinding } from './keys.ts';

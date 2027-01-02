@@ -1,3 +1,4 @@
+import { connectorDiscoveryAdmission } from './middleware/connector-discovery-admission';
 import { wellKnownResponse } from '@kortix/shared/well-known';
 import { installOperationExecutor } from './shared/in-process-caller';
 import { installOperationRegistry } from './shared/operation-registry';
@@ -316,6 +317,8 @@ app.route('/v1/runtime-assets', runtimeAssetsApp); // GET /manifest, /cli, /agen
 {
   app.use('/v1/connectors/projects/*', combinedAuth);
   app.use('/v1/connectors/workspaces/*', combinedAuth);
+  app.use('/v1/connectors/projects/:workspaceId/discover/connectors/detail', connectorDiscoveryAdmission);
+  app.use('/v1/connectors/workspaces/:workspaceId/discover/connectors/detail', connectorDiscoveryAdmission);
   // Canonical id rule: an account id or an unknown id → 404 workspace_not_found; an unreadable workspace → 403 workspace_access_denied.
   app.use('/v1/connectors/workspaces/*', canonicalWorkspaceGate());
   app.use('/v1/connectors/connect-status', combinedAuth); // deployment capability flag (authed)

@@ -1,10 +1,8 @@
 /**
  * The Approvals screen's key table (the web's Review Center).
  *
- * Same `Binding` shape as `src/keymap.ts`; the scope is widened locally
- * (`ScreenBinding`) because `KeyScope` has no `'approvals'` member and
- * widening a shared file is the integrator's call. A binding that is not in
- * this table does not exist.
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`). A binding that is not in this table does not exist.
  *
  * Verdict keys (`a` `x` `c` `d` `w`, digits) work only in the detail pane. An
  * approval is never decided from the list: the person reads the parameters
@@ -13,19 +11,11 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
-
-/** `KeyScope` plus the scope this feature owns. Local until `keymap.ts` widens. */
-export type ScreenScope = KeyScope | 'approvals';
-
-/** A `Binding` whose scope may be `'approvals'`. */
-export interface ScreenBinding extends Omit<Binding, 'scope'> {
-  scope: ScreenScope;
-}
+import { type Binding, matchesIn } from '../../chords.ts';
 
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
-export const APPROVALS_KEYS: readonly ScreenBinding[] = [
+export const APPROVALS_KEYS: readonly Binding[] = [
   {
     id: 'approvals.down',
     scope: 'approvals',
@@ -139,9 +129,7 @@ export const APPROVALS_KEYS: readonly ScreenBinding[] = [
 
 /** True when `event` matches any chord of the Approvals binding with this id. */
 export function matchesApprovalsBinding(event: KeyEvent, id: string): boolean {
-  const binding = APPROVALS_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(APPROVALS_KEYS, event, id);
 }
 
 /** The 0-based option a digit key picks, or `null` when `event` is not a digit binding. */

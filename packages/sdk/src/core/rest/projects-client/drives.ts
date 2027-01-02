@@ -612,9 +612,9 @@ export interface SessionDrives {
 const drivePath = (driveId: string) => `/drives/${encodeURIComponent(driveId)}`;
 
 /** The project's Files. Creates the drive and the caller's own folder on first use. */
-export async function getWorkspaceDrive(projectId: string): Promise<Drive> {
+export async function getWorkspaceDrive(projectId: string, options?: { showErrors?: boolean }): Promise<Drive> {
   const drives = unwrap(
-    await backendApi.get<{ drives: Drive[] }>(`/drives?${new URLSearchParams({ projectId })}`),
+    await backendApi.get<{ drives: Drive[] }>(`/drives?${new URLSearchParams({ projectId })}`, { showErrors: options?.showErrors }),
     'Failed to load files',
   ).drives;
   if (!drives[0]) throw new ApiError('Files not found', { status: 404 });

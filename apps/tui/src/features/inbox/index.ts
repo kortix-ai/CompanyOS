@@ -16,7 +16,5 @@ export {
 export { INBOX_LIMIT, useInbox, useInboxUnread } from './use-inbox.ts';
 export {
   INBOX_KEYS,
-  type ScreenBinding,
-  type ScreenScope,
   matchesInboxBinding,
 } from './keys.ts';

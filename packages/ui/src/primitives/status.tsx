@@ -14,13 +14,14 @@ import type * as React from "react";
  * class by hand (which is how shade drift creeps in).
  *
  * Hues follow D5 (kortix-brand color.md): success = kortix-green, warning =
- * kortix-orange, destructive = kortix-red, info = kortix-blue. Accents fail AA
+ * kortix-orange, destructive = kortix-red, info = kortix-blue, merged =
+ * kortix-purple (a merged change request or pull request, D58). Accents fail AA
  * as body text on white, so STATUS_TEXT paints glyphs and counters only; a
  * label beside the glyph stays foreground.
  */
 
 export type StatusTone =
-  "success" | "warning" | "destructive" | "info" | "neutral";
+  "success" | "warning" | "destructive" | "info" | "merged" | "neutral";
 
 /** Foreground (text / icon) color per tone. */
 export const STATUS_TEXT: Record<StatusTone, string> = {
@@ -28,6 +29,7 @@ export const STATUS_TEXT: Record<StatusTone, string> = {
   warning: "text-kortix-orange",
   destructive: "text-kortix-red",
   info: "text-kortix-blue",
+  merged: "text-kortix-purple",
   neutral: "text-muted-foreground",
 };
 
@@ -37,6 +39,7 @@ export const STATUS_BG: Record<StatusTone, string> = {
   warning: "bg-kortix-orange/15",
   destructive: "bg-kortix-red/15",
   info: "bg-kortix-blue/15",
+  merged: "bg-kortix-purple/15",
   neutral: "bg-popover",
 };
 
@@ -46,6 +49,7 @@ export const STATUS_BORDER: Record<StatusTone, string> = {
   warning: "border-kortix-orange",
   destructive: "border-kortix-red",
   info: "border-kortix-blue",
+  merged: "border-kortix-purple",
   neutral: "border-border",
 };
 
@@ -55,6 +59,7 @@ export const STATUS_DOT: Record<StatusTone, string> = {
   warning: "bg-kortix-orange",
   destructive: "bg-kortix-red",
   info: "bg-kortix-blue",
+  merged: "bg-kortix-purple",
   neutral: "bg-muted-foreground",
 };
 
@@ -64,6 +69,7 @@ const STATUS_CHIP_GLYPH: Record<StatusTone, string> = {
   warning: "[&>svg]:text-kortix-orange",
   destructive: "[&>svg]:text-kortix-red",
   info: "[&>svg]:text-kortix-blue",
+  merged: "[&>svg]:text-kortix-purple",
   neutral: "[&>svg]:text-muted-foreground",
 };
 

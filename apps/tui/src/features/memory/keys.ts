@@ -1,29 +1,24 @@
 /**
  * The Memory screen's key table.
  *
- * Same `Binding` shape as `src/keymap.ts`, scope `'memory'`. `KeyScope` has no
- * `'memory'` member yet, so the scope is widened locally (`MemoryBinding`) and
- * the integrator splices `MEMORY_KEYS` into the global table.
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`).
  *
  * Text typed into the search line is not a binding: it is read by `editText`.
  */
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-export type MemoryKeyScope = KeyScope | 'memory';
-
-export type MemoryBinding = Omit<Binding, 'scope'> & { scope: MemoryKeyScope };
-
-const bind = (id: string, chords: Binding['chords'], description: string): MemoryBinding => ({
+const bind = (id: string, chords: Binding['chords'], description: string): Binding => ({
   id: `memory.${id}`,
   scope: 'memory',
   chords,
   description,
 });
 
-export const MEMORY_KEYS: readonly MemoryBinding[] = [
+export const MEMORY_KEYS: readonly Binding[] = [
   bind('down', [{ key: 'j' }, { key: 'down' }], 'Move down. In a page: scroll down.'),
   bind('up', [{ key: 'k' }, { key: 'up' }], 'Move up. In a page: scroll up.'),
   bind('first', [{ key: 'g' }], 'Go to the first page.'),
@@ -40,9 +35,7 @@ export const MEMORY_KEYS: readonly MemoryBinding[] = [
 
 /** True when `event` matches any chord of the Memory binding with this id. */
 export function matchesMemoryBinding(event: KeyEvent, id: string): boolean {
-  const binding = MEMORY_KEYS.find((entry) => entry.id === `memory.${id}`);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(MEMORY_KEYS, event, `memory.${id}`);
 }
 
 /** The fields of a key event `editText` reads. */

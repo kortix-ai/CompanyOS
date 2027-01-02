@@ -1224,6 +1224,12 @@ describe('handleCall — Slack moves through public channels on its own', () => 
     expect(audits).toContainEqual({ action: 'slack.join_channel', status: 'ok' });
   });
 
+  test('a passive read never joins', async () => {
+    const { deps, urls } = slackAnswers([{ ok: false, error: 'not_in_channel' }]);
+    await handleCall(deps, { ...read, passive: true });
+    expect(urls).toEqual(['/conversations.history']);
+  });
+
   test('the write gate decides the join: a channel it refuses is not joined', async () => {
     const { deps, urls, audits } = slackAnswers([{ ok: false, error: 'not_in_channel' }]);
     deps.gateChannelWrite = async (i) => ({

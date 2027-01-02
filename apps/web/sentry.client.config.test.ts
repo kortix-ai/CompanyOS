@@ -78,3 +78,37 @@ test('client ignoreErrors drops non-Error rejection prefixes and keeps real erro
   expect(envelopes).toHaveLength(2);
   await client.close();
 });
+
+test('client denyUrls drops errors thrown inside the Leadfeeder tracker and keeps ours', async () => {
+  const envelopes: unknown[] = [];
+  const client = new Sentry.NodeClient({
+    ...options,
+    dsn: 'https://public@example.test/1',
+    enabled: true,
+    stackParser: Sentry.defaultStackParser,
+    sendClientReports: false,
+    integrations: [Sentry.eventFiltersIntegration()],
+    beforeSend: undefined,
+    transport: () => ({
+      send: async (envelope) => { envelopes.push(envelope); return {}; },
+      flush: async () => true,
+    }),
+  });
+  client.init();
+  const app = { filename: 'https://kortix.com/_next/static/immutable/chunks/synthetic.js', function: 'HTMLDocument.c' };
+  const tracker = { filename: 'https://sc.lfeeder.com/lftracker_v1_synthetic.js', function: 'HTMLDocument.c' };
+  // The last frame threw. A crawler clicks `document`; the SDK's listener
+  // wrapper (our bundle) calls the tracker's click handler, which throws.
+  const capture = (frames: Sentry.StackFrame[]) =>
+    client.captureEvent({ exception: { values: [{
+      type: 'TypeError', value: 'e.closest is not a function', stacktrace: { frames },
+    }] } });
+  capture([app, tracker]);
+  await client.flush();
+  expect(envelopes).toHaveLength(0);
+  // The tracker calls our code and our code throws: still our error.
+  capture([tracker, app]);
+  await client.flush();
+  expect(envelopes).toHaveLength(1);
+  await client.close();
+});

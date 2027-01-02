@@ -24,7 +24,7 @@ import {
 import { enabledFeatureFlags, featureOffMessage, featureShown } from '../feature-flags.ts';
 import { status } from '../style.ts';
 import { terminalText } from '../terminal-text.ts';
-import { ownSessionId } from './chat.ts';
+import { ownSessionId } from '../command-helpers.ts';
 
 const FLAG = 'kortix_v2_ux';
 /** `BOT_TASK_LIMITS` in packages/api-contract/src/bots.ts. */

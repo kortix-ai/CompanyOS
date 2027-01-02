@@ -346,6 +346,8 @@ export interface DriveViewMenuProps {
   onRefresh: () => void;
   isRefreshing?: boolean;
   isDownloading?: boolean;
+  /** Offer the list and grid views. Off where the host draws one layout. */
+  showLayout?: boolean;
   /** Offer the Cmd+P file-name search overlay. */
   showSearch?: boolean;
   /** Offer the dotfile visibility toggle (list is pre-filtered by the hook). */
@@ -374,6 +376,7 @@ export function DriveViewMenu({
   onRefresh,
   isRefreshing,
   isDownloading,
+  showLayout = true,
   showSearch = false,
   showHiddenToggle = false,
   sortDisabled = false,
@@ -413,27 +416,29 @@ export function DriveViewMenu({
         {/* The two pickers are submenus, not eleven flat rows: each is a set
             of mutually exclusive options you touch once and forget, and the
             trigger already answers "what is it set to?" without opening. */}
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>
-            <span className="min-w-0 flex-1">{tI18nComplete.raw('textdcc839a4015c')}</span>
-            <span className="text-muted-foreground">{VIEW_LABEL[viewMode]}</span>
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="w-40">
-            <DropdownMenuRadioGroup
-              value={viewMode}
-              onValueChange={(v) => setViewMode(v as ViewMode)}
-            >
-              <DropdownMenuRadioItem value="list">
-                <ListSolid />
-                {tI18nComplete.raw('text6f202f54a7b2')}
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="grid">
-                <LayoutGrid />
-                {tI18nComplete.raw('text0d7d12ac624c')}
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+        {showLayout ? (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <span className="min-w-0 flex-1">{tI18nComplete.raw('textdcc839a4015c')}</span>
+              <span className="text-muted-foreground">{VIEW_LABEL[viewMode]}</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-40">
+              <DropdownMenuRadioGroup
+                value={viewMode}
+                onValueChange={(v) => setViewMode(v as ViewMode)}
+              >
+                <DropdownMenuRadioItem value="list">
+                  <ListSolid />
+                  {tI18nComplete.raw('text6f202f54a7b2')}
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="grid">
+                  <LayoutGrid />
+                  {tI18nComplete.raw('text0d7d12ac624c')}
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        ) : null}
 
         <DropdownMenuSub>
           <DropdownMenuSubTrigger disabled={sortDisabled}>
@@ -517,6 +522,7 @@ interface DriveNewMenuProps {
   newFolderIsDrive?: boolean;
   /** Drop the label and render a `+` square. For narrow panels. */
   compact?: boolean;
+  variant?: 'ghost' | 'secondary';
   /** Show the trigger, inert, with no write handler yet (a session explorer
    *  whose computer is booting). */
   disabled?: boolean;
@@ -600,6 +606,7 @@ export function DriveNewMenu({
   onNewFolder,
   newFolderIsDrive,
   compact,
+  variant = 'secondary',
   disabled,
 }: DriveNewMenuProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -610,10 +617,10 @@ export function DriveNewMenu({
       <DropdownMenuTrigger asChild disabled={disabled}>
         {compact ? (
           <Button
-            variant="secondary"
+            variant={variant}
             size="icon"
             aria-label={tI18nComplete.raw('text18fdd549b2ed')}
-            className="active:scale-[0.96]"
+            className={cn('active:scale-[0.96]', variant === 'ghost' && 'text-muted-foreground hover:text-foreground')}
           >
             <PlusIcon className="size-4" />
           </Button>

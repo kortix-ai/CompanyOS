@@ -55,20 +55,20 @@ describe('changeRequestOutcomes', () => {
 
   test('an open change request is waiting for a human', () => {
     const [out] = changeRequestOutcomes([cr()], 'sess_1');
-    expect(out.status).toEqual({ label: 'Waiting for you', tone: 'warning' });
+    expect(out.status).toEqual({ label: 'Waiting for you', tone: 'success' });
     expect(out.action.label).toBe('Review');
   });
 
   test('a merged change request reads as done and is no longer a review task', () => {
     const [out] = changeRequestOutcomes([cr({ status: 'merged' })], 'sess_1');
-    expect(out.status).toEqual({ label: 'Applied', tone: 'success' });
+    expect(out.status).toEqual({ label: 'Applied', tone: 'merged' });
     expect(out.action.label).toBe('View');
   });
 
-  test('a closed change request reads as closed, not failed', () => {
+  test('a closed change request reads as closed, in red', () => {
     const [out] = changeRequestOutcomes([cr({ status: 'closed' })], 'sess_1');
     expect(out.status.label).toBe('Closed');
-    expect(out.status.tone).toBe('neutral');
+    expect(out.status.tone).toBe('destructive');
   });
 
   test('the resource link is the shareable one, and the action opens the modal', () => {
@@ -109,7 +109,7 @@ describe('a superseded change request', () => {
 
   test('reads "Superseded by #13" and its action opens #13', () => {
     const [out] = changeRequestOutcomes([replaced], 'sess_1');
-    expect(out.status).toEqual({ label: 'Superseded by #13', tone: 'neutral' });
+    expect(out.status).toEqual({ label: 'Superseded by #13', tone: 'destructive' });
     expect(out.action).toEqual({ label: 'View #13', intent: 'open', target: 'cr_13' });
     expect(out.resourceHref).toBe('?cr=cr_13');
     // The card is still #12's own: its identity and reference do not move.

@@ -1,4 +1,6 @@
-/** Save-to-device naming (`lib/files/save-to-device`). */
+/** Save-to-device naming (`lib/files/save-to-device`) and file names on screen. */
+
+export const basename = (p: string) => p.split('/').filter(Boolean).pop() ?? p;
 
 /** `notes.md` → `notes (1).md`, `notes (2).md`, … until `taken` says no. */
 export function availableFileName(name: string, taken: (candidate: string) => boolean): string {

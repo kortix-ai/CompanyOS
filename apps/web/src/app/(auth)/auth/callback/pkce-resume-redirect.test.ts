@@ -32,7 +32,10 @@ mock.module('@/lib/supabase/server', () => ({
   createClient: async () => ({
     auth: {
       exchangeCodeForSession: async () => ({
-        data: { user: null, session: null },
+        data: {
+          user: exchangeError ? null : { id: 'synthetic-user', created_at: '2020-01-01' },
+          session: null,
+        },
         error: exchangeError,
       }),
       getSession: async () => ({ data: { session: null } }),
@@ -106,8 +109,6 @@ describe('auth callback resumes a verifier-less PKCE exchange', () => {
 
   test('a successful exchange keeps the existing redirect behavior', async () => {
     exchangeError = null;
-    // The route continues past the exchange with a null user; it redirects to
-    // the return destination with auth_event params either way.
     const response = await GET(callbackRequest('?code=fresh-code&returnUrl=%2Fworkspaces%2Fstart'));
     const location = new URL(response.headers.get('location') as string);
     expect(location.pathname).toBe('/workspaces/start');

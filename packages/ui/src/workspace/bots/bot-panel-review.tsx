@@ -16,7 +16,7 @@ import { cn } from '../../lib/utils';
 import { InlineMeta, InlineMetaTime } from '../../primitives/inline-meta';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { ReviewFileGlyph } from '../review/review-file';
-import { ROW_MERGED_GLYPH, ROW_STATUS_GLYPH, ROW_TILE } from '../review/review-meta';
+import { ROW_STATUS_GLYPH, ROW_TILE, changeEndGlyph } from '../review/review-meta';
 import { useSnoozeLabel } from '../review/snooze-menu';
 import { useAgentPanel, usePanelView, type PanelScope } from './agent-panel-context';
 import { PanelGroup, PanelListEmpty, PanelListFailed, PanelToolbar, ScopeToggle } from './agent-panel-toolbar';
@@ -175,8 +175,9 @@ const KIND_GLYPH: Record<PanelReviewKind, Glyph> = {
 
 /** While it is open the icon says what it is, after that how it ended; its colour says where it stands. */
 function glyphOf(row: PanelReviewRow): { icon: Glyph; className: string } {
+  if (row.kind === 'change' && rowStatus(row) === 'needs_you') return { icon: KIND_GLYPH.change, className: 'text-kortix-green' };
   if (rowGroup(row) !== 'done') return { icon: KIND_GLYPH[row.kind], className: ROW_STATUS_GLYPH[rowStatus(row) === 'needs_you' ? 'needs_you' : 'waiting'].className };
-  return row.kind === 'change' && rowStatus(row) === 'approved' ? ROW_MERGED_GLYPH : ROW_STATUS_GLYPH[row.status];
+  return (row.kind === 'change' ? changeEndGlyph(rowStatus(row)) : null) ?? ROW_STATUS_GLYPH[row.status];
 }
 
 /** One review: its state on the icon, its title, then the facts, with the one the list is sorted by among them. */

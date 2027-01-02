@@ -242,12 +242,13 @@ export async function getReviewSummary(projectId: string) {
 export async function getReviewItem(
   projectId: string,
   reviewItemId: string,
-  options?: { reviewerIds: string[] },
+  options?: { reviewerIds?: string[]; showErrors?: boolean },
 ) {
-  const query = options ? '?reviewer_ids=' + encodeURIComponent(options.reviewerIds.join(',')) : '';
+  const query = options?.reviewerIds ? '?reviewer_ids=' + encodeURIComponent(options.reviewerIds.join(',')) : '';
   return unwrap(
     await backendApi.get<{ review_item: ApiReviewItem }>(
       `/workspaces/${projectId}/review/items/${reviewItemId}${query}`,
+      { showErrors: options?.showErrors },
     ),
   );
 }

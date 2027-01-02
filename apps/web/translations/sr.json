@@ -29087,6 +29087,16 @@
     "imageSaveFailed": "Чување слике није успело",
     "attachAsContext": "Приложи као контекст"
   },
+  "videoPlayer": {
+    "play": "Pusti",
+    "pause": "Pauziraj",
+    "mute": "Isključi zvuk",
+    "unmute": "Uključi zvuk",
+    "volume": "Jačina zvuka",
+    "seek": "Pozicija",
+    "fullScreen": "Ceo ekran",
+    "exitFullScreen": "Izađi iz celog ekrana"
+  },
   "mediaViewer": {
     "title": "Pregled",
     "close": "Zatvori pregled",
@@ -29723,14 +29733,33 @@
     "cardCommit": "Commit",
     "cardLinearIssue": "Linear issue",
     "cardGithubUser": "GitHub nalog",
-    "cardGithubRepo": "Repozitorijum"
+    "cardGithubRepo": "Repozitorijum",
+    "stateOpen": "Отворен",
+    "stateDraft": "Нацрт",
+    "stateMerged": "Спојен",
+    "stateClosed": "Затворен",
+    "stateCompleted": "Завршен",
+    "stateCanceled": "Отказан",
+    "stars": "{count, plural, one {{shown} звезда} few {{shown} звезде} other {{shown} звезда}}",
+    "googleFile": "Google Drive датотека",
+    "googleFolder": "Google Drive фасцикла",
+    "cardConnect": "Повежите {app} налог који може ово да отвори да бисте видели детаље.",
+    "cardChangeRequest": "Захтев за измену",
+    "cardConnector": "Конектор",
+    "cardAgent": "Агент",
+    "cardGoal": "Циљ",
+    "cardTask": "Задатак",
+    "cardApp": "Апликација",
+    "cardFile": "Датотека",
+    "cardFolder": "Фасцикла",
+    "items": "{count, plural, one {# ставка} few {# ставке} other {# ставки}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Отворен",
     "checking": "Провера у току",
     "merged": "Спојен",
     "reverted": "Поништен",
-    "closed": "Одбачен",
+    "closed": "Затворен",
     "files": "{count, plural, one {# датотека} few {# датотеке} other {# датотека}}"
   },
   "markdownSessionLinks": {
@@ -31426,6 +31455,7 @@
       "sessionWorking": "Radi",
       "driveRoot": "Svi fajlovi",
       "driveFileMissing": "Ovaj fajl više nije u Drive-u.",
+      "driveFolderMissing": "Ova fascikla više nije u Drive-u.",
       "reviewKind": {
         "output": "Rezultat",
         "change": "Izmena",
@@ -32271,6 +32301,8 @@
       "orCard": "или плати картицом",
       "loading": "Учитавам образац за картицу",
       "declined": "Картица није прихваћена. Провери је и покушај поново.",
+      "unconfirmed": "Нисмо успели да потврдимо твоју картицу. Ништа није наплаћено. Покушај поново или користи безбедну страницу Stripe-а.",
+      "openHosted": "Настави на страници Stripe-а",
       "starting": "Покрећем твој пробни период",
       "note": "Данас без наплате. Откажи пре {date} и не плаћаш ништа."
     },

@@ -52,11 +52,11 @@ const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
  * colour made three states look like three different KINDS of object in a list
  * that holds one kind; the row already says "change request" by being in this
  * list, so the icon repeats that and the colour carries the only thing that
- * varies. Same split GitHub makes, and the same hues: in review, merged, closed.
+ * varies. Same split GitHub makes, and the same hues: open green, merged purple, closed red.
  */
 const CHANGE_REQUEST_STATUS_CLASS: Record<ChangeRequestStatus, string> = {
-  open: 'text-kortix-blue',
-  merged: 'text-kortix-green',
+  open: 'text-kortix-green',
+  merged: 'text-kortix-purple',
   closed: 'text-kortix-red',
 };
 

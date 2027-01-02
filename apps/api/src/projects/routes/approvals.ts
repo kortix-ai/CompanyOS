@@ -4,6 +4,7 @@
  */
 
 import { PROJECT_ACTIONS } from '../../iam';
+import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { db } from '../../shared/db';
 import { inferAuditSource } from '../../shared/audit';
@@ -26,6 +27,7 @@ import {
 import { markApprovalCardDecided } from '../../channels/approval-card-relay';
 import { approvalNotExpired } from '../../connectors/approval-expiry';
 import { callerKortixSessionId } from '../../middleware/caller-session';
+import { approverLacksMessage } from '../lib/approval-operation';
 import { approvalCallerOf } from '../lib/http-approval-caller';
 import { listOpenColleagueAccessAsks } from '../lib/colleague-access';
 import { hiddenSpaceIds, sessionsInSpaces } from '../../shared/space-access';
@@ -356,6 +358,10 @@ export function registerApprovalsRoutes(): void {
           markApprovalCardDecided({ projectId, row, decision, note, actorUserId: loaded.userId }),
       });
       if (result.outcome === 'not_found') return c.json({ error: 'Not found' }, 404);
+      if (result.outcome === 'forbidden' && result.reason === 'approver_lacks_permission') {
+        const action = toWorkspaceAction(result.action);
+        return c.json({ error: approverLacksMessage(action), code: 'APPROVER_LACKS_PERMISSION', action }, 403);
+      }
       if (result.outcome === 'forbidden') {
         return c.json(
           result.reason === 'session_bound_caller'

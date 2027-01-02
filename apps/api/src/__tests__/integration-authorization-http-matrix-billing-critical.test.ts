@@ -41,7 +41,8 @@ registerAuthorizationMatrix('billing-critical', Object.fromEntries(['billing.sub
       expect((await cell.resolve(id, cell.decision)).status).toBe(cell.role === 'none' ? 403 : 200);
       if (cell.role !== 'none') {
         await cell.runHeldCall(id);
-        ran = cell.decision === 'approve' && cell.role === 'owner';
+        // An unattended session has no person: the owner who approves is the authority.
+        ran = cell.decision === 'approve' && (cell.role === 'owner' || cell.caller === 'cron');
         expect(await cell.held(id)).toMatchObject(cell.decision === 'deny' ? { state: 'cancelled' } : ran
           ? { state: 'ok', outcome: { output_preview: expect.stringContaining('"status":200') } }
           : { state: 'error', outcome: { message: expect.stringContaining('answered HTTP 403') } });

@@ -29087,6 +29087,16 @@
     "imageSaveFailed": "Impossible d’enregistrer l’image",
     "attachAsContext": "Joindre comme contexte"
   },
+  "videoPlayer": {
+    "play": "Lire",
+    "pause": "Mettre en pause",
+    "mute": "Couper le son",
+    "unmute": "Rétablir le son",
+    "volume": "Volume",
+    "seek": "Position",
+    "fullScreen": "Plein écran",
+    "exitFullScreen": "Quitter le plein écran"
+  },
   "mediaViewer": {
     "title": "Aperçu",
     "close": "Fermer l’aperçu",
@@ -29723,14 +29733,33 @@
     "cardCommit": "Commit",
     "cardLinearIssue": "Ticket Linear",
     "cardGithubUser": "Compte GitHub",
-    "cardGithubRepo": "Dépôt"
+    "cardGithubRepo": "Dépôt",
+    "stateOpen": "En cours",
+    "stateDraft": "Brouillon",
+    "stateMerged": "Fusionnée",
+    "stateClosed": "Fermé",
+    "stateCompleted": "Terminé",
+    "stateCanceled": "Annulé",
+    "stars": "{count, plural, one {{shown} étoile} other {{shown} étoiles}}",
+    "googleFile": "Fichier Google Drive",
+    "googleFolder": "Dossier Google Drive",
+    "cardConnect": "Connectez un compte {app} qui peut l’ouvrir pour voir les détails.",
+    "cardChangeRequest": "Demande de modification",
+    "cardConnector": "Connecteur",
+    "cardAgent": "Agent",
+    "cardGoal": "Objectif",
+    "cardTask": "Tâche",
+    "cardApp": "App",
+    "cardFile": "Fichier",
+    "cardFolder": "Dossier",
+    "items": "{count, plural, one {# élément} other {# éléments}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Ouverte",
     "checking": "Vérification",
     "merged": "Fusionnée",
     "reverted": "Annulée",
-    "closed": "Rejetée",
+    "closed": "Fermée",
     "files": "{count, plural, one {# fichier} other {# fichiers}}"
   },
   "markdownSessionLinks": {
@@ -31426,6 +31455,7 @@
       "sessionWorking": "En cours",
       "driveRoot": "Tous les fichiers",
       "driveFileMissing": "Ce fichier n’est plus dans le Drive.",
+      "driveFolderMissing": "Ce dossier n’est plus dans le Drive.",
       "reviewKind": {
         "output": "Résultat",
         "change": "Modification",
@@ -32271,6 +32301,8 @@
       "orCard": "ou payer par carte",
       "loading": "Chargement du formulaire de carte",
       "declined": "La carte n’a pas été acceptée. Vérifiez-la et réessayez.",
+      "unconfirmed": "Nous n’avons pas pu vérifier votre carte. Rien n’a été débité. Réessayez ou utilisez la page sécurisée de Stripe.",
+      "openHosted": "Continuer sur la page de Stripe",
       "starting": "Démarrage de votre essai",
       "note": "Aucun prélèvement aujourd’hui. Annulez avant le {date} et vous ne payez rien."
     },

@@ -131,6 +131,15 @@ async function runCli(args: string[], stdin?: string) {
   return { code, stdout, stderr, calls };
 }
 
+describe('custom provider API failures', () => {
+  test('a rejected endpoint create exits nonzero without reporting success', async () => {
+    const result = await runCli(['set', 'rejected', '--base-url', SAVED.base_url, '--model', 'm1']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).not.toContain('Saved');
+    expect(result.calls.map((call) => call.method)).toEqual(['PUT']);
+  });
+});
+
 describe('parseCustomModel', () => {
   test('id=name splits on the first "="; a bare id names itself', () => {
     expect(parseCustomModel('qwen-3=Qwen 3')).toEqual({ id: 'qwen-3', name: 'Qwen 3' });

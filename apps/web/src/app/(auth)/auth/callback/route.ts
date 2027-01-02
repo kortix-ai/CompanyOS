@@ -57,11 +57,15 @@ export async function GET(request: NextRequest) {
     for (const [key, value] of searchParams) {
       if (key !== 'token_hash' && key !== 'token' && key !== 'type' && key !== 'code' && key !== 'e') callback.searchParams.append(key, value);
     }
+    // GoTrue's own templates (MAILER_URLPATHS_*, self-host with SMTP_* only) link
+    // here with the target the email was asked for in `redirect_to`. The page
+    // decides what a target may do, as for a link that opens it directly.
+    const redirectTo = searchParams.get('redirect_to') || callback.toString();
     // `e` (the recipient hash) stays on the page URL: the desktop app's hand-off
     // (`kortix://auth/callback?…&e=…`) arrives here, and the page continues
     // without a click in the app whose cookie jar asked for the email.
     return NextResponse.redirect(
-      emailLinkPageUrl({ origin: baseUrl, tokenHash, type, redirectTo: callback.toString(), recipient: searchParams.get('e') }),
+      emailLinkPageUrl({ origin: baseUrl, tokenHash, type, redirectTo, recipient: searchParams.get('e') }),
       { headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } },
     );
   }

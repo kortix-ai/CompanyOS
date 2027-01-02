@@ -103,8 +103,8 @@ export const SECRET_DEFS: SecretDef[] = [
   // Auth / Email / SMTP
   // EMAIL_URL is THE email setting: one connection string that configures both
   // product email (kortix-api) and auth email (GoTrue, via the send-email
-  // hook). The SMTP_* quartet below is the pre-EMAIL_URL surface, still read by
-  // GoTrue directly when no EMAIL_URL is set.
+  // hook). The SMTP_* set below is the pre-EMAIL_URL surface, still read by both
+  // directly when no EMAIL_URL is set.
   { key: 'EMAIL_URL', category: 'auth_email', kind: 'operator', required: false },
   { key: 'EMAIL_FROM', category: 'auth_email', kind: 'operator', required: false },
   { key: 'AUTH_EMAIL_HOOK_SECRET', category: 'auth_email', kind: 'generated', required: false, rotatable: true },
@@ -266,13 +266,19 @@ export const KEY_SERVICE_MAP: Record<string, readonly string[]> = {
   EMAIL_URL: ['kortix-api', 'supabase-auth'],
   EMAIL_FROM: ['kortix-api'],
   AUTH_EMAIL_HOOK_SECRET: ['kortix-api', 'supabase-auth'],
+  // Without EMAIL_URL, both send through the SMTP_* relay (legacySmtpTarget()
+  // in apps/api/src/lib/email/transport.ts).
+  SMTP_HOST: ['kortix-api', 'supabase-auth'],
+  SMTP_PORT: ['kortix-api', 'supabase-auth'],
+  SMTP_USER: ['kortix-api', 'supabase-auth'],
+  SMTP_PASS: ['kortix-api', 'supabase-auth'],
+  SMTP_ADMIN_EMAIL: ['kortix-api', 'supabase-auth'],
+  SMTP_SENDER_NAME: ['kortix-api', 'supabase-auth'],
   // The rest are consumed by GoTrue only.
-  SMTP_HOST: ['supabase-auth'],
-  SMTP_PORT: ['supabase-auth'],
-  SMTP_USER: ['supabase-auth'],
-  SMTP_PASS: ['supabase-auth'],
-  SMTP_ADMIN_EMAIL: ['supabase-auth'],
-  SMTP_SENDER_NAME: ['supabase-auth'],
+  MAILER_URLPATHS_INVITE: ['supabase-auth'],
+  MAILER_URLPATHS_CONFIRMATION: ['supabase-auth'],
+  MAILER_URLPATHS_RECOVERY: ['supabase-auth'],
+  MAILER_URLPATHS_EMAIL_CHANGE: ['supabase-auth'],
   SAML_PRIVATE_KEY: ['supabase-auth'],
   // The auth behavior flags (SHARED_AUTH_DEFAULTS). GoTrue reads them only
   // through Compose interpolation, so only a recreate applies a new value.

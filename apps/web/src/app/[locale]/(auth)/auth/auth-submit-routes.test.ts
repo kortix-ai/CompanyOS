@@ -193,7 +193,7 @@ test('reset-email route forwards the email and trusted reset redirect', async ()
   const res = await resetPost(resetRequest());
   expect(res.status).toBe(200);
   expect((await res.json()).success).toBe(true);
-  expect(supabaseCalls).toEqual(['reset:synthetic@example.test:http://localhost:13000/auth/reset-password']);
+  expect(supabaseCalls).toEqual(['reset:synthetic@example.test:http://localhost:13000/auth/callback?returnUrl=%2Fauth%2Freset-password%3Fverified%3D1']);
 });
 
 test('reset-email rejects a cross-origin request before sending mail', async () => {

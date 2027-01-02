@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create } from 'react-test-renderer';
 
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
-let url = new URL('http://localhost/auth/reset-password?code=synthetic-code&next=home#done');
+let url = new URL('http://localhost/auth/reset-password?verified=1&next=home#done');
 const replacements: string[] = [];
 Object.defineProperty(globalThis, 'window', {
   configurable: true,
@@ -29,9 +29,9 @@ const { default: ResetPassword } = await import('./page');
 afterEach(() => { globalThis.FormData = NativeFormData; replacements.length = 0; });
 
 for (const succeeds of [true, false]) {
-  test(`reset ${succeeds ? 'success removes the code and retains confirmation' : 'failure retains the code and allows retry'}`, async () => {
+  test(`reset ${succeeds ? 'success clears the link marker and retains confirmation' : 'failure keeps the link marker and allows retry'}`, async () => {
     globalThis.FormData = PasswordFormData;
-    url = new URL('http://localhost/auth/reset-password?code=synthetic-code&next=home#done');
+    url = new URL('http://localhost/auth/reset-password?verified=1&next=home#done');
     result = succeeds ? { success: true } : { message: 'Synthetic failure' };
     let tree: ReturnType<typeof create> | undefined;
     await act(async () => { tree = create(<ResetPassword />); });
@@ -39,7 +39,7 @@ for (const succeeds of [true, false]) {
     const root = tree;
     try {
       await act(async () => root.root.findByType('form').props.onSubmit({ preventDefault() {}, currentTarget: {} }));
-      expect(url.searchParams.get('code')).toBe(succeeds ? null : 'synthetic-code');
+      expect(url.searchParams.get('verified')).toBe(succeeds ? null : '1');
       expect(replacements).toHaveLength(succeeds ? 1 : 0);
       expect(url.searchParams.get('next')).toBe('home');
       expect(url.hash).toBe('#done');
@@ -49,8 +49,9 @@ for (const succeeds of [true, false]) {
   });
 }
 
-test('a missing code still offers a fresh link', async () => {
-  url = new URL('http://localhost/auth/reset-password');
+// A PKCE code cannot be exchanged here: the form could only answer "Auth session missing!".
+for (const query of ['', '?code=synthetic-code']) test(`a visit without a verified link offers a fresh one: ${query || 'no query'}`, async () => {
+  url = new URL(`http://localhost/auth/reset-password${query}`);
   let tree: ReturnType<typeof create> | undefined;
   await act(async () => { tree = create(<ResetPassword />); });
   if (!tree) throw new Error('Page did not render');
@@ -62,7 +63,7 @@ test('a missing code still offers a fresh link', async () => {
 // that window is a native one, and a form without `method` submits as GET:
 // the new password lands in the address bar, history and referer logs.
 test('the server-rendered form submits natively as POST, never as GET', () => {
-  url = new URL('http://localhost/auth/reset-password?code=synthetic-code');
+  url = new URL('http://localhost/auth/reset-password?verified=1');
   const { document } = new Window();
   document.body.innerHTML = renderToStaticMarkup(<ResetPassword />);
   const form = document.querySelector('form');

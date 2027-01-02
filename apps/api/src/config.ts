@@ -1230,6 +1230,9 @@ const envSchema = z.object({
   SMTP_PORT: optStr,
   SMTP_USER: optStr,
   SMTP_PASS: optStr,
+  // The relay's sender, used when EMAIL_FROM is unset.
+  SMTP_ADMIN_EMAIL: optStr,
+  SMTP_SENDER_NAME: optStr,
   // AWS SES (SigV4-signed SESv2 HTTP API). ECS uses its task role. Static
   // credentials remain optional for local and self-hosted deployments.
   AWS_SES_REGION: optStrDefault('us-east-2'),
@@ -2146,6 +2149,8 @@ export const config = {
   SMTP_PORT: env.SMTP_PORT,
   SMTP_USER: env.SMTP_USER,
   SMTP_PASS: env.SMTP_PASS,
+  SMTP_ADMIN_EMAIL: env.SMTP_ADMIN_EMAIL,
+  SMTP_SENDER_NAME: env.SMTP_SENDER_NAME,
   AWS_SES_REGION: env.AWS_SES_REGION,
   AWS_SES_ACCESS_KEY_ID: env.AWS_SES_ACCESS_KEY_ID,
   AWS_SES_SECRET_ACCESS_KEY: env.AWS_SES_SECRET_ACCESS_KEY,

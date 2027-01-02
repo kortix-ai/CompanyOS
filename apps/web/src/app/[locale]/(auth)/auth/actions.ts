@@ -13,6 +13,7 @@ import {
   EMAIL_LINK_COOKIE,
   EMAIL_LINK_COOKIE_MAX_AGE_SECONDS,
   emailLinkRecipientHash,
+  RECOVERY_LANDING_PATH,
 } from '@/lib/auth/email-link';
 import { resolveEmailLinkOrigin } from '@/lib/auth/email-link-origin';
 import { isDesktopShell } from '@/lib/workspace-redirects';
@@ -513,7 +514,9 @@ export async function forgotPassword(_prevState: unknown, formData: FormData) {
 
   const { error } = await settleWithin(
     supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${trustedWebOrigin(origin)}/auth/reset-password`,
+      // Through the callback: it exchanges the PKCE code of GoTrue's own reset
+      // link. The browser client cannot, the session cookie is HttpOnly.
+      redirectTo: `${trustedWebOrigin(origin)}/auth/callback?returnUrl=${encodeURIComponent(RECOVERY_LANDING_PATH)}`,
     }),
     AUTH_UPSTREAM_TIMEOUT_MS,
     () => ({ error: timeoutAuthError() }),

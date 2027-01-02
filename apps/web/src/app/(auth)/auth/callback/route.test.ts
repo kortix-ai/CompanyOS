@@ -64,6 +64,21 @@ test('the desktop hand-off (kortix://auth/callback?…&e=…) keeps the recipien
   expect(target.searchParams.has('e')).toBe(false);
   expect(target.searchParams.get('returnUrl')).toBe('/workspaces');
 });
+// The link GoTrue's own templates mail when MAILER_URLPATHS_* points here (self-host with SMTP_* only).
+for (const [type, redirectTo] of [
+  ['recovery', 'http://localhost:13000/auth/reset-password'],
+  ['magiclink', 'http://localhost:13000/auth/callback?returnUrl=%2Finvites%2Fsynthetic&terms_accepted=true'],
+  ['magiclink', 'kortix://auth/callback'],
+]) {
+  test(`a GoTrue template link hands its own redirect_to to the page: ${type} ${redirectTo}`, async () => {
+    const page = location(await GET(request(new URLSearchParams({ token: 'synthetic', type: type!, redirect_to: redirectTo! }).toString())));
+    expect(verifyOtp).not.toHaveBeenCalled();
+    expect(page.pathname).toBe('/auth/email-link');
+    expect(page.searchParams.get('token_hash')).toBe('synthetic');
+    expect(page.searchParams.get('type')).toBe(type!);
+    expect(page.searchParams.get('redirect_to')).toBe(redirectTo!);
+  });
+}
 test('a GET keeps the callback parameters for the page to POST back', async () => {
   const page = location(await GET(request('token_hash=synthetic&type=signup&returnUrl=/invites/synthetic&terms_accepted=true')));
   const target = new URL(page.searchParams.get('redirect_to') ?? '');
@@ -125,6 +140,12 @@ test('expired OTP uses resend destination without leaking token', async () => {
 test('PKCE resume is unchanged', async () => {
   exchangeCodeForSession.mockImplementation(async () => ({ data: {}, error: { code: 'pkce_code_verifier_not_found' } }));
   expect(location(await GET(request('code=synthetic'))).searchParams.get('pkce_code')).toBe('synthetic');
+});
+test('the reset email of an SMTP-only GoTrue lands on the new-password form after its code exchange', async () => {
+  const landing = location(await GET(request(`code=synthetic&returnUrl=${encodeURIComponent('/auth/reset-password?verified=1')}`)));
+  expect(exchangeCodeForSession).toHaveBeenCalledWith('synthetic');
+  expect(landing.pathname).toBe('/auth/reset-password');
+  expect(landing.searchParams.get('verified')).toBe('1');
 });
 test('code success keeps explicit recovery destination', async () => {
   expect(location(await GET(request('code=synthetic&returnUrl=/auth/reset-password'))).pathname).toBe('/auth/reset-password');

@@ -79,6 +79,13 @@ describe('secrets-registry pure helpers', () => {
     expect(servicesForKeys(['COMPOSIO_API_KEY'])).toEqual(['kortix-api']);
     expect(servicesForKeys(['KORTIX_FRONTEND_MEMORY_LIMIT'])).toEqual(['frontend']);
     // Read by the web auth page AND the API's /v1/auth/client-config.
+    // GoTrue and the API's mailer read the same relay settings; only GoTrue reads the link paths.
+    for (const key of ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_ADMIN_EMAIL', 'SMTP_SENDER_NAME']) {
+      expect(servicesForKeys([key])).toEqual(['kortix-api', 'supabase-auth']);
+    }
+    for (const key of ['MAILER_URLPATHS_INVITE', 'MAILER_URLPATHS_CONFIRMATION', 'MAILER_URLPATHS_RECOVERY', 'MAILER_URLPATHS_EMAIL_CHANGE']) {
+      expect(servicesForKeys([key])).toEqual(['supabase-auth']);
+    }
     expect(servicesForKeys(['KORTIX_PUBLIC_AUTH_METHODS'])).toEqual(['frontend', 'kortix-api']);
     expect(servicesForKeys([])).toEqual([]);
   });

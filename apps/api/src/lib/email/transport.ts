@@ -75,12 +75,19 @@ export function resolveEmailChain(): { targets: EmailTarget[]; from: EmailAddres
 /**
  * EMAIL_FROM wins. Without it the pre-EMAIL_FROM pair is used: the MAILTRAP_
  * prefix is historical — those two have always set the global sender identity,
- * whichever provider actually did the sending.
+ * whichever provider actually did the sending. An SMTP_* relay sends as
+ * SMTP_ADMIN_EMAIL, the address GoTrue already uses on it: a self-hosted relay
+ * refuses noreply@kortix.com, or the mail fails SPF/DKIM.
  */
 function resolveSender(): EmailAddress {
   const explicit = parseEmailAddress(config.EMAIL_FROM);
   if (explicit) return explicit;
   const legacy = (config.MAILTRAP_FROM_EMAIL || '').trim();
+  const relaySender = (config.SMTP_ADMIN_EMAIL || '').trim();
+  // config.ts defaults MAILTRAP_FROM_EMAIL to the fallback address; any other value was chosen.
+  if (relaySender && (!legacy || legacy === FALLBACK_FROM.email) && legacySmtpTarget()) {
+    return { email: relaySender, name: config.SMTP_SENDER_NAME || '' };
+  }
   if (legacy) return { email: legacy, name: config.MAILTRAP_FROM_NAME || '' };
   return FALLBACK_FROM;
 }

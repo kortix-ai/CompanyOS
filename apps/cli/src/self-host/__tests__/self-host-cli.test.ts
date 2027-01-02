@@ -884,6 +884,23 @@ esac
     expect(open.result.code).not.toBe(0);
   }, 60_000);
 
+  // GoTrue's default /auth/v1/verify link spends the token on a GET and ends in a PKCE code
+  // that only the requesting browser can exchange.
+  test('links GoTrue mails itself open the web app; an older .env is moved, an operator value kept', async () => {
+    const { run, readEnv, configRoot, instance } = fixture();
+    const keys = ['INVITE', 'CONFIRMATION', 'RECOVERY', 'EMAIL_CHANGE'].map((name) => `MAILER_URLPATHS_${name}`);
+    await run(['init', '--yes', '--domain', 'kortix.example.com']);
+    for (const key of keys) expect(readEnv()[key]).toBe('/auth/callback');
+
+    const file = join(configRoot, instance, '.env');
+    writeFileSync(file, readFileSync(file, 'utf8')
+      .replace(/^(MAILER_URLPATHS_RECOVERY)=.*$/m, '$1=/auth/v1/verify')
+      .replace(/^(MAILER_URLPATHS_INVITE)=.*$/m, '$1=/custom'));
+    await run(['env', 'set', 'SMTP_SENDER_NAME=Example']);
+    expect(readEnv().MAILER_URLPATHS_RECOVERY).toBe('/auth/callback');
+    expect(readEnv().MAILER_URLPATHS_INVITE).toBe('/custom');
+  }, 60_000);
+
   test('an instance that confirms email addresses defaults to open sign-up, and doctor passes', async () => {
     const { run, readCompose, signUpCheck } = fixture();
     await run(['init', '--yes', '--domain', 'kortix.example.com']);

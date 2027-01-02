@@ -20,6 +20,8 @@ const mockConfig = {
   SMTP_PORT: '',
   SMTP_USER: '',
   SMTP_PASS: '',
+  SMTP_ADMIN_EMAIL: '',
+  SMTP_SENDER_NAME: '',
 };
 
 mock.module('../../config', () => ({ config: mockConfig }));
@@ -45,6 +47,9 @@ beforeEach(() => {
     SMTP_HOST: '',
     SMTP_USER: '',
     SMTP_PASS: '',
+    SMTP_ADMIN_EMAIL: '',
+    SMTP_SENDER_NAME: '',
+    MAILTRAP_FROM_EMAIL: 'noreply@kortix.com',
   });
   globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
     calls.push({ url: String(url), init: init ?? {} });
@@ -130,6 +135,20 @@ describe('pre-EMAIL_URL SMTP variables', () => {
     expect(configuredEmailProviders()).toEqual(['smtp']);
   });
 
+  // A relay only accepts its own domain: noreply@kortix.com is refused, or fails SPF/DKIM.
+  test('an SMTP_* relay sends as the address GoTrue uses on it', () => {
+    Object.assign(mockConfig, {
+      SMTP_HOST: 'smtp.example.com', SMTP_USER: 'alice', SMTP_PASS: 'secret',
+      SMTP_ADMIN_EMAIL: 'noreply@example.com', SMTP_SENDER_NAME: 'Example',
+    });
+    expect(emailSender()).toEqual({ email: 'noreply@example.com', name: 'Example' });
+
+    mockConfig.MAILTRAP_FROM_EMAIL = 'chosen@example.com';
+    expect(emailSender()).toEqual({ email: 'chosen@example.com', name: 'Kortix' });
+    mockConfig.EMAIL_FROM = 'Support <help@example.com>';
+    expect(emailSender()).toEqual({ email: 'help@example.com', name: 'Support' });
+  });
+
   // A self-host created before EMAIL_URL shipped carries this inert quartet so
   // GoTrue can boot. Treating it as configured would turn a clean
   // `email_not_configured` skip into connection-refused on every invite.
@@ -137,7 +156,9 @@ describe('pre-EMAIL_URL SMTP variables', () => {
     mockConfig.SMTP_HOST = 'localhost';
     mockConfig.SMTP_USER = 'unused';
     mockConfig.SMTP_PASS = 'unused';
+    mockConfig.SMTP_ADMIN_EMAIL = 'admin@localhost';
     mockConfig.EMAIL_PROVIDER_ORDER = 'smtp';
     expect(isEmailConfigured()).toBe(false);
+    expect(emailSender().email).toBe('noreply@kortix.com');
   });
 });

@@ -3167,10 +3167,11 @@ function defaultEnv(flags: GlobalFlags): SelfHostEnv {
     SMTP_USER: 'unused',
     SMTP_PASS: 'unused',
     SMTP_SENDER_NAME: 'Kortix',
-    MAILER_URLPATHS_INVITE: '/auth/v1/verify',
-    MAILER_URLPATHS_CONFIRMATION: '/auth/v1/verify',
-    MAILER_URLPATHS_RECOVERY: '/auth/v1/verify',
-    MAILER_URLPATHS_EMAIL_CHANGE: '/auth/v1/verify',
+    // Set by normalizeFullSupabaseEnv().
+    MAILER_URLPATHS_INVITE: '',
+    MAILER_URLPATHS_CONFIRMATION: '',
+    MAILER_URLPATHS_RECOVERY: '',
+    MAILER_URLPATHS_EMAIL_CHANGE: '',
     // GoTrue SAML SSO — always on so the enterprise entitlement
     // (--enterprise-license) is the only remaining step to unlock the SAML SSO
     // + SCIM surface (Account → Settings → Identity). The private key is a
@@ -3409,6 +3410,15 @@ function normalizeFullSupabaseEnv(instance: string, env: SelfHostEnv): void {
   // Instances created before the mobile default have this empty: fill it.
   // A non-empty list is the operator's and is kept as written.
   env.ADDITIONAL_REDIRECT_URLS ||= SHARED_AUTH_DEFAULTS.ADDITIONAL_REDIRECT_URLS;
+
+  // The link in the emails GoTrue sends itself (SMTP_*, no EMAIL_URL). The web
+  // app's callback takes GoTrue's `?token=&type=&redirect_to=` and opens the
+  // email-link page, as every other auth email does. GoTrue's own verify route,
+  // the default until 2026-12, spends the token on a GET (a mail scanner's too)
+  // and answers with a code only the requesting browser can exchange.
+  for (const key of ['MAILER_URLPATHS_INVITE', 'MAILER_URLPATHS_CONFIRMATION', 'MAILER_URLPATHS_RECOVERY', 'MAILER_URLPATHS_EMAIL_CHANGE'] as const) {
+    if (!env[key] || env[key] === '/auth/v1/verify') env[key] = '/auth/callback';
+  }
 
   // Reconcile the email-derived keys on every write. Passing the CURRENT
   // EMAIL_URL as the previous value makes this a no-transition reconcile: the

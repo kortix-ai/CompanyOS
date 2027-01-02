@@ -42,6 +42,7 @@ function fakeSessionRow(sessionId: string): ProjectSessionRow {
     connectorBindingsInheritUnbound: false,
     connectorBindingsConfigured: false,
     labels: [],
+    searchMetadata: null,
     metadata: {},
     createdAt: now,
     updatedAt: now,

@@ -2360,6 +2360,13 @@
       "when": 1798253581067,
       "tag": "20261226025301_session_question_surface",
       "breakpoints": true
+    },
+    {
+      "idx": 337,
+      "version": "7",
+      "when": 1798421617542,
+      "tag": "20261228013337_session_search_metadata",
+      "breakpoints": true
     }
   ]
 }

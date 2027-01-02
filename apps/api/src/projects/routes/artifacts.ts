@@ -18,6 +18,7 @@ import { timeStage } from '../../lib/server-timing';
 // alone sees its metadata, renames, narrows and deletes it, and its files,
 // history and links answer 404 (artifacts/service.ts, Drive-style Access Plan A4.4).
 // A Kortix that stores no Drive answers 403 `feature_disabled` on every route.
+import { timeArtifactStage } from '../../artifacts/stage-timing';
 import { registerArtifactFolderRoutes } from './artifact-folders';
 import { applyCanvasOps, outlineOf, readCanvas } from '../../artifacts/canvas';
 import { resolveUserIdentities as resolveIdentities } from '../lib/user-identity';
@@ -472,11 +473,11 @@ export function registerArtifactRoutes(): void {
     responses: { 200: json(ArtifactDetailSchema, 'The artifact now'), ...errors(400, 403, 404, 409, 413, 415, 503) },
   }), async (c) => {
     const { workspaceId: projectId, artifactId } = c.req.valid('param');
-    const loaded = await loadArtifact(c, projectId, artifactId, 'write');
+    const loaded = await timeArtifactStage('load', () => loadArtifact(c, projectId, artifactId, 'write'));
     if (!loaded.ok) return loaded.response;
     try {
-      const row = await publishChanges(loaded.row, c.req.valid('json'), { canvas: loaded.viewer.canvas === true });
-      return c.json(await detail(row, loaded.viewer), 200);
+      const row = await timeArtifactStage('save', () => publishChanges(loaded.row, c.req.valid('json'), { canvas: loaded.viewer.canvas === true }));
+      return c.json(await timeArtifactStage('detail', () => detail(row, loaded.viewer)), 200);
     } catch (err) {
       return failure(c, err);
     }

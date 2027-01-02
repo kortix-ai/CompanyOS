@@ -11,7 +11,7 @@ import { join } from 'node:path';
  * stable path. Privacy and imprint link straight to `/legal?tab=…`.
  *
  * This is a static source scan (not a DOM test) so it catches every link site
- * at once — footer, user menu, auth footer, support page, site config —
+ * at once — footer, user menu, auth footer, support page —
  * without having to mount each component.
  */
 
@@ -41,11 +41,6 @@ const LINK_SITES: LinkSite[] = [
     file: 'packages/ui/src/internal/auth/auth-card-shell.tsx',
     expectPresent: [`href="/legal/terms"`, `href="/legal?tab=privacy"`],
     expectAbsent: [`href="/legal?tab=terms"`],
-  },
-  {
-    file: 'lib/site-config.ts',
-    expectPresent: [`url: '/legal/terms'`, `url: '/legal?tab=privacy'`],
-    expectAbsent: [`url: '/legal?tab=terms'`],
   },
 ];
 

@@ -74,9 +74,6 @@ const localizedGuideText = generatedTranslationText(
 );
 const localizedMenuText = generatedTranslationText('lib/menu-translation-keys.generated.ts');
 const localizedRoleText = generatedTranslationText('i18n/roles-translation-keys.generated.ts');
-const localizedSiteConfigText = generatedTranslationText(
-  'i18n/site-config-translation-keys.generated.ts',
-);
 const localizedAuditTitleText = generatedTranslationText(
   'components/iam/audit-title-translation-keys.generated.ts',
 );
@@ -205,7 +202,6 @@ const exemptCatalogText = new Map(
   exemptionsIn(srcDir, {
     'features/sso-setup/guides.ts': (text) => localizedGuideText.has(text),
     'lib/menu-registry.ts': (text) => localizedMenuText.has(text),
-    'lib/site-config.ts': (text) => localizedSiteConfigText.has(text),
     'components/iam/audit-display-helpers.ts': (text) => localizedAuditTitleText.has(text),
     'lib/seo/public-content.ts': (text) => localizedPublicMetadataText.has(text),
     'lib/wallpaper-downloads.ts': (text) => localizedDesignSystemText.has(text),

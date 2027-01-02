@@ -156,43 +156,22 @@ export function useProjectShellShortcuts({
         return;
       }
 
-      // Next tab — Mod+Alt+ArrowRight
-      if (modHeld && !modOther && !e.shiftKey && e.altKey && e.code === 'ArrowRight') {
-        if (tabs.length === 0) return;
-        e.preventDefault();
-        const idx = activeTabId ? tabs.indexOf(activeTabId) : -1;
-        goToTab(tabs[(idx + 1 + tabs.length) % tabs.length]);
-        return;
-      }
-
-      // Prev tab — Mod+Alt+ArrowLeft
-      if (modHeld && !modOther && !e.shiftKey && e.altKey && e.code === 'ArrowLeft') {
-        if (tabs.length === 0) return;
-        e.preventDefault();
-        const idx = activeTabId ? tabs.indexOf(activeTabId) : 0;
-        goToTab(tabs[(idx - 1 + tabs.length) % tabs.length]);
-        return;
+      // Next tab — Mod+Alt+ArrowRight, Mod+Shift+]
+      // Prev tab — Mod+Alt+ArrowLeft, Mod+Shift+[
+      if (modHeld && !modOther && e.altKey !== e.shiftKey) {
+        const [prev, next] = e.altKey ? ['ArrowLeft', 'ArrowRight'] : ['BracketLeft', 'BracketRight'];
+        if (e.code === prev || e.code === next) {
+          if (tabs.length === 0) return;
+          e.preventDefault();
+          const step = e.code === next ? 1 : -1;
+          // No active tab: next lands on the first tab, prev on the last.
+          const idx = activeTabId ? tabs.indexOf(activeTabId) : step === 1 ? -1 : 0;
+          goToTab(tabs[(idx + step + tabs.length) % tabs.length]);
+          return;
+        }
       }
 
       if (e.altKey) return; // remaining shortcuts reject alt
-
-      // Next tab — Mod+Shift+]
-      if (modHeld && !modOther && e.shiftKey && e.code === 'BracketRight') {
-        if (tabs.length === 0) return;
-        e.preventDefault();
-        const idx = activeTabId ? tabs.indexOf(activeTabId) : -1;
-        goToTab(tabs[(idx + 1 + tabs.length) % tabs.length]);
-        return;
-      }
-
-      // Prev tab — Mod+Shift+[
-      if (modHeld && !modOther && e.shiftKey && e.code === 'BracketLeft') {
-        if (tabs.length === 0) return;
-        e.preventDefault();
-        const idx = activeTabId ? tabs.indexOf(activeTabId) : 0;
-        goToTab(tabs[(idx - 1 + tabs.length) % tabs.length]);
-        return;
-      }
 
       // Switch to tab N — Mod+1..8 (1-based)
       // Switch to LAST tab — Mod+9

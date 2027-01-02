@@ -17,23 +17,6 @@ export interface AccountDeletionStatus {
   supported: boolean;
 }
 
-export interface RequestDeletionResponse {
-  success: boolean;
-  message: string;
-  deletion_scheduled_for: string;
-  can_cancel: boolean;
-}
-
-export interface CancelDeletionResponse {
-  success: boolean;
-  message: string;
-}
-
-export interface DeleteImmediatelyResponse {
-  success: boolean;
-  message: string;
-}
-
 export const ACCOUNT_DELETION_QUERY_KEY = ['account', 'deletion-status'];
 
 const UNSUPPORTED_STATUS: AccountDeletionStatus = {

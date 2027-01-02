@@ -73,7 +73,8 @@ export const MEGA_MENUS: MegaMenu[] = [
         title: 'Govern and deploy',
         links: [
           { label: 'Security', href: '/security' },
-          // ACCURACY: never "air-gapped" (see site-config.ts).
+          // ACCURACY: never "air-gapped" — `self-host start` pulls images from
+          // docker.io, so a fully disconnected install is not shipped.
           { label: 'Self-hosted', href: '/self-hosted' },
           { label: 'Compliance', href: '/compliance' },
         ],

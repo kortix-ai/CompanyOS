@@ -18,9 +18,9 @@ export type PublicContentRecord = {
   htmlPath: string;
   markdownPath?: string;
   lastModified?: string;
+  /** The MDX file behind a docs or use-case record. Marketing records have none. */
+  sourcePath?: string;
 };
-
-type SourceDocument = PublicContentRecord & { sourcePath: string };
 
 // Build-time manifest of lastModified timestamps for content that lacks an
 // explicit `date` frontmatter field — docs MDX files and code-rendered
@@ -606,7 +606,7 @@ export function renderPlainMarkdownFromMdx(source: string): string {
     .trim()}\n`;
 }
 
-function sourceDocuments(kind: 'docs' | 'use-case'): SourceDocument[] {
+function sourceDocuments(kind: 'docs' | 'use-case'): PublicContentRecord[] {
   const directory = kind === 'docs' ? 'docs' : 'use-cases';
   const root = path.join(webContentRoot(), directory);
   // Docs carry no `date` frontmatter, so their lastModified is sourced from
@@ -710,16 +710,14 @@ export function resolvePublicMarkdown(pathSegments: string[]): {
   const record = getPublicContentRecords().find((item) => item.markdownPath === markdownPath);
   if (!record) return null;
 
-  if (record.kind === 'marketing') {
+  if (!record.sourcePath) {
     return { record, markdown: `${renderMarketingMarkdown(record)}\n` };
   }
 
-  const source = sourceDocuments(record.kind).find((item) => item.markdownPath === markdownPath);
-  if (!source) return null;
   return {
     record,
     markdown: `${documentHeader(record)}\n\n${renderPlainMarkdownFromMdx(
-      fs.readFileSync(source.sourcePath, 'utf8'),
+      fs.readFileSync(record.sourcePath, 'utf8'),
     )}`,
   };
 }

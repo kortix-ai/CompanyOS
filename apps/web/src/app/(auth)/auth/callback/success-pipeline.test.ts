@@ -155,11 +155,12 @@ test('the landing door opens the last project of this user only', async () => {
   expect(landing(await get('', { ...last(USER), 'user-agent': 'KortixDesktop/1' }))).toBe(`${PROJECT.replace('workspaces', 'projects')}?${LOGIN}`);
 });
 
-test('an exchange that names no user keeps the return URL and clears the cookies', async () => {
+test('an exchange without a verified user never reaches a signed-in destination', async () => {
   user = null;
-  const response = await get(`returnUrl=${PROJECT}`, { cookie: 'pending-referral-code=synthetic-ref', 'user-agent': 'KortixDesktop/1' });
-  expect(landing(response)).toBe(`${PROJECT.replace('workspaces', 'projects')}?${LOGIN}`);
-  expect(response.headers.getSetCookie()).toEqual(SPENT);
+  const oauth = await get(`returnUrl=${PROJECT}`, { cookie: 'pending-referral-code=synthetic-ref', 'user-agent': 'KortixDesktop/1' });
+  const recovery = await post(`token_hash=synthetic&type=recovery&returnUrl=${PROJECT}`);
+  expect([oauth.status, landing(oauth), oauth.headers.getSetCookie()]).toEqual([307, '/auth?error=auth_exchange_failed', []]);
+  expect([recovery.status, landing(recovery), recovery.headers.getSetCookie()]).toEqual([303, '/auth?error=auth_exchange_failed', []]);
   expect(updateUser).not.toHaveBeenCalled();
   expect(backend).not.toHaveBeenCalled();
 });

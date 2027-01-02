@@ -341,6 +341,22 @@ describe('planChannelSessionStart — the model and keys a new chat session star
     });
   });
 
+  test('a cached turn-model result is checked again before session creation', async () => {
+    turnResult = 'deepseek-v4.1-flash';
+    servable = false;
+    expect(await start({ chosenModel: 'deepseek-v4.1-flash' })).toEqual({
+      model: 'deepseek-v4.1-flash', unavailableModel: 'deepseek-v4.1-flash',
+    });
+  });
+
+  test('keys do not make an unavailable model servable', async () => {
+    usableKeys = [{ secretId: 'k1', providerId: 'anthropic', name: 'ANTHROPIC_API_KEY', label: 'Team', accessMode: 'project' }];
+    servable = false;
+    expect(await start({ chosenModel: 'anthropic/retired-model' })).toMatchObject({
+      model: 'anthropic/retired-model', unavailableModel: 'anthropic/retired-model',
+    });
+  });
+
   test('a replacement on another provider does not carry the chosen model`s keys', async () => {
     usableKeys = [{ secretId: 'k1', providerId: 'codex', name: 'CODEX_AUTH_JSON', label: 'Team', accessMode: 'project' }];
     turnResult = 'glm-5.3-flash';

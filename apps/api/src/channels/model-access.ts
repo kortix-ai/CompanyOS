@@ -340,10 +340,11 @@ export async function planChannelSessionStart(input: {
     ...(pools ? { providerSecretPools: pools } : {}),
   });
   const model = replaced ?? base;
-  // Only reject an explicit selection; an unresolved default belongs to the
-  // session lifecycle, which may resolve a different agent-level default.
-  const unavailableModel = chosen && !replaced && !keys && !(await checkChannelModel(scope, chosen)).ok
-    ? chosen : undefined;
+  // Turn probes are cached, and possessing keys does not prove a model is
+  // available. Check the final pin just as session creation will before
+  // handing it to the lifecycle. An unresolved default stays server-owned.
+  const unavailableModel = model && !(await checkChannelModel(scope, model)).ok
+    ? model : undefined;
   // The keys belong to the model they were selected for. A replacement on
   // another provider runs as that provider normally does.
   const keep = keys && model && keyProviderOf(model)?.providerId === keys.providerId;

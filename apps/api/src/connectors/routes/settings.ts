@@ -722,6 +722,9 @@ export function registerProjectPolicyRoutes(app: OpenAPIHono, deps: ConnectorRou
         const match = typeof p?.match === 'string' ? p.match.trim() : '';
         const action = typeof p?.action === 'string' ? p.action.trim() : '';
         if (!match) return c.json({ error: `policy #${i + 1}: \`match\` is required` }, 400);
+        if (Array.from(match).length > 512) {
+          return c.json({ error: `policy #${i + 1}: \`match\` must be at most 512 characters` }, 400);
+        }
         if (action !== 'always_run' && action !== 'require_approval' && action !== 'block') {
           return c.json({ error: `policy #${i + 1}: invalid \`action\` "${action}"` }, 400);
         }

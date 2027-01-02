@@ -204,29 +204,34 @@ from `GET https://public-api.drata.com/public/workspaces/1/pipelines/results?run
 
 ## Drata IaC exclusions
 
-Each row is a finding that is correct by design or that the parser cannot
-read. Each has a Drata exclusion on the `main` pipeline (Drata → Monitoring →
-Pipelines → `main` → Exclusions), created 2026-09-29 with the rationale below.
-Scan of `main` after the exclusions: 0 critical, 0 high, 0 moderate, 0 low.
-Exclusions are keyed by finding ID; re-create a row if Drata renames its ID
-scheme. A new finding fails the `drata-compliance.yml` gate at `CRITICAL`.
+Historical exclusions were created on 2026-09-29 under `kortix-ai/suna`.
+None applies since the repository rename to `kortix-ai/CompanyOS`: finding IDs
+include the repository name, so a rename requires re-creating every approved
+exclusion. The dev scan checked on 2026-12-27 (GitHub run `52070386088`, commit
+`1a22d8af`) reported 2 critical, 1 high, 17 moderate, 0 low and 0 excluded.
+Open findings remain; the register below is historical rationale, not a claim
+of current exclusions, approval or accepted risk. A new finding fails the
+`drata-compliance.yml` gate at `CRITICAL`.
 
 | Sev | Test | Resource | Rationale |
 | --- | --- | --- | --- |
-| Critical | 8025 | `security-baseline` `aws_iam_role_policy.gha_nacl_audit` | Grants only `ec2:DescribeRegions` and `ec2:DescribeNetworkAcls`. AWS supports no resource-level permission for either action, so `Resource` must be `*`. The audit scans every enabled region, so a region condition would defeat it. Read-only. OIDC trust pinned to `main`. |
-| High | 8011 | `modules/ecs-api` `aws_lb.this` (`internal`) | The public `api.kortix.com` origin. It must accept internet traffic. The security group admits only `var.alb_ingress_cidrs` (Cloudflare); WAF, TLS 1.3 and access logs protect it. |
+| Critical | 8025 | `security-baseline` `aws_iam_role_policy.gha_nacl_audit` | Grants only `ec2:DescribeRegions` and `ec2:DescribeNetworkAcls`. AWS supports no resource-level permission for either action, so `Resource` must be `*`. The audit scans every enabled region, so a region condition would defeat it. Read-only. OIDC trust pinned to `dev`. |
+| High | 8011 | `modules/ecs-api` `aws_lb.this` (`internal`) | The public `api.kortix.com` origin. It must accept internet traffic. The security group admits only `var.alb_ingress_cidrs` (Cloudflare); WAF, TLS 1.2 and 1.3 and access logs protect it. |
 | Moderate | 8004 | `modules/ecs-api` `aws_lb.this` (`subnets`, `subnet_mapping`) | Receives two subnets in two availability zones from `modules/network`; AWS rejects fewer. Parser rule 3. |
-| Moderate | 8007 | 6 `aws_lambda_function`: 5 compliance reconcilers and the alerts logger | They call public AWS control-plane APIs only. A VPC adds a NAT or endpoint dependency to the functions that repair and report controls. No data plane access. |
+| Moderate | 8007 | 7 `aws_lambda_function`: five compliance reconcilers and two alert loggers | They call public AWS control-plane APIs only. A VPC adds a NAT or endpoint dependency to the functions that repair and report controls. No data plane access. |
 | Moderate | 8010 | `modules/selfhost-ec2` `aws_security_group.this` egress | Self-host boxes reach registries, model providers and user-chosen hosts with no stable CIDR. Ingress is restricted separately. |
 | Moderate | 8028 | `modules/network` `aws_subnet.public`, `aws_subnet.private` | Tagged with `lookup(var.tags, …)` and an interpolated Kubernetes key. Parser rule 2. |
-| Moderate | 8028 | `modules/ecs-api` `aws_kms_key.logs`, `aws_s3_bucket.alb_logs`; `modules/selfhost-ec2` `aws_instance.this`, `aws_kms_key.alarm_topic`; `modules/project-snapshots-bucket` `aws_s3_bucket.this` | Module resources take the caller's `var.tags`; a literal map would drop per-environment tags. Parser rule 2. |
+| Moderate | 8028 | `modules/selfhost-ec2` `aws_instance.this`, `aws_kms_key.alarm_topic`; `modules/project-snapshots-bucket` `aws_s3_bucket.this` | Module resources take the caller's `var.tags`; a literal map would drop per-environment tags. Parser rule 2. |
 
 ### Exclusions to create
 
-These findings are correct by design but have no Drata exclusion yet. A person
-with Drata access creates each one (Drata → Monitoring → Pipelines →
-Exclusions) with the rationale below, then moves the row into the table above.
+These are candidates for review, not approved exclusions or accepted risks.
+None is currently excluded. Only after explicit approval may a person with
+Drata access create an exclusion (Drata → Monitoring → Pipelines → Exclusions).
+This register correction approves no exclusion.
 
 | Sev | Test | Resource | Rationale |
 | --- | --- | --- | --- |
+| Moderate | 8028 | `modules/network` `aws_subnet.egress` | Not yet approved. Tags are present in code, including literal keys and caller values via `lookup(var.tags, …)`; the scan still reports missing tags. Parser limitation requires review. |
+| Moderate | 8028 | `compliance-monitoring` `aws_default_security_group.euc1` | Not yet approved. A literal tag map is present in code; the scan still reports missing tags. Parser limitation requires review. |
 | Critical | 8025 | `modules/capture-store` `aws_iam_role_policy.device` | The device role is the ceiling for every Capture device credential. The API assumes it with an inline session policy that narrows it to one `orgs/<account_id>/<device_id>/` folder (`apps/api/src/capture/credentials.ts`), and STS grants the intersection. The folder names exist only at issue time, so the role policy must name `orgs/*`. Only the API task role may assume it; sessions last at most 1 hour. |

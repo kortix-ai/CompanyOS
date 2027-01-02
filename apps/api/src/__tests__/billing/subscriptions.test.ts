@@ -102,6 +102,43 @@ describe('getOrCreateStripeCustomer', () => {
 });
 
 describe('cancelSubscription', () => {
+  test('an already canceled Stripe subscription is a no-op, not a pending cancellation', async () => {
+    mockRegistry.stripeClient.subscriptions.retrieve = async () =>
+      createMockStripeSubscription({ status: 'canceled', cancel_at_period_end: false });
+    let writes = 0;
+    mockRegistry.stripeClient.subscriptions.update = async () => {
+      writes++;
+      throw new Error('A canceled subscription can only update its cancellation_details and metadata.');
+    };
+
+    const result = await cancelSubscription('acc_test_123');
+
+    expect(result.success).toBe(true);
+    expect(result.already_canceled).toBe(true);
+    expect(writes).toBe(0);
+    expect(updateCreditAccountCalls).toEqual([]);
+  });
+
+  test('a cancellation completed during the update is a no-op', async () => {
+    let canceled = false;
+    mockRegistry.stripeClient.subscriptions.retrieve = async () =>
+      createMockStripeSubscription({ status: canceled ? 'canceled' : 'active' });
+    mockRegistry.stripeClient.subscriptions.update = async () => {
+      canceled = true;
+      throw new Error('A canceled subscription can only update its cancellation_details and metadata.');
+    };
+
+    expect(await cancelSubscription('acc_test_123')).toMatchObject({ success: true, already_canceled: true });
+    expect(updateCreditAccountCalls).toEqual([]);
+  });
+
+  test('a failed update on a live subscription still fails without changing local state', async () => {
+    mockRegistry.stripeClient.subscriptions.update = async () => { throw new Error('Stripe unavailable'); };
+
+    await expect(cancelSubscription('acc_test_123')).rejects.toThrow('Stripe unavailable');
+    expect(updateCreditAccountCalls).toEqual([]);
+  });
+
   test('sets cancel_at_period_end', async () => {
     let updateParams: any = null;
     mockRegistry.stripeClient.subscriptions.update = async (id: string, params: any) => {

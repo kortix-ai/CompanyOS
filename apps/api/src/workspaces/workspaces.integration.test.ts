@@ -9,8 +9,8 @@
  * Runs against `TEST_DATABASE_URL`; every row is synthetic, seeded and
  * cleaned here. See `.agents/skills/testing/SKILL.md` "DB suites".
  */
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { accountDeletionRequests, accountMemberships, accounts, creditLedger, projects } from '@kortix/db';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { accountDeletionRequests, accountMemberships, accounts, creditAccounts, creditLedger, projects } from '@kortix/db';
 import { eq, inArray, sql } from 'drizzle-orm';
 
 import { db } from '../shared/db';
@@ -23,6 +23,21 @@ import { shadowMismatchCount } from './shadow';
 import { checkWorkspaceInvariants } from './split/invariants';
 import { accountKeyOfWorkspace, accountKeysOfWorkspaces } from './rows';
 import { getWorkspace, listUserWorkspaceCandidates, workspaceIdOfAccount } from './store';
+
+// Keep the lifecycle and billing service real; only Stripe's external API is fake.
+let stripeStatus = 'active';
+let stripeUpdates: boolean[] = [];
+mock.module('../shared/stripe', () => ({
+  getStripe: () => ({
+    subscriptions: {
+      retrieve: async () => ({ status: stripeStatus, cancel_at: null }),
+      update: async (_id: string, patch: { cancel_at_period_end: boolean }) => {
+        stripeUpdates.push(patch.cancel_at_period_end);
+        return { status: stripeStatus, cancel_at: null };
+      },
+    },
+  }),
+}));
 
 const confirmed = Boolean(
   process.env.TEST_DATABASE_URL &&
@@ -335,6 +350,33 @@ withDb('workspaces identity', () => {
     expect(restored).toMatchObject({ lifecycle: 'active', workspaceId: ONE_PROJECT, projectStatus: 'active', automationsPausedAt: null });
     expect(await i9Seeded()).toBe(0);
   });
+
+  for (const status of ['canceled', 'active']) {
+    test(`close/restore owns only the cancellation it scheduled: Stripe ${status}`, async () => {
+      stripeStatus = status;
+      stripeUpdates = [];
+      await db.insert(creditAccounts).values({
+        accountId: ONE_ACCOUNT,
+        stripeSubscriptionId: 'sub_workspace_lifecycle_synthetic',
+        paymentStatus: 'active',
+      }).onConflictDoUpdate({
+        target: creditAccounts.accountId,
+        set: { stripeSubscriptionId: 'sub_workspace_lifecycle_synthetic', paymentStatus: 'active' },
+      });
+
+      expect((await closeWorkspace({ workspaceId: asWorkspaceId(ONE_PROJECT), actorUserId: OWNER })).mode).toBe('closed');
+      const [request] = await db.select().from(accountDeletionRequests).where(eq(accountDeletionRequests.accountId, ONE_ACCOUNT));
+      expect(request?.reason).toBe(status === 'canceled' ? 'workspace_deleted' : 'workspace_deleted:subscription_cancelled');
+      expect(stripeUpdates).toEqual(status === 'canceled' ? [] : [true]);
+
+      const restored = await restoreWorkspace({ workspaceId: asWorkspaceId(ONE_PROJECT), actorUserId: OWNER });
+      expect(restored.lifecycle).toBe('active');
+      expect(stripeUpdates).toEqual(status === 'canceled' ? [] : [true, false]);
+      const [credit] = await db.select().from(creditAccounts).where(eq(creditAccounts.accountId, ONE_ACCOUNT));
+      expect(credit?.paymentStatus).toBe('active');
+      expect(await i9Seeded()).toBe(0);
+    });
+  }
 
   test('closeWorkspace on a split_pending workspace archives its project row only', async () => {
     expect(await closeWorkspace({ workspaceId: asWorkspaceId(LEGACY_P2), actorUserId: OWNER })).toEqual({ mode: 'archived_project' });

@@ -529,7 +529,9 @@ async function updateCancelation(
   params: Pick<Stripe.SubscriptionUpdateParams, 'cancel_at_period_end' | 'metadata'>,
 ) {
   const stripe = getStripe();
-  const { schedule } = await stripe.subscriptions.retrieve(subscriptionId);
+  const current = await stripe.subscriptions.retrieve(subscriptionId);
+  if (params.cancel_at_period_end && current.status === 'canceled') return current;
+  const { schedule } = current;
   if (schedule) {
     const scheduleId = typeof schedule === 'string' ? schedule : schedule.id;
     await stripe.subscriptionSchedules.release(scheduleId).catch(async (err: unknown) => {
@@ -538,7 +540,17 @@ async function updateCancelation(
       if (latest.schedule) throw err;
     });
   }
-  return stripe.subscriptions.update(subscriptionId, params);
+  try {
+    return await stripe.subscriptions.update(subscriptionId, params);
+  } catch (error) {
+    // Cancellation can finish between the read and update. Only a confirmed
+    // terminal state makes a cancellation a no-op; other failures still throw.
+    if (params.cancel_at_period_end) {
+      const latest = await stripe.subscriptions.retrieve(subscriptionId).catch(() => null);
+      if (latest?.status === 'canceled') return latest;
+    }
+    throw error;
+  }
 }
 
 export async function cancelSubscription(accountId: string, feedback?: string, approvedSubscriptionId?: string) {
@@ -557,6 +569,10 @@ export async function cancelSubscription(accountId: string, feedback?: string, a
     cancel_at_period_end: true,
     metadata: { cancellation_feedback: feedback ?? '' },
   });
+
+  if (subscription.status === 'canceled') {
+    return { success: true, already_canceled: true, cancel_at: subscription.cancel_at, message: 'Subscription is already canceled' };
+  }
 
   // Mirror what the customer.subscription.updated webhook will write, so the
   // account state — and the pending-cancellation control that reads it —

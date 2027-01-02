@@ -15,6 +15,7 @@ const FREE_PRICE = 'price_1RIGvuG6l1KZGqIrw14abxeL';
 let account: Record<string, unknown> | null = null;
 let liveSubscription: Record<string, any> | null = null;
 let updateResult: Record<string, unknown> = {};
+let releaseFailure = false;
 let upcomingLines: Array<{ amount: number; proration: boolean }> = [];
 const upcomingCalls: Array<Record<string, any>> = [];
 const checkouts: Array<Record<string, any>> = [];
@@ -22,12 +23,15 @@ const checkoutOptions: unknown[] = [];
 const updates: Array<{ id: string; params: Record<string, any> }> = [];
 const syncs: Array<Record<string, unknown>> = [];
 const grants: GrantInput[] = [];
+const releases: string[] = [];
 
 mock.module('../../shared/stripe', () => ({
   getStripe: () => ({
+    subscriptionSchedules: { release: async (id: string) => { if (releaseFailure) throw new Error('Stripe unavailable'); releases.push(id); if (liveSubscription) liveSubscription.schedule = null; } },
     subscriptions: {
       retrieve: async () => liveSubscription,
       update: async (id: string, params: Record<string, any>) => {
+        if (liveSubscription?.schedule) throw new Error('schedule must be released before update');
         updates.push({ id, params });
         return { id, ...updateResult };
       },
@@ -114,6 +118,8 @@ beforeEach(() => {
   checkouts.length = 0;
   checkoutOptions.length = 0;
   updates.length = 0;
+  releases.length = 0;
+  releaseFailure = false;
   syncs.length = 0;
   grants.length = 0;
   upcomingLines = [];
@@ -135,6 +141,51 @@ describe('parseMonthlyUsd', () => {
 });
 
 describe('setPlan', () => {
+  for (const [label, amount, billed, inEffect, status] of [
+    ['raise', 200, 100, 100, 'active'],
+    ['cut', 50, 100, 100, 'active'],
+    ['keep', 100, 50, 100, 'active'],
+    ['raise after cut', 200, 50, 100, 'active'],
+    ['trial conversion', 200, 100, 100, 'trialing'],
+  ] as const) {
+    test(`${label} releases a legacy schedule before changing items`, async () => {
+      account = { accountId: 'acct-1', tier: 'credits', stripeSubscriptionId: 'sub_live', planMonthlyUsd: String(inEffect), ...(billed !== inEffect ? { scheduledMonthlyUsd: String(billed) } : {}) };
+      liveSubscription = { ...sub([{ price: CREDITS_PRICE, quantity: billed * 100 }], status), schedule: 'sub_sched_legacy' };
+      updateResult = { pending_update: { expires_at: 1 } };
+
+      await setPlan({ ...base, monthlyUsd: amount });
+
+      expect(releases).toEqual(['sub_sched_legacy']);
+      expect(updates.length).toBeGreaterThan(0);
+      expect(updates.at(-1)?.params.items).toEqual([{ id: 'si_0', quantity: amount * 100 }]);
+    });
+  }
+
+  test('an expanded schedule is released by ID', async () => {
+    account = { tier: 'credits', stripeSubscriptionId: 'sub_live' };
+    liveSubscription = { ...sub([{ price: CREDITS_PRICE, quantity: 10_000 }]), schedule: { id: 'sub_sched_expanded' } };
+    await setPlan({ ...base, monthlyUsd: 50 });
+    expect(releases).toEqual(['sub_sched_expanded']);
+  });
+
+  test('a failed release leaves items and local state unchanged', async () => {
+    account = { tier: 'credits', stripeSubscriptionId: 'sub_live' };
+    liveSubscription = { ...sub([{ price: CREDITS_PRICE, quantity: 10_000 }]), schedule: 'sub_sched_legacy' };
+    releaseFailure = true;
+    await expect(setPlan({ ...base, monthlyUsd: 200 })).rejects.toThrow('Stripe unavailable');
+    expect(updates).toEqual([]);
+    expect(syncs).toEqual([]);
+    expect(grants).toEqual([]);
+  });
+
+  test('an unchanged pick does not release a schedule', async () => {
+    account = { tier: 'credits', stripeSubscriptionId: 'sub_live' };
+    liveSubscription = { ...sub([{ price: CREDITS_PRICE, quantity: 10_000 }]), schedule: 'sub_sched_legacy' };
+    expect((await setPlan({ ...base, monthlyUsd: 100 })).status).toBe('unchanged');
+    expect(releases).toEqual([]);
+    expect(updates).toEqual([]);
+  });
+
   test('a free account goes to hosted Checkout with credits × quantity and the free sub as previous', async () => {
     const result = await setPlan({ ...base, monthlyUsd: 100 });
 

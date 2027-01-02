@@ -683,3 +683,7 @@ person does not serve, the read refuses with 409 `no_workspace` and reads nothin
 Named workspace requests retain membership authorization.
 This read performs no billing writes and never grants credits. Deployment does
 not unhold production dogfood: its prerequisite must be validated separately.
+
+A plan pick that writes subscription items releases any remaining Stripe subscription
+schedule from the retired downgrade control first. The picked plan replaces that
+scheduled change; unchanged picks and pending trial payment retries keep it.

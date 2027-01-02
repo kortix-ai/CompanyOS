@@ -68,21 +68,18 @@ if (import.meta.main) {
   // prints credentials.
   console.log(`[email] ${describeEmailChain()}`);
 
-  ensureSchema()
-    .then(async () => {
-      markSchemaReady();
-      // Role permissions are rows (kortix.role_permissions), so the
-      // boot-time system-role seed + membership-policy backfill from V1
-      // are no longer needed. Permissions resolve directly from
-      // account_members.account_role and project_members.project_role.
-      // Ready once boot ends, failed or not: a failed step serves as before.
-      await bootServices('api').finally(markServicesBooted);
-    })
-    .catch(async (err) => {
+  void (async () => {
+    await ensureSchema().catch((err) => {
       console.error('[startup] ensureSchema failed, starting services anyway:', err);
-      markSchemaReady();
-      await bootServices('api').finally(markServicesBooted);
     });
+    markSchemaReady();
+    // Role permissions are rows (kortix.role_permissions), so the
+    // boot-time system-role seed + membership-policy backfill from V1
+    // are no longer needed. Permissions resolve directly from
+    // account_members.account_role and project_members.project_role.
+    await bootServices('api');
+    markServicesBooted();
+  })();
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));

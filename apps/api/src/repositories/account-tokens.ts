@@ -944,7 +944,19 @@ async function validateAccountTokenMatching(
           where lease.session_id = ${qualifiedColumn(accountTokens.sessionId)}
             and lease.account_id = ${qualifiedColumn(accountTokens.accountId)}
             and (${qualifiedColumn(accountTokens.projectId)} is null or lease.project_id = ${qualifiedColumn(accountTokens.projectId)})
-            and lease.status in ('provisioning', 'active')
+            and (lease.status in ('provisioning', 'active') or (
+              -- The provider boots the daemon before wake finalization marks the row active.
+              -- Honor only the control plane's bounded claim, never an arbitrary parked box.
+              lease.status = 'stopped'
+              and coalesce(lease.metadata->>'runtimeWakeId', '') <> ''
+              and lease.metadata->>'runtimeWakeCleanupId' is null
+              and lease.metadata->>'runtimeWakeStartedAt' ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'
+              and lease.metadata->>'runtimeWakeLeaseExpiresAt' ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'
+              and lease.metadata->>'runtimeWakeStartedAt' <= to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+              and lease.metadata->>'runtimeWakeStartedAt' > to_char((now() - interval '12 minutes') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+              and lease.metadata->>'runtimeWakeLeaseExpiresAt' > to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+              and lease.metadata->>'runtimeWakeLeaseExpiresAt' <= to_char((now() + interval '4 minutes') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+            ))
         )`,
       })
       .from(accountTokens)
@@ -1033,8 +1045,8 @@ async function validateAccountTokenMatching(
     }
 
     // A session credential is authority for one live sandbox, not a durable
-    // project PAT. Refuse it whenever that sandbox is not provisioning or
-    // active. This closes the stopped/deleted-session replay window without
+    // project PAT. Require provisioning, active, or a bounded control-plane
+    // wake claim. This closes the stopped/deleted-session replay window without
     // affecting human CLI tokens, and permits the daemon's boot callbacks.
     if (row.sessionId && !options.skipSessionLease) {
       if (!row.liveLease)

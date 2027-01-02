@@ -15,7 +15,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadConfig } from '@/harness/harness'
+import { loadConfig, type HarnessService } from '@/harness/harness'
+import { runPi } from '@/harness/pi/boot'
+import { startRuntimeTruthTicker } from '@/services/runtime-assets/runtime-truth'
+import { resetInitialTurnClaimForTests } from '@/harness/shared/turn-relay'
 import { sessionLogEventBus, resetKortixEventBusForTests } from '@/services/event-bus/kortix-event-bus'
 import { buildDaemonApp } from '@/app/server'
 import { requirePiConfig } from '@/harness/pi/config'
@@ -27,6 +30,7 @@ import { signTestUserContext } from './helpers/daemon-test-app'
 import { readHostHealth } from '@/harness/shared/host-health'
 import { sanitizeRuntimeEvent } from '@/harness/shared/audit-relay'
 import { AGENT_ENV_SH } from '@/harness/shared/agent-env-file'
+import * as agentEnvFile from '@/harness/shared/agent-env-file'
 import { logger } from '@/lib/log/logger'
 import { Hono } from 'hono'
 import type { Config } from '@/lib/config/config'
@@ -5674,6 +5678,109 @@ describe('pi session-log export (P2.5)', () => {
     const restarted = await boot({ workspace, script: [], catalog: imageCatalog })
     const again = piSessionLog(restarted.service.runtime()!.sessionLogSnapshot()!)
     expect(again.hashes).toEqual(hashes)
+  })
+})
+
+describe('pi failed boot recovery', () => {
+  test('gateway repair completes an exhausted boot, including readiness and the session journal', async () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'pi-boot-repair-'))
+    const dump = join(workspace, 'journal')
+    const shellEnv = join(workspace, 'agent-env.sh')
+    const hostEnvStandIn = join(workspace, 'host-agent-env.sh')
+    const sentinel = 'export TEST_HOST_ENV=unchanged\n'
+    writeFileSync(hostEnvStandIn, sentinel)
+    const writeAgentEnvFile = agentEnvFile.writeAgentEnvFile
+    // Redirect a missing override to a harmless host-file stand-in, never the live shell settings.
+    const envWriter = spyOn(agentEnvFile, 'writeAgentEnvFile').mockImplementation((store, opts = {}) =>
+      writeAgentEnvFile(store, { ...opts, sh: opts.sh ?? hostEnvStandIn }))
+    const api = Bun.serve({ port: 0, fetch(request) {
+      if (new URL(request.url).pathname.endsWith('/config-release')) return Response.json(FEATURE_DISABLED.json, { status: FEATURE_DISABLED.status })
+      if (new URL(request.url).pathname.endsWith('/log/manifest')) return new Response(null, { status: 404 })
+      return Response.json({})
+    } })
+    const env = { ...rigEnv(workspace), KORTIX_API_URL: `http://127.0.0.1:${api.port}/v1`, KORTIX_LLM_BASE_URL: '', KORTIX_LLM_PROXY_DISABLE: '1', KORTIX_RUNTIME_STATE_DIR: join(workspace, 'host-state'), KORTIX_SESSION_LOG_DUMP_DIR: dump, KORTIX_BOOTSTRAP_RUNTIME_SESSION: '1' }
+    const previous = new Map(Object.keys(env).map((key) => [key, process.env[key]]))
+    Object.assign(process.env, env)
+    resetInitialTurnClaimForTests()
+    resetSessionLogJournalForTests()
+    gateway.script([{ text: 'boot recovered' }])
+    gateway.catalog(TEST_CATALOG)
+    const cfg = requirePiConfig(loadConfig(env))
+    const state: PiBootState = { timeline: [], initialRuntimeSessionRequired: true }
+    let service: HarnessService | undefined
+    let app: ReturnType<typeof buildDaemonApp> | undefined
+    const sleep = spyOn(Bun, 'sleep').mockImplementation((async () => {}) as typeof Bun.sleep)
+    try {
+      await runPi({ cfg, bootTime: Date.now(), bootState: state, bootMark: (label) => state.timeline.push({ label, atMs: 0 }), serve(harness, projectEnv) {
+        service = harness
+        app = buildDaemonApp(cfg, harness, Date.now(), state, projectEnv, null, undefined, shellEnv)
+        return { server: { port: 0, stop: async () => {}, reload: () => {} }, shutdown: () => {} }
+      } })
+      sleep.mockRestore()
+      expect(state.runtimeStartError).toContain('pi harness needs KORTIX_LLM_BASE_URL')
+      expect(state.initialRuntimeSessionId).toBeUndefined()
+      // Boot writes its own shell snapshot; only the HTTP pushes must preserve the host snapshot.
+      writeFileSync(hostEnvStandIn, sentinel)
+      const push = () => app!.request('/kortix/env', { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: 'repair', env: {}, refreshModels: true, llmGatewayEnabled: true, llmGatewayBaseUrl: gateway.baseUrl }) })
+      expect((await push()).status).toBe(200)
+      expect(state.runtimeStartError).toBeNull()
+      expect(state.initialRuntimeSessionId).toEqual(expect.any(String))
+      expect(await service!.proxy.readiness({ cfg, bootState: state })).toEqual({ ready: true })
+      expect(state.timeline.filter((mark) => mark.label === 'runtime-ready')).toHaveLength(1)
+      expect((await push()).status).toBe(200)
+      expect(state.timeline.filter((mark) => mark.label === 'runtime-ready')).toHaveLength(1)
+      const ctx = signTestUserContext({ userId: 'u1', sandboxId: 's1', sandboxRole: 'owner' }, TOKEN)
+      expect((await app!.request(`/session/${state.initialRuntimeSessionId}/prompt_async`, { method: 'POST', headers: { 'X-Kortix-User-Context': ctx, 'Content-Type': 'application/json' }, body: JSON.stringify({ parts: [{ type: 'text', text: 'hi' }] }) })).status).toBe(204)
+      await waitFor(() => existsSync(dump) && readdirSync(dump).some((name) => readFileSync(join(dump, name), 'utf8').includes('boot recovered')))
+      expect(await flushSessionLogJournal()).toBe(true)
+      expect(existsSync(shellEnv)).toBe(true)
+      expect(readFileSync(hostEnvStandIn, 'utf8') === sentinel).toBe(true)
+    } finally {
+      envWriter.mockRestore()
+      sleep.mockRestore()
+      await service?.lifecycle.stop()
+      resetSessionLogJournalForTests()
+      resetInitialTurnClaimForTests()
+      startRuntimeTruthTicker()()
+      api.stop(true)
+      for (const [key, value] of previous) { if (value === undefined) delete process.env[key]; else process.env[key] = value }
+      rmSync(workspace, { recursive: true, force: true })
+    }
+  }, 20_000)
+
+  test('an authenticated gateway env push starts a failed runtime without replacing a healthy one', async () => {
+    const r = await boot({ script: [{ text: 'recovered' }], start: false, env: { KORTIX_LLM_BASE_URL: '' } })
+    await expect(r.service.lifecycle.start()).rejects.toThrow('pi harness needs KORTIX_LLM_BASE_URL')
+    expect(r.service.runtime()).toBeNull()
+    const previous = { token: process.env.KORTIX_TOKEN, base: process.env.KORTIX_LLM_BASE_URL }
+    delete process.env.KORTIX_TOKEN
+    delete process.env.KORTIX_LLM_BASE_URL
+    const cfg = requirePiConfig(loadConfig(r.env))
+    delete r.env.KORTIX_TOKEN
+    const control = r.service.control.bind({ cfg, projectEnv: createProjectEnvStore({}), agentEnvFile: join(r.workspace, 'agent-env.sh') })
+    const app = new Hono().route('/kortix/env', createEnvRouter(cfg, control))
+    const push = (token: string) => app.request('/kortix/env', {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: 'repair', env: {}, refreshModels: true, llmGatewayEnabled: true, llmGatewayBaseUrl: gateway.baseUrl }),
+    })
+    try {
+      expect((await push('wrong')).status).toBe(401)
+      expect(r.service.runtime()).toBeNull()
+      expect((await push(TOKEN)).status).toBe(200)
+      expect(r.service.runtime()?.getState()).toBe('ok')
+      const runtime = r.service.runtime()!
+      expect((await push(TOKEN)).status).toBe(200)
+      expect(r.service.runtime()).toBe(runtime)
+      expect((await r.user(`/session/${runtime.rootId}/prompt_async`, {
+        method: 'POST', body: JSON.stringify({ parts: [{ type: 'text', text: 'hi' }] }),
+      })).status).toBe(204)
+      await waitFor(() => !runtime.busy())
+    } finally {
+      for (const [name, value] of [['KORTIX_TOKEN', previous.token], ['KORTIX_LLM_BASE_URL', previous.base]]) {
+        if (value === undefined) delete process.env[name!]
+        else process.env[name!] = value
+      }
+    }
   })
 })
 

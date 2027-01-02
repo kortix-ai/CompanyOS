@@ -40,6 +40,7 @@ export function createPiHarnessService(
   cfg: PiConfig,
   projectEnv?: ProjectEnvStore,
   options: HarnessStartupOptions & {
+    onRuntimeRecovered?: () => Promise<void>
     hooks?: PiRuntimeHooks
     sessionId?: string
     env?: NodeJS.ProcessEnv
@@ -133,7 +134,12 @@ export function createPiHarnessService(
       },
       forward: (input) => surface.handle(input),
     },
-    control: createPiControlService(live, releases, () => pushProjection('kortix-env-applied'), () => tree?.settled),
+    control: createPiControlService(live, releases, () => pushProjection('kortix-env-applied'), () => tree?.settled, undefined, env, async () => {
+      if (!runtime.lastStartError?.startsWith('pi harness needs ')) return
+      await runtime.start()
+      started = true
+      await options.onRuntimeRecovered?.()
+    }),
     diagnostics: createPiDiagnosticsService(live, () => runtime.lastStartError, releases),
     queries: createPiQueryService(live),
     turns: createPiTurnService(live),

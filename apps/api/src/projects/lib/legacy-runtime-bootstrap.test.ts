@@ -938,3 +938,18 @@ describe('bootstrapLegacyRuntime — dead daemon on a running box', () => {
     expect(parseToolReliefReport('bash: timeout\n')).toBeNull();
   });
 });
+
+describe('legacy relaunch gateway inheritance', () => {
+  test('the replacement process inherits recovered gateway settings without evaluating them', async () => {
+    const script = renderLegacyBootstrapScript({ relaunch: 'pt-app' });
+    const start = script.indexOf('API=$(readenv KORTIX_API_URL)');
+    const end = script.indexOf('# What this run authenticates', start);
+    const token = 'session-token-$(false)';
+    const base = 'https://gateway.invalid/v1/llm';
+    const child = Bun.spawn(['bash', '-c', `readenv() { case "$1" in KORTIX_API_URL) printf https://api.invalid;; KORTIX_TOKEN) printf '%s' "$RECOVER_TOKEN";; KORTIX_LLM_BASE_URL) printf '%s' "$RECOVER_BASE";; esac; }\n${script.slice(start, end)}\nbash -c 'printf "%s\\n%s" "$KORTIX_TOKEN" "$KORTIX_LLM_BASE_URL"'`], {
+      env: { PATH: process.env.PATH, RECOVER_TOKEN: token, RECOVER_BASE: base }, stdout: 'pipe', stderr: 'pipe',
+    });
+    expect(await new Response(child.stdout).text()).toBe(`${token}\n${base}`);
+    expect(await child.exited).toBe(0);
+  });
+});

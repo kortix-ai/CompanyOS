@@ -200,7 +200,7 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
   )
   // Read after the release: its answer can start the tree.
   const treePrepared = () => tree?.prepared ?? (cfg.projectId && sessionId ? dropCopiedTree(folder, cfg.projectId, sessionId) : Promise.resolve())
-  const harness: PiHarnessService = createPiHarnessService(cfg, projectEnv, { onStartupMark: bootMark, hooks, sessionId, tree })
+  const harness: PiHarnessService = createPiHarnessService(cfg, projectEnv, { onStartupMark: bootMark, hooks, sessionId, tree, onRuntimeRecovered: () => completeBoot() })
   const { shutdown } = serve(harness, projectEnv)
   configureRuntimeConvergence({
     assets: harness.assets,
@@ -251,91 +251,101 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
   preloadPiRuntimeModules()
   await configReady
 
-  const logBoot = await sessionLog
-  if (logBoot instanceof Error) {
-    bootState.initialRuntimeSessionError = `session log restore failed: ${logBoot.message}`
+  const restoredLog = await sessionLog
+  if (restoredLog instanceof Error) {
+    bootState.initialRuntimeSessionError = `session log restore failed: ${restoredLog.message}`
     logger.error('[boot] session log restore failed; the session does not start', { err: bootState.initialRuntimeSessionError })
     return
   }
+  const logBoot = restoredLog
   await Promise.all([gitReady, treePrepared()])
+  let completion: Promise<void> | undefined
+  function completeBoot(): Promise<void> {
+    return completion ??= finishBoot()
+  }
   if (!(await startRuntimeAtBoot(harness.lifecycle, bootState))) return
-  const runtime = harness.runtime()!
-  // A restore at boot means this box did not hold the conversation: on a volume session that is a new
-  // computer, so the model hears that programs from before are not running (TEMPORARY_COMPUTER).
-  if (cfg.workspaceVolume && logBoot && logBoot.cursors.length > 0) runtime.markNewComputer()
-  logger.info('[boot] proxy up; pi runtime ready', { servicePort: cfg.servicePort, rootId: runtime.rootId })
-  convergeAfterReady(harness)
-  // The reconcile floor: every 60 s the box re-checks its release and its
-  // runtime assets, so no failure is permanent. pi has no model catalog to converge.
-  configureRuntimeTruth({
-    reconcileAssets: assetsGate.request,
-    readConfigRelease: () => harness.releases.report(),
-    reconcileConfigRelease: async () => {
-      await harness.releases.converge(harness.runtime()).catch((err) => {
-        if (!(err instanceof ConvergeBusyError)) logger.warn('[runtime-truth] config-release tick failed', { err: String(err) })
-      })
-    },
-  })
-  startRuntimeTruthTicker()
-  // The gate's clock runs from ready on every path below, the early returns included.
-  assetsGate.start()
+  await completeBoot()
 
-  // Everything below runs in the project: hooks, the first turn.
-  const configRoot = harness.releases.projectRoot()
-  const startCommands = () => {
-    // With the workspace's files in the folder, its `kortix.yaml` can hold unsaved edits: the command comes from the release or not at all.
-    if (configRoot || !tree?.active()) runSandboxOnBoot(cfg, undefined, configRoot)
-    if (workspaceSetup) void runWorkspaceSetup(workspaceSetup, { workspace: folder, repoUrl: cfg.repoUrl, branch: cfg.branchName, baseRef: cfg.defaultBranch })
-  }
-  // The agent's `workspace: { repos, setup }` and the boot command: detached, so they never hold readiness or
-  // the first turn. They work on the workspace's files, so they start once those landed, or after a while without.
-  if (tree?.active()) void Promise.race([tree.settled, Bun.sleep(TREE_SETTLE_WAIT_MS)]).then(startCommands)
-  else startCommands()
+  async function finishBoot(): Promise<void> {
+    bootState.runtimeStartError = null
+    const runtime = harness.runtime()!
+    // A restore at boot means this box did not hold the conversation: on a volume session that is a new
+    // computer, so the model hears that programs from before are not running (TEMPORARY_COMPUTER).
+    if (cfg.workspaceVolume && logBoot && logBoot.cursors.length > 0) runtime.markNewComputer()
+    logger.info('[boot] proxy up; pi runtime ready', { servicePort: cfg.servicePort, rootId: runtime.rootId })
+    convergeAfterReady(harness)
+    // The reconcile floor: every 60 s the box re-checks its release and its
+    // runtime assets, so no failure is permanent. pi has no model catalog to converge.
+    configureRuntimeTruth({
+      reconcileAssets: assetsGate.request,
+      readConfigRelease: () => harness.releases.report(),
+      reconcileConfigRelease: async () => {
+        await harness.releases.converge(harness.runtime()).catch((err) => {
+          if (!(err instanceof ConvergeBusyError)) logger.warn('[runtime-truth] config-release tick failed', { err: String(err) })
+        })
+      },
+    })
+    startRuntimeTruthTicker()
+    // The gate's clock runs from ready on every path below, the early returns included.
+    assetsGate.start()
 
-  if (!sessionId) {
-    // A builder boot with no session (image warm-up): nothing to claim or pin.
-    logger.info('[boot] no session bound to this box; pi idle', { timeline: bootState.timeline })
-    return
-  }
+    // Everything below runs in the project: hooks, the first turn.
+    const configRoot = harness.releases.projectRoot()
+    const startCommands = () => {
+      // With the workspace's files in the folder, its `kortix.yaml` can hold unsaved edits: the command comes from the release or not at all.
+      if (configRoot || !tree?.active()) runSandboxOnBoot(cfg, undefined, configRoot)
+      if (workspaceSetup) void runWorkspaceSetup(workspaceSetup, { workspace: folder, repoUrl: cfg.repoUrl, branch: cfg.branchName, baseRef: cfg.defaultBranch })
+    }
+    // The agent's `workspace: { repos, setup }` and the boot command: detached, so they never hold readiness or
+    // the first turn. They work on the workspace's files, so they start once those landed, or after a while without.
+    if (tree?.active()) void Promise.race([tree.settled, Bun.sleep(TREE_SETTLE_WAIT_MS)]).then(startCommands)
+    else startCommands()
 
-  // ── The session log (P2.5, P6.4) ────────────────────────────────────────
-  // Before the first turn, so its turn end flushes it, at the generation and
-  // with the cursors the boot reconcile returned. pi's export is safe mid-turn
-  // (an open reply is `streaming`), so a box that dies mid-turn loses at most 5 s.
-  if (logBoot && startSessionLogJournal(createPiSessionLogPort(() => harness.runtime()?.sessionLogSnapshot() ?? null, undefined, (thread, message) => harness.runtime()?.sessionLogLive(thread, message) ?? null), { ...logBoot, midTurnMs: JOURNAL_MID_TURN_MS })) {
-    logger.info('[session-log] journal started', { harness: 'pi', generation: logBoot.generation, restored: logBoot.cursors.length > 0, dumpDir: process.env.KORTIX_SESSION_LOG_DUMP_DIR?.trim() || null })
-  }
-
-  // ── The session's root and its first turn ───────────────────────────────
-  // One deterministic root per session: nothing to create, nothing to list.
-  void relayRuntimeSession(runtime.rootId)
-  const claim = await claimPromise
-  if (claim?.prompt) {
-    try {
-      const admitted = runtime.admit(initialPromptInput(claim))
-      bootMark('initial-prompt-delivered')
-      // Published AFTER admission: the control plane must never promote a
-      // `delivering` record for a turn the runtime has not accepted.
-      bootState.initialRuntimeSessionId = runtime.rootId
-      void relayTurnAccepted(runtime.rootId, admitted.messageId, claim.turnToken)
-        .then(() => bootMark('initial-turn-accepted'))
-        .catch((err) => logger.warn('[boot] initial turn acceptance relay failed', { err: (err as Error).message }))
-    } catch (err) {
-      bootState.initialRuntimeSessionError = err instanceof Error ? err.message : String(err)
-      logger.error('[boot] initial prompt admission failed', { err: bootState.initialRuntimeSessionError })
+    if (!sessionId) {
+      // A builder boot with no session (image warm-up): nothing to claim or pin.
+      logger.info('[boot] no session bound to this box; pi idle', { timeline: bootState.timeline })
       return
     }
-  } else {
-    bootState.initialRuntimeSessionId = runtime.rootId
+
+    // ── The session log (P2.5, P6.4) ────────────────────────────────────────
+    // Before the first turn, so its turn end flushes it, at the generation and
+    // with the cursors the boot reconcile returned. pi's export is safe mid-turn
+    // (an open reply is `streaming`), so a box that dies mid-turn loses at most 5 s.
+    if (logBoot && startSessionLogJournal(createPiSessionLogPort(() => harness.runtime()?.sessionLogSnapshot() ?? null, undefined, (thread, message) => harness.runtime()?.sessionLogLive(thread, message) ?? null), { ...logBoot, midTurnMs: JOURNAL_MID_TURN_MS })) {
+      logger.info('[session-log] journal started', { harness: 'pi', generation: logBoot.generation, restored: logBoot.cursors.length > 0, dumpDir: process.env.KORTIX_SESSION_LOG_DUMP_DIR?.trim() || null })
+    }
+
+    // ── The session's root and its first turn ───────────────────────────────
+    // One deterministic root per session: nothing to create, nothing to list.
+    void relayRuntimeSession(runtime.rootId)
+    const claim = await claimPromise
+    if (claim?.prompt) {
+      try {
+        const admitted = runtime.admit(initialPromptInput(claim))
+        bootMark('initial-prompt-delivered')
+        // Published AFTER admission: the control plane must never promote a
+        // `delivering` record for a turn the runtime has not accepted.
+        bootState.initialRuntimeSessionId = runtime.rootId
+        void relayTurnAccepted(runtime.rootId, admitted.messageId, claim.turnToken)
+          .then(() => bootMark('initial-turn-accepted'))
+          .catch((err) => logger.warn('[boot] initial turn acceptance relay failed', { err: (err as Error).message }))
+      } catch (err) {
+        bootState.initialRuntimeSessionError = err instanceof Error ? err.message : String(err)
+        logger.error('[boot] initial prompt admission failed', { err: bootState.initialRuntimeSessionError })
+        return
+      }
+    } else {
+      bootState.initialRuntimeSessionId = runtime.rootId
+    }
+    bootMark('runtime-ready')
+    logger.info('[boot] pi session ready', { rootId: runtime.rootId, timeline: bootState.timeline })
+    // Before the boot relay: the API binds the session credential to this box's
+    // address of each IP family (egress-pin-relay.ts).
+    pinEgressFamilies()
+    relayBootTimelineToApi(bootState.timeline)
+    scheduleRuntimeProjectionPush('boot')
+    assetsGate.request()
   }
-  bootMark('runtime-ready')
-  logger.info('[boot] pi session ready', { rootId: runtime.rootId, timeline: bootState.timeline })
-  // Before the boot relay: the API binds the session credential to this box's
-  // address of each IP family (egress-pin-relay.ts).
-  pinEgressFamilies()
-  relayBootTimelineToApi(bootState.timeline)
-  scheduleRuntimeProjectionPush('boot')
-  assetsGate.request()
 }
 
 /**

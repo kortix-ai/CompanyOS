@@ -29,35 +29,35 @@ const RUNTIME_ENV_NAMES = new Set([
   'KORTIX_SECRET_CAPABILITIES',
 ])
 
-function setRuntimeEnv(next: Record<string, string | null>): { changed: boolean; names: string[] } {
+function setRuntimeEnv(next: Record<string, string | null>, env: NodeJS.ProcessEnv): { changed: boolean; names: string[] } {
   const changed: string[] = []
   for (const [rawName, value] of Object.entries(next)) {
     const name = rawName.trim().toUpperCase()
     if (!RUNTIME_ENV_NAMES.has(name)) continue
     if (name === COMPILED_AGENT_CONFIG_ENV) {
       // Compared and stored in whichever form fits: every child the daemon spawns inherits this env.
-      if (compiledAgentConfigFromEnv(process.env) !== (value ?? undefined)) {
-        setCompiledAgentConfigEnv(process.env, value)
+      if (compiledAgentConfigFromEnv(env) !== (value ?? undefined)) {
+        setCompiledAgentConfigEnv(env, value)
         changed.push(name)
       }
       continue
     }
     if (value === null) {
-      if (process.env[name] !== undefined) {
-        delete process.env[name]
+      if (env[name] !== undefined) {
+        delete env[name]
         changed.push(name)
       }
       continue
     }
-    if (process.env[name] !== value) {
-      process.env[name] = value
+    if (env[name] !== value) {
+      env[name] = value
       changed.push(name)
     }
   }
   return { changed: changed.length > 0, names: changed.sort() }
 }
 
-function applyRuntimeEnv(input: unknown, releaseOwned: boolean): { changed: boolean; names: string[] } {
+function applyRuntimeEnv(input: unknown, releaseOwned: boolean, env: NodeJS.ProcessEnv): { changed: boolean; names: string[] } {
   if (input === undefined) return { changed: false, names: [] }
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('runtimeEnv must be an object')
   const next: Record<string, string | null> = {}
@@ -68,10 +68,10 @@ function applyRuntimeEnv(input: unknown, releaseOwned: boolean): { changed: bool
     }
     if (value === null || typeof value === 'string') next[name] = value
   }
-  return setRuntimeEnv(next)
+  return setRuntimeEnv(next, env)
 }
 
-function applyLlmGatewayMode(enabled: unknown, baseUrl: unknown): { changed: boolean; names: string[] } {
+function applyLlmGatewayMode(enabled: unknown, baseUrl: unknown, env: NodeJS.ProcessEnv, sandboxToken: string | undefined): { changed: boolean; names: string[] } {
   if (enabled === undefined) return { changed: false, names: [] }
   if (typeof enabled !== 'boolean') throw new Error('llmGatewayEnabled must be a boolean')
   // The gateway is the only model path; an older API can still send `false`.
@@ -80,14 +80,15 @@ function applyLlmGatewayMode(enabled: unknown, baseUrl: unknown): { changed: boo
     return { changed: false, names: [] }
   }
   if (typeof baseUrl !== 'string' || !baseUrl.trim()) throw new Error('llmGatewayBaseUrl is required when llmGatewayEnabled is true')
-  const token = process.env.KORTIX_TOKEN
+  const token = env.KORTIX_TOKEN || sandboxToken
   if (!token) throw new Error('KORTIX_TOKEN is unavailable; cannot enable LLM gateway in this running sandbox')
+  env.KORTIX_TOKEN = token
   const proxyUrl = llmProxyBaseUrl()
-  if (proxyUrl && process.env.KORTIX_LLM_PROXY_DISABLE !== '1') {
+  if (proxyUrl && env.KORTIX_LLM_PROXY_DISABLE !== '1') {
     setLlmProxyToken(token, baseUrl)
-    return setRuntimeEnv({ KORTIX_LLM_BASE_URL: baseUrl, KORTIX_LLM_PROXY_URL: proxyUrl })
+    return setRuntimeEnv({ KORTIX_LLM_BASE_URL: baseUrl, KORTIX_LLM_PROXY_URL: proxyUrl }, env)
   }
-  return setRuntimeEnv({ KORTIX_LLM_BASE_URL: baseUrl })
+  return setRuntimeEnv({ KORTIX_LLM_BASE_URL: baseUrl }, env)
 }
 
 /** How long the answer to a convergence waits for the workspace's files. */
@@ -100,6 +101,8 @@ export function createPiControlService(
   /** Resolves when the workspace's files landed in this box, or it has none to lay out. */
   treeSettled: () => Promise<void> | undefined = () => undefined,
   treeWaitMs = TREE_WAIT_MS,
+  env: NodeJS.ProcessEnv = process.env,
+  recover?: () => Promise<void>,
 ): HarnessControlService {
   return {
     convergenceInFlight: () => releases.inFlight(),
@@ -109,9 +112,9 @@ export function createPiControlService(
         async applyEnvironment(body: HarnessEnvironmentInput) {
           if (!projectEnv) throw new Error('project env store is unavailable')
           const result = projectEnv.apply({ revision: body.revision, env: body.env as Record<string, unknown>, names: body.names })
-          reconcileProjectEnv(process.env, projectEnv)
-          const runtimeEnv = applyRuntimeEnv(body.runtimeEnv, releases.governanceOwned())
-          const gatewayEnv = applyLlmGatewayMode(body.llmGatewayEnabled, body.llmGatewayBaseUrl)
+          reconcileProjectEnv(env, projectEnv)
+          const runtimeEnv = applyRuntimeEnv(body.runtimeEnv, releases.governanceOwned(), env)
+          const gatewayEnv = applyLlmGatewayMode(body.llmGatewayEnabled, body.llmGatewayBaseUrl, env, cfg.sandboxToken)
           const runtimeEnvChanged = runtimeEnv.changed || gatewayEnv.changed
           const runtimeEnvNames = [...new Set([...runtimeEnv.names, ...gatewayEnv.names])].sort()
           const egressShim = await syncEgressShim().catch((err) => {
@@ -122,6 +125,7 @@ export function createPiControlService(
           if (!agentEnvWritten) throw new Error('failed to write live agent env file')
 
           let reload: 'disposed' | null = null
+          if (!runtime() && body.refreshModels === true && recover) await recover()
           const rt = runtime()
           if (rt && body.refreshModels === true && (result.changed || runtimeEnvChanged)) {
             // In place: pi reads its model, agent config and gateway target

@@ -22,7 +22,6 @@ import { getServerPublicEnv } from '@/lib/public-env-server';
 import { createClient } from '@/lib/supabase/server';
 import { decodeSignupSource, SIGNUP_SOURCE_KEY } from '@kortix/shared/signup-source';
 import { ACTIVE_INSTANCE_COOKIE, fetchAccountStateWithToken } from '@kortix/sdk';
-import type { EmailOtpType } from '@supabase/supabase-js';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
@@ -65,7 +64,11 @@ export async function GET(request: NextRequest) {
       { headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } },
     );
   }
-  return handleCallback(request, searchParams, 307);
+  const code = searchParams.get('code');
+  return handleCallback(request, searchParams, 307, async (supabase) => {
+    if (!code) return null;
+    return supabase.auth.exchangeCodeForSession(code);
+  });
 }
 
 /**
@@ -83,8 +86,15 @@ export async function POST(request: NextRequest) {
   // Only the token hash is spendable by POST: an OAuth code, a desktop or a
   // mobile bounce always arrives by GET.
   for (const key of ['code', 'token', 'desktop', 'mobile_callback', 'error']) searchParams.delete(key);
-  if (!searchParams.get('token_hash')) return NextResponse.redirect(`${baseUrl}/auth?error=missing_token`, 303);
-  return handleCallback(request, searchParams, 303);
+  const tokenHash = searchParams.get('token_hash');
+  if (!tokenHash) return NextResponse.redirect(`${baseUrl}/auth?error=missing_token`, 303);
+  const type = searchParams.get('type');
+  if (!isEmailLinkType(type)) return NextResponse.redirect(`${baseUrl}/auth?error=invalid_otp_type`, 303);
+  return handleCallback(
+    request, searchParams, 303,
+    (supabase) => supabase.auth.verifyOtp({ token_hash: tokenHash, type }),
+    type === 'recovery',
+  );
 }
 
 /** True for an expired, used or invalid link: a known code, or a message that says so. */
@@ -120,12 +130,19 @@ async function billingDestination(backendUrl: string, accessToken: string): Prom
   return null;
 }
 
-async function handleCallback(request: NextRequest, searchParams: URLSearchParams, redirectStatus: 303 | 307) {
+type AuthClient = Awaited<ReturnType<typeof createClient>>;
+type ExchangeResult = Awaited<ReturnType<AuthClient['auth']['verifyOtp'] | AuthClient['auth']['exchangeCodeForSession']>>;
+
+async function handleCallback(
+  request: NextRequest,
+  searchParams: URLSearchParams,
+  redirectStatus: 303 | 307,
+  exchangeCredential: (supabase: AuthClient) => Promise<ExchangeResult | null>,
+  isRecovery = false,
+) {
   const redirect = (url: string | URL) => NextResponse.redirect(url, redirectStatus);
   const bounce = (html: string) => new NextResponse(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
   const code = searchParams.get('code');
-  const token = searchParams.get('token_hash') || searchParams.get('token');
-  const type = searchParams.get('type'); // signup, recovery, etc.
   const next = sanitizeAuthReturnUrl(searchParams.get('returnUrl') || searchParams.get('redirect'));
   const termsAccepted = searchParams.get('terms_accepted') === 'true';
   const desktop = searchParams.get('desktop') === 'true';
@@ -183,20 +200,9 @@ async function handleCallback(request: NextRequest, searchParams: URLSearchParam
 
   const supabase = await createClient();
 
-  // Only email OTP types are valid for token-hash verification. Never forward
-  // verification credentials to /auth, which does not consume them.
-  const otpType: EmailOtpType | null = isEmailLinkType(type) ? type : null;
-  if (token && !otpType) {
-    return redirect(`${baseUrl}/auth?error=invalid_otp_type`);
-  }
-
-  // Both exchanges establish the identity used by the same success path below.
+  // The HTTP entry point chooses the exchange. Only the provider can verify identity.
   try {
-    const exchange = token && otpType
-      ? await supabase.auth.verifyOtp({ token_hash: token, type: otpType })
-      : code
-        ? await supabase.auth.exchangeCodeForSession(code)
-        : null;
+    const exchange = await exchangeCredential(supabase);
     // No code or token - redirect to auth page
     if (!exchange) return redirect(`${baseUrl}/auth`);
     const { data, error } = exchange;
@@ -211,7 +217,7 @@ async function handleCallback(request: NextRequest, searchParams: URLSearchParam
       // which then runs the normal exchange and the normal success path
       // (return-URL demotion, terms stamp, billing-aware landing). Every
       // other exchange failure keeps today's behavior below.
-      if (!token && code && error.code === 'pkce_code_verifier_not_found') {
+      if (code && error.code === 'pkce_code_verifier_not_found') {
         console.warn('Auth callback: no PKCE verifier, resuming the exchange in the browser that started it');
         return redirect(`${baseUrl}/auth?${new URLSearchParams({ pkce_code: code, returnUrl: next })}`);
       }
@@ -227,11 +233,9 @@ async function handleCallback(request: NextRequest, searchParams: URLSearchParam
       return redirect(`${baseUrl}/auth?error=${encodeURIComponent(error.message)}`);
     }
 
-    // A verified recovery link opens the new-password form, whatever else
-    // the account's landing rules would pick.
-    const isRecovery = Boolean(token) && otpType === 'recovery';
-    let finalDestination = isRecovery ? RECOVERY_LANDING_PATH : next;
-    const land = (destination: string, authEvent: 'signup' | 'login' = 'login', authMethod = 'email', clearReferralCookie = false) => {
+    const { user } = data;
+    if (!user) return redirect(`${baseUrl}/auth?error=auth_exchange_failed`);
+    const land = (destination: string, authEvent: 'signup' | 'login', authMethod: string, clearReferralCookie: boolean) => {
       // Web redirect - include auth event params for client-side tracking
       // An installed desktop shell loads only its own app paths (/projects):
       // a redirect to /workspaces would open in the system browser.
@@ -252,9 +256,6 @@ async function handleCallback(request: NextRequest, searchParams: URLSearchParam
       if (clearReferralCookie) response.cookies.set('pending-referral-code', '', CLEARED_COOKIE);
       return response;
     };
-
-    const { user } = data;
-    if (!user) return land(finalDestination);
 
     // TODO(sso-identity-mismatch-notice): an IdP can return an already
     // authenticated identity that differs from the email the user typed
@@ -277,27 +278,6 @@ async function handleCallback(request: NextRequest, searchParams: URLSearchParam
       termsAccepted && !user.user_metadata?.terms_accepted_at && now - createdAt < SIGNUP_EVENT_WINDOW_MS;
     const authEvent = isNewUser || firstSignIn ? 'signup' : 'login';
     const authMethod = user.app_metadata?.provider || 'email';
-
-    // OAuth/SSO signups reach this handler seconds after the account is
-    // created, so this is where a provider signup gets the rule the
-    // email flows already applied when they minted their link: a return
-    // URL the new account cannot own does not survive the signup.
-    //
-    // The same rule covers an EXISTING account that signed in on a screen
-    // the middleware bounced here for somebody else — an IdP hop keeps the
-    // browser, so the bounce cookie is still readable and the account is
-    // now known. No cookie, or one with no owner, means the bounce was
-    // unattributed and the return URL stands.
-    if (
-      !isRecovery &&
-      shouldDemoteReturnUrl({
-        bouncedOwnerId: parseAuthBounceOwner(request.cookies.get(AUTH_BOUNCE_COOKIE)?.value),
-        signedInUserId: user.id,
-        isNewUser,
-      })
-    ) {
-      finalDestination = resolveNewAccountReturnUrl(next);
-    }
 
     const pendingReferralCode = request.cookies.get('pending-referral-code')?.value;
     let referralSaved = false;
@@ -339,6 +319,17 @@ async function handleCallback(request: NextRequest, searchParams: URLSearchParam
       }
     }
 
+    // A verified recovery link goes to the password form, not the normal landing.
+    if (isRecovery) return land(RECOVERY_LANDING_PATH, authEvent, authMethod, referralSaved);
+
+    // A signup or an attributed bounce for another user drops their return URL.
+    // An unattributed bounce keeps its already-sanitized destination.
+    let finalDestination = shouldDemoteReturnUrl({
+      bouncedOwnerId: parseAuthBounceOwner(request.cookies.get(AUTH_BOUNCE_COOKIE)?.value),
+      signedInUserId: user.id,
+      isNewUser,
+    }) ? resolveNewAccountReturnUrl(next) : next;
+
     // Check subscription status via backend API (has direct DB access)
     const backendUrl = process.env.BACKEND_URL || runtimeEnv.BACKEND_URL || '';
     const { data: sessionData } = await supabase.auth.getSession();
@@ -349,7 +340,7 @@ async function handleCallback(request: NextRequest, searchParams: URLSearchParam
     // at /invites/:id must be honored verbatim so they reach the accept/decline
     // dialog, instead of being bounced to the billing page or the door
     // (either of which skips the dialog and leaves the invite unaccepted).
-    if (billingEnabled && backendUrl && accessToken && !isRecovery && !isInviteReturnUrl(next)) {
+    if (billingEnabled && backendUrl && accessToken && !isInviteReturnUrl(next)) {
       finalDestination = (await billingDestination(backendUrl, accessToken)) ?? finalDestination;
     }
 

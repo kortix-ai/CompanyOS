@@ -1,23 +1,15 @@
 /**
  * The account screen's key table.
  *
- * Same shape and the same rule as `features/login/keys.ts`: scoped `'account'`
- * (a member of `KeyScope`), declared structurally so this file keeps no runtime
- * import of `keymap.ts`, and spliced into the help overlay by `keymap.ts`.
+ * Same `Binding` shape as `src/keymap.ts`, which splices this array into the
+ * help overlay (`?`).
  */
 
-import type { Chord } from '../../keymap.ts';
+import type { KeyEvent } from '@opentui/core';
 
-export type AccountScope = 'account';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-export interface AccountBinding {
-  id: string;
-  scope: AccountScope;
-  chords: Chord[];
-  description: string;
-}
-
-export const ACCOUNT_KEYS: readonly AccountBinding[] = [
+export const ACCOUNT_KEYS: readonly Binding[] = [
   {
     id: 'account.tab.next',
     scope: 'account',
@@ -115,3 +107,8 @@ export const ACCOUNT_KEYS: readonly AccountBinding[] = [
     description: 'Close the form, the confirm, or the screen.',
   },
 ] as const;
+
+/** True when `event` matches any chord of the account binding with this id. */
+export function matchesAccountBinding(event: KeyEvent, id: string): boolean {
+  return matchesIn(ACCOUNT_KEYS, event, id);
+}

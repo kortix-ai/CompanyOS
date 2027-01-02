@@ -395,14 +395,6 @@ const PULL_REFRESH_SPINNER_MS = 800;
  */
 const MAINTAIN_FIRST_VISIBLE = { minIndexForVisible: 0 } as const;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 1 } as const;
-/**
- * iOS: the list draws past its bottom edge. The keyboard is Liquid Glass and
- * shows what lies under it; the list ends at the keyboard, so without this
- * only the flat page is under the keyboard and it reads as a solid panel.
- * The later rows now draw under the keyboard, as in Messages. Layout and
- * scroll geometry do not change.
- */
-const LIST_DRAWS_UNDER_KEYBOARD = Platform.OS === 'ios' ? ({ overflow: 'visible' } as const) : undefined;
 
 function connectorRefusalFromError(
   error: unknown,
@@ -3071,7 +3063,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           failureRef={findFailureRef}>
         <FlatList
           ref={flatListRef}
-          style={LIST_DRAWS_UNDER_KEYBOARD}
+          // Never `overflow: 'visible'`: Yoga then takes a text taller than the
+          // screen for one screen, and the list ends before its last answer
+          // does (KRTX-6386).
           contentInset={extentContentInset}
           data={listTurns}
           contentOffset={OPENS_AT_END}

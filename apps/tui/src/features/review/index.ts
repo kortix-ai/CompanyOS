@@ -26,7 +26,5 @@ export {
 } from './diff-view.tsx';
 export {
   REVIEW_KEYS,
-  type ReviewBinding,
-  type ReviewKeyScope,
   matchesReviewBinding,
 } from './keys.ts';

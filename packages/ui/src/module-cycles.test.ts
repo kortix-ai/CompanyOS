@@ -166,6 +166,10 @@ const KNOWN_UPWARD: string[] = [
   'markdown/genui/components/connect-apps.tsx -> session/models/model-availability.ts',
   'markdown/genui/components/connect-apps.tsx -> session/models/use-model-connection-gate.tsx',
   // A session link in a reply shows the live status mark of the session list (#15071).
+  // A link's card uses the words, glyphs and path rules of the page the link opens.
+  'markdown/kortix-link.tsx -> files/drives/drive-link.ts',
+  'markdown/kortix-link.tsx -> workspace/review/map.ts',
+  'markdown/kortix-link.tsx -> workspace/review/review-meta.ts',
   'markdown/session-link.tsx -> session/actions/session-label.ts',
   'markdown/session-link.tsx -> session/list/session-status-mark.tsx',
   'markdown/session-link.tsx -> session/reference/linked-session.ts',

@@ -95,7 +95,8 @@ const { and, asc, eq, inArray, sql } = await import('drizzle-orm');
 const { app } = await import('../index');
 const { grantBotToPerson } = await import('../projects/lib/agent-bots/grants');
 const { agentChatOwnerOfSession, recordAgentChatChildRun, recordAgentChatSessionRun } = await import('../projects/lib/agent-bots/runs');
-const { agentChatOfSession, autoPostMessageId, noteStoppedTurns, settleTurnReply } = await import('../projects/lib/agent-bots/messages');
+const { loadChatMessageTails } = await import('../projects/lib/agent-bots/last-message');
+const { agentChatOfSession, autoPostMessageId, listChatMessages, noteStoppedTurns, settleTurnReply } = await import('../projects/lib/agent-bots/messages');
 const { AGENT_CHAT_BUSY_THREADS_MAX, AGENT_CHAT_QUEUE, AGENT_CHAT_RUNNING_THREADS_MAX, routeAgentChatMessage, settleThreadWorkerTurn } = await import('../projects/lib/agent-bots/threads');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { claimJobs, JobDeferred } = await import('../shared/job-queue');
@@ -470,6 +471,27 @@ describe('routing', () => {
     await route(waiting);
     expect((await workerOf(waiting)).status).toBe('running');
     expect((await openChat()).body.waiting_thread_root_ids).toEqual([]);
+  });
+});
+
+describe("a prompt typed in the worker's own session", () => {
+  test("is in the history the Agent reads, and not in the person's view of the chat", async () => {
+    const words = 'Only typed in this session.';
+    const sent = await req('POST', `/sessions/${workerA}/prompts`, keys[A]!, { client_message_id: crypto.randomUUID(), parts: [{ type: 'text', text: words }] });
+    expect(sent.status).toBe(202);
+    const row = (await messagesOf()).find((message) => message.messageId === sent.body.prompt_id);
+    expect(row).toMatchObject({ author: 'person', sessionId: workerA, text: words });
+    expect(row!.threadRootId).not.toBeNull();
+
+    const textsOf = (page: { messages: { text: string }[] }) => page.messages.map((message) => message.text);
+    // What `GET /sessions/:id/chat-messages` (`kortix board history`) returns to a session of the Agent.
+    expect(textsOf(await listChatMessages(chatId, PROJECT, { limit: 200 }))).toContain(words);
+    const personSees = await req('GET', '/bots/ledger/messages?limit=200', keys[A]!);
+    expect(personSees.status).toBe(200);
+    expect(textsOf(personSees.body).length).toBeGreaterThan(0);
+    expect(textsOf(personSees.body)).not.toContain(words);
+    expect((await loadChatMessageTails([chatId])).get(chatId)?.lastMessage?.text).not.toBe(words);
+    await db.delete(agentChatMessages).where(eq(agentChatMessages.messageId, sent.body.prompt_id));
   });
 });
 

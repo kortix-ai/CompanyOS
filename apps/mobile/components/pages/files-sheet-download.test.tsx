@@ -1,7 +1,8 @@
-import { afterEach, beforeAll, expect, mock, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { afterEach, beforeAll, expect, test } from 'bun:test';
 import React from 'react';
 import { type ReactTestInstance, type ReactTestRenderer, act, create } from 'react-test-renderer';
+
+import { mockGraph } from '@/lib/testing/mock-graph';
 
 /**
  * The Files page's file sheet (KRTX-5797): Download saves the file's raw bytes
@@ -67,23 +68,11 @@ const fakes: Record<string, Record<string, unknown>> = {
     },
   },
 };
-const source = readFileSync(`${import.meta.dir}/FilesNavPage.tsx`, 'utf8');
-const stubs: Record<string, Record<string, unknown>> = {};
-for (const [, names, name] of source.matchAll(/import\s+(?:type\s+)?(?:\w+\s*,\s*)?\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/gs)) {
-  if (name === 'react') continue;
-  stubs[name] ??= { ...fakes[name] };
-  const values = stubs[name];
-  for (const item of names.split(',')) {
-    const key = item.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0];
-    if (key && !(key in values)) values[key] = Empty;
-  }
-}
-for (const [name, values] of Object.entries(fakes)) stubs[name] ??= values;
-for (const [name, values] of Object.entries(stubs)) mock.module(name, () => values);
 
 let FileSheetBody: typeof import('./FilesNavPage').FileSheetBody;
 beforeAll(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  await mockGraph(['@/components/pages/FilesNavPage'], ['@/components/pages/FileSheet', '@/lib/files/file-name'], fakes);
   ({ FileSheetBody } = await import('./FilesNavPage'));
 });
 

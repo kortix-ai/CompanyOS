@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowBendUpLeftIcon } from '@phosphor-icons/react';
 import { useCallback, useState, type ReactNode } from 'react';
 
 import { useFileAction } from '../../files/actions/file-action';
@@ -48,9 +49,10 @@ const shapeKey = (tile: Tile) => `${tile.source.id}\n${tile.path}`;
 
 /**
  * The pictures of one message, side by side in rows, each in its own shape. A
- * press opens the full view of all of them; hovering one offers its download.
+ * press opens the full view of all of them; hovering one offers its
+ * download, and a reply to it where the chat takes one (`onReply`, with the picture's file name).
  */
-export function ImageGallery({ images, className }: { images: readonly GalleryImage[]; className?: string }) {
+export function ImageGallery({ images, className, onReply }: { images: readonly GalleryImage[]; className?: string; onReply?: (name: string) => void }) {
   const t = useTranslations('mediaViewer');
   const { openInPanel, owner: posted } = useFilePreview();
   // A `/workspace` file is on the computer of the session that posted it; a Drive file is the page's own read.
@@ -100,6 +102,7 @@ export function ImageGallery({ images, className }: { images: readonly GalleryIm
             near={near}
             onSettled={settle}
             onOpen={() => setOpenKey(tile.key)}
+            onReply={onReply && (() => onReply(tile.name))}
           />
         ))}
       </div>
@@ -119,14 +122,17 @@ function GalleryTile({
   near,
   onSettled,
   onOpen,
+  onReply,
 }: {
   tile: Tile;
   box: GalleryBox;
   near: boolean;
   onSettled: (key: string, src: string | null, ratio?: number) => void;
   onOpen: () => void;
+  onReply?: () => void;
 }) {
   const t = useTranslations('mediaViewer');
+  const tChat = useTranslations('botPage.chat');
   const { src, failed } = useFileImage(tile.source, tile.path, near);
   // Which address drew or did not, so a new one starts over.
   const [drawn, setDrawn] = useState<{ src: string; ok: boolean } | null>(null);
@@ -176,7 +182,14 @@ function GalleryTile({
         {tile.note ? (
           <span className="bg-background text-muted-foreground pointer-events-none absolute bottom-1.5 left-1.5 rounded-md px-1.5 text-xs">{tile.note}</span>
         ) : null}
-        <span className="duration-normal absolute top-1.5 right-1.5 opacity-0 transition-opacity ease-out group-focus-within/picture:opacity-100 group-hover/picture:opacity-100 pointer-coarse:opacity-100">
+        <span className="duration-normal absolute top-1.5 right-1.5 flex gap-1 opacity-0 transition-opacity ease-out group-focus-within/picture:opacity-100 group-hover/picture:opacity-100 pointer-coarse:opacity-100">
+          {onReply ? (
+            <Hint label={tChat('reply')} side="top">
+              <Button variant="secondary" size="icon-xs" aria-label={tChat('reply')} onClick={onReply}>
+                <ArrowBendUpLeftIcon />
+              </Button>
+            </Hint>
+          ) : null}
           <DownloadOne tile={tile} />
         </span>
       </div>

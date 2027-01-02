@@ -4,7 +4,7 @@
  * The TUI is session-first: one session fills the screen and every action is
  * reachable from its input by typing `/`. This table is the one list of those
  * actions. The slash menu ranks it, the help overlay prints it, and
- * `app.tsx`'s `runCommand` switches on `CommandName` — an exhaustive switch, so
+ * `dispatch.ts` switches on `CommandName` — an exhaustive switch, so
  * a row with no handler is a type error, not a dead menu entry.
  *
  * A row may name a keymap binding (`binding`). That chord is an accelerator for

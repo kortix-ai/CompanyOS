@@ -463,7 +463,7 @@ describe('FileViewer — markdown frontmatter', () => {
         </Wrapped>
       </IntlTestProvider>,
     );
-    expect(html).toContain('/workspace/memory/sibling.md — Click to preview');
+    expect(html).toMatch(/<button[^>]*hover-card-trigger/);
     expect(html).not.toContain('[blocked]');
   });
   // Rendered assertions live in markdown-frontmatter.test.ts: `parseFrontmatter`

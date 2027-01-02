@@ -1,3 +1,4 @@
+import { drainCostReadQueries } from '../../shared/cost-read-guard';
 /** Catalogue browse routes: Discover (the Kortix catalog: Kortix apps, integrations.sh, Composio) and easy-connect toolkits. */
 import { withDirectIds, withDirectMcpUrls } from '../connect-direct-twins';
 import { CatalogInstallError, CatalogInstallNeedsUrl, catalogInstallDraft, connectorIdentity, freeSlug, installedSlugs } from '../catalog-install';
@@ -167,7 +168,7 @@ export function registerDiscoverDetailRoutes(app: OpenAPIHono, deps: ConnectorRo
       },
       responses: {
         200: json(OpaqueSchema, 'Connector surface detail'),
-        ...errors(403, 404, 502),
+        ...errors(403, 404, 429, 502),
       },
     }),
     async (c: any) => {
@@ -176,7 +177,7 @@ export function registerDiscoverDetailRoutes(app: OpenAPIHono, deps: ConnectorRo
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.getDiscoverConnector) return c.json({ error: 'catalogue unavailable' }, 502);
       try {
-        const [detail, profiles] = await Promise.all([
+        const [detail, profiles] = await drainCostReadQueries([
           visibleDetail(deps, projectId, c.req.query('id')),
           deps.listConnectorIdentities?.(projectId) ?? [],
         ]);
@@ -399,20 +400,19 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
  * needs the deployment's Kortix Discord application. Hidden from the listings,
  * and its detail answers 404.
  */
+const kortixAppFlags = new Map<string, Parameters<ConnectorRouterDeps['featureFlagEnabled']>[1]>([
+  ['native:email', 'email_channel'],
+  ['native:phone', 'phone_channel'],
+  [`kortix:${KORTIX_AGENT_SLUGS.vault}`, 'agent_vault'],
+  [`kortix:${KORTIX_AGENT_SLUGS.payments}`, 'agent_payments'],
+  [`kortix:${KORTIX_AGENT_SLUGS.browser}`, 'platinum_browser'],
+]);
+
 async function hiddenKortixApps(deps: ConnectorRouterDeps, projectId: string): Promise<Set<string>> {
   const hidden = new Set<string>();
-  const [email, vault, phone, payments, browserAccounts] = await Promise.all([
-    deps.featureFlagEnabled(projectId, 'email_channel'),
-    deps.featureFlagEnabled(projectId, 'agent_vault'),
-    deps.featureFlagEnabled(projectId, 'phone_channel'),
-    deps.featureFlagEnabled(projectId, 'agent_payments'),
-    deps.featureFlagEnabled(projectId, 'platinum_browser'),
-  ]);
-  if (!email) hidden.add('native:email');
-  if (!phone) hidden.add('native:phone');
-  if (!vault) hidden.add(`kortix:${KORTIX_AGENT_SLUGS.vault}`);
-  if (!payments) hidden.add(`kortix:${KORTIX_AGENT_SLUGS.payments}`);
-  if (!browserAccounts) hidden.add(`kortix:${KORTIX_AGENT_SLUGS.browser}`);
+  await Promise.all([...kortixAppFlags].map(async ([id, flag]) => {
+    if (!(await deps.featureFlagEnabled(projectId, flag))) hidden.add(id);
+  }));
   if (deps.discordAvailable && !deps.discordAvailable()) hidden.add('native:discord');
   return hidden;
 }
@@ -423,7 +423,12 @@ async function visibleDetail(
   projectId: string,
   id: string,
 ): Promise<unknown> {
-  if ((await hiddenKortixApps(deps, projectId)).has(canonicalCatalogId(id))) throw new Error('Connector not found');
+  const canonicalId = canonicalCatalogId(id);
+  const flag = kortixAppFlags.get(canonicalId);
+  if ((flag && !(await deps.featureFlagEnabled(projectId, flag))) ||
+    (canonicalId === 'native:discord' && deps.discordAvailable && !deps.discordAvailable())) {
+    throw new Error('Connector not found');
+  }
   return deps.getDiscoverConnector!(id);
 }
 

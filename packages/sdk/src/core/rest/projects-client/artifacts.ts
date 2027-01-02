@@ -253,6 +253,36 @@ export async function listArtifacts(projectId: string, options: ListArtifactsOpt
   return unwrap(await backendApi.get<{ artifacts: Artifact[] }>(`${base(projectId)}${text ? `?${text}` : ''}`, request)).artifacts;
 }
 
+export interface LinkPerson {
+  name: string;
+  avatar_url: string | null;
+}
+
+/** The GitHub, Linear, Notion, Google or Slack record a link names, as its hover card shows it. Nulls where the record has no such thing. */
+export interface LinkDetails {
+  kind: 'pull_request' | 'issue' | 'commit' | 'repository' | 'account' | 'linear_issue' | 'notion_page' | 'google_file' | 'slack_message' | 'slack_conversation';
+  title: string;
+  /** Where it is in its app, when the URL does not say: a Notion path, a Slack channel. */
+  place: string | null;
+  description: string | null;
+  /** `name`: the team's own name for the state. Linear only. */
+  state: {
+    type: 'open' | 'draft' | 'merged' | 'closed' | 'triage' | 'backlog' | 'unstarted' | 'started' | 'completed' | 'canceled';
+    name: string | null;
+  } | null;
+  author: LinkPerson | null;
+  assignee: LinkPerson | null;
+  created_at: string | null;
+  updated_at: string | null;
+  /** When it was merged, closed, done or canceled. */
+  closed_at: string | null;
+  additions: number | null;
+  deletions: number | null;
+  changed_files: number | null;
+  language: string | null;
+  stars: number | null;
+}
+
 /** A web page as a doc's link card shows it. Nulls where the page says nothing (or could not be read). */
 export interface LinkPreview {
   url: string;
@@ -261,15 +291,26 @@ export interface LinkPreview {
   site_name: string | null;
   /** The page's og:image, https only. */
   image_url: string | null;
+  /** Only when asked for. Null: no record of a known app, or not the caller's to read. */
+  details?: LinkDetails | null;
 }
 
 /**
  * Read a web page's title, description and image, through the API (a browser
  * cannot read another site's page). Public addresses only; a page that cannot
  * be read answers nulls.
+ *
+ * `details` reads the GitHub, Linear, Notion, Google or Slack record the URL
+ * names, not the page: `public` a record anyone may open or one of the workspace's own repository, `viewer`
+ * also through the caller's own connectors. It never asks for an approval.
  */
-export async function getLinkPreview(projectId: string, url: string) {
-  return unwrap(await backendApi.get<LinkPreview>(`/workspaces/${projectId}/link-preview?url=${encodeURIComponent(url)}`));
+export async function getLinkPreview(projectId: string, url: string, options: { details?: 'public' | 'viewer' } = {}) {
+  return unwrap(
+    await backendApi.get<LinkPreview>(
+      `/workspaces/${projectId}/link-preview?url=${encodeURIComponent(url)}${options.details ? `&details=${options.details}` : ''}`,
+      options.details ? { showErrors: false } : undefined,
+    ),
+  );
 }
 
 export async function getArtifact(projectId: string, artifactId: string, options: { version?: string; showErrors?: boolean } = {}) {

@@ -229,6 +229,9 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
           absolute: e.path,
           type: e.type === 'dir' ? 'directory' : 'file',
           ignored: false,
+          ...(e.type === 'file' ? { size: e.size } : {}),
+          // Seconds or milliseconds, by where the Drive is stored.
+          ...(e.mtime ? { modifiedAt: e.mtime < 1e12 ? e.mtime * 1000 : e.mtime } : {}),
           // "Can list" (AD82): the name shows, and opening it asks for access.
           ...(e.access === 'list' ? { listOnly: true } : {}),
         })),

@@ -502,8 +502,8 @@ export async function createBot(projectId: string, input: BotCreateInput): Promi
   return unwrap(await backendApi.post<Bot>(botsPath(projectId), input, { showErrors: false }), 'Bot create failed');
 }
 
-export async function getBot(projectId: string, botId: string): Promise<Bot> {
-  return unwrap(await backendApi.get<Bot>(botPath(projectId, botId)), 'Bot request failed');
+export async function getBot(projectId: string, botId: string, options?: { showErrors?: boolean }): Promise<Bot> {
+  return unwrap(await backendApi.get<Bot>(botPath(projectId, botId), { showErrors: options?.showErrors }), 'Bot request failed');
 }
 
 /** Change a Bot (`access.configure`; `visibility` needs `access.share`). */
@@ -1036,8 +1036,8 @@ export async function listBotTasks(projectId: string, options?: BotTaskListOptio
 }
 
 /** One of the caller's tasks, with its report, outputs, reminders and open asks. Never boots the task's box. */
-export async function getBotTask(projectId: string, taskId: string): Promise<BotTaskDetail> {
-  return unwrap(await backendApi.get<BotTaskDetail>(botTaskPath(projectId, taskId)), 'Bot task request failed');
+export async function getBotTask(projectId: string, taskId: string, options?: { showErrors?: boolean }): Promise<BotTaskDetail> {
+  return unwrap(await backendApi.get<BotTaskDetail>(botTaskPath(projectId, taskId), { showErrors: options?.showErrors }), 'Bot task request failed');
 }
 
 /**

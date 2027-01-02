@@ -556,6 +556,10 @@ export interface CallInput {
    *  decides an operation with it exactly as the agent rule gate does for a
    *  direct call. Absent/null for a person and for callers with no agent. */
   agentGrant?: AgentGrant | null;
+  /** A read nobody asked for by name (a link's hover card). It runs only a
+   *  read that no rule gates: a write and a gated call are refused, and no
+   *  approval request is created. */
+  passive?: boolean;
 }
 
 export type HeldApprovalVerdict =
@@ -1258,6 +1262,11 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
     }
   }
 
+  if (input.passive && action.risk !== 'read') {
+    await audit(deps, input, connector, 'denied', action.risk, { reason: 'passive_read_gated' }, requestDigest);
+    return { status: 'denied', reason: 'passive_read_gated' };
+  }
+
   // Layered enforcement: project → connection → risk default.
   if (deps.enforcePolicies !== false) {
     const gated = await enforceCallPolicies(
@@ -1513,6 +1522,10 @@ async function enforceCallPolicies(
       policySet: policySet.name,
       agent: policySet.agent,
     };
+  }
+  if (input.passive && decision.action === 'require_approval') {
+    await audit(deps, input, connector, 'denied', action.risk, { reason: 'passive_read_gated', policy_source: decision.source, ...setDetails }, requestDigest);
+    return { status: 'denied', reason: 'passive_read_gated' };
   }
   if (decision.action === 'require_approval') {
     // The Kortix connector carries JSON only. These upload bytes are never
@@ -1906,11 +1919,12 @@ async function runConnectorAction(
       // `join_channel` (allow runs it, ask returns the approval, block
       // refuses) and its own audit row. The read repeats only after a join
       // that ran. A private channel answers `channel_not_found` and stays
-      // closed until a person invites the bot.
+      // closed until a person invites the bot. A passive read joins nothing.
       if (
         connector.provider === 'channel' &&
         connector.platform === 'slack' &&
         action.risk === 'read' &&
+        !input.passive &&
         slackError(result.data) === 'not_in_channel' &&
         typeof providerArgs.channel === 'string'
       ) {

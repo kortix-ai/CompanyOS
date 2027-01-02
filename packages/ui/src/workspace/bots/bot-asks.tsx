@@ -216,7 +216,16 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
  * you" status line, laid out as on the session page. A live ask is answered
  * through the runtime; a parked one through the asks API.
  */
-export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotAsk }) {
+export function BotAsks({
+  session,
+  ask,
+  onClarify,
+}: {
+  session: UseSessionResult;
+  ask: BotAsk;
+  /** Sends what the person asks about the question. Absent: a prompt into the session itself. */
+  onClarify?: (text: string) => Promise<unknown>;
+}) {
   const t = useTranslations('botPage');
   const tVotes = useTranslations('spaces.reactions');
   const { projectId, sessionId, runtimeSessionId, answerQuestion, rejectQuestion, answerPermission, cancel } = session;
@@ -307,7 +316,7 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
     async (text: string) => {
       setClarifying(true);
       try {
-        return await steer.mutateAsync({ sessionId, text });
+        return await (onClarify ? onClarify(text) : steer.mutateAsync({ sessionId, text }));
       } catch (error) {
         // The composer cleared the field on send: the text goes back to it.
         restoreClarification();
@@ -316,7 +325,7 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
         setClarifying(false);
       }
     },
-    [steer, sessionId, setClarifying, restoreClarification],
+    [onClarify, steer, sessionId, setClarifying, restoreClarification],
   );
   const onPermission = useCallback(
     async (requestId: string, reply: 'once' | 'always' | 'reject') => {

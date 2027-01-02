@@ -76,7 +76,7 @@ registerAuthorizationMatrix('workspaces-catalog', {
     const summary = { project: { project_id: cell.projectId, account_id: cell.accountId }, config: { default_agent: 'fixture-agent' } };
     const files = expect.arrayContaining([expect.objectContaining({ path: 'kortix.yaml' })]);
     const personFiles = cell.role === 'owner' || cell.role === 'manager' ? files : [];
-    const callerFiles = ['named-agent', 'child', 'cron'].includes(cell.caller) ? files : cell.caller === 'service-account' ? [] : personFiles;
+    const callerFiles = ['named-agent', 'child', 'cron'].includes(cell.caller) && !cell.memberApproves ? files : cell.caller === 'service-account' ? [] : personFiles;
     await checkRead(cell, 'workspaces.detail.get', { ...summary, files: callerFiles }, cell.role !== 'none' || cell.caller === 'service-account');
   },
   'workspaces.data_boundary.get': async cell => {

@@ -1,8 +1,10 @@
 'use client';
 
-import type { ReactNode, Ref } from 'react';
+import { ArrowBendUpLeftIcon } from '@phosphor-icons/react';
+import { createContext, useContext, type ReactNode, type Ref } from 'react';
 
 import { AnimatedCopyIcon } from '../../animated-copy-icon';
+import { useTranslations } from '../../i18n';
 import { Copy } from '../../icons/copy';
 import { useCopy } from '../hooks/use-copy';
 import { SolidCheckIcon } from '../icons/solid-check-icon';
@@ -99,15 +101,31 @@ function Cover({ open, titleText }: { open: ChatOutcomeOpen; titleText?: string 
   );
 }
 
-/** The card's row: the kind glyph, the name, and the action above the cover, on hover and focus (always on a touch screen). */
-function Row({ glyph, title, note, action }: { glyph?: ReactNode; title: ReactNode; note?: string; action?: ReactNode }) {
+/** Replies to the thing a card shows, by its name. Null (the default): the chat takes no reply, and the cards offer none. */
+export const ChatOutcomeReplyContext = createContext<((name: string) => void) | null>(null);
+
+function ReplyAction({ onReply }: { onReply: () => void }) {
+  const t = useTranslations('botPage.chat');
+  return (
+    <ChatOutcomeAction label={t('reply')} onClick={onReply}>
+      <ArrowBendUpLeftIcon />
+    </ChatOutcomeAction>
+  );
+}
+
+/** The card's row: the kind glyph, the name, and Reply and the action above the cover, on hover and focus (always on a touch screen). */
+function Row({ glyph, title, name, note, action }: { glyph?: ReactNode; title: ReactNode; /** The full name as text. */ name?: string; note?: string; action?: ReactNode }) {
+  const replyTo = useContext(ChatOutcomeReplyContext);
+  // A card still reading its record has no name to quote yet.
+  const reply = replyTo && name ? <ReplyAction onReply={() => replyTo(name)} /> : null;
   return (
     <div className="flex h-9 w-full min-w-0 items-center gap-2 pr-1 pl-2.5">
       {glyph}
       <span className="text-foreground min-w-0 flex-1 truncate text-sm">{title}</span>
       {note ? <span className="text-muted-foreground shrink-0 text-xs">{note}</span> : null}
-      {action ? (
-        <span className="duration-normal relative shrink-0 opacity-0 transition-opacity ease-out group-focus-within/outcome:opacity-100 group-hover/outcome:opacity-100 pointer-coarse:opacity-100">
+      {action || reply ? (
+        <span className="duration-normal relative flex shrink-0 opacity-0 transition-opacity ease-out group-focus-within/outcome:opacity-100 group-hover/outcome:opacity-100 pointer-coarse:opacity-100">
+          {reply}
           {action}
         </span>
       ) : null}
@@ -176,7 +194,7 @@ export function ChatOutcomeCard({
         ) : null}
         {state === 'failed' ? <span className="absolute inset-0 grid place-items-center">{fallback}</span> : null}
       </div>
-      <Row glyph={glyph} title={title} note={note} action={action} />
+      <Row glyph={glyph} title={title} name={titleText} note={note} action={action} />
     </div>
   );
 }
@@ -202,7 +220,7 @@ export function ChatOutcomeTile({
   return (
     <div className={cn(SURFACE, shape)}>
       <Cover open={open} titleText={typeof title === 'string' ? title : undefined} />
-      <Row glyph={glyph} title={title} note={note} action={action} />
+      <Row glyph={glyph} title={title} name={typeof title === 'string' ? title : open.title} note={note} action={action} />
     </div>
   );
 }

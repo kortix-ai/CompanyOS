@@ -13,7 +13,7 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
 export const SIDEBAR_KEYS: readonly Binding[] = [
   {
@@ -92,7 +92,5 @@ export const SIDEBAR_KEYS: readonly Binding[] = [
 
 /** True when `event` matches any chord of the sidebar binding with this id. */
 export function matchesSidebarBinding(event: KeyEvent, id: string): boolean {
-  const binding = SIDEBAR_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(SIDEBAR_KEYS, event, id);
 }

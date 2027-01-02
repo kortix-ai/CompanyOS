@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 
 import {
   composioLogoUrl,
@@ -227,6 +227,28 @@ describe('resolveFallbackIcons', () => {
       capMs: 10,
     });
     expect(Object.fromEntries(icons)).toEqual({ github: 'https://logos.composio.dev/api/github' });
+  });
+
+  test('catalog and site fallback share one deadline instead of adding two caps', async () => {
+    jest.useFakeTimers();
+    try {
+      let complete = false;
+      const result = resolveFallbackIcons([
+        { slug: 'custom', name: 'custom', provider: 'mcp', config: { url: 'https://custom.example.test/mcp' } },
+      ], {
+        composioLogo: async () => null,
+        catalogIcons: () => new Promise(() => {}),
+        siteIcon: () => new Promise(() => {}),
+        capMs: 10,
+      }).then((icons) => { complete = true; return icons; });
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      jest.advanceTimersByTime(11);
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      expect(complete).toBe(true);
+      expect((await result).size).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('a cold composio cache past the cap still lists the logo (no blank icon on first read)', async () => {

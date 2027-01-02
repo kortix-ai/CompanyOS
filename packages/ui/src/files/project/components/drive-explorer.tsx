@@ -80,6 +80,7 @@ import {
 } from './drive-create-dialog';
 import { DriveGridView } from './drive-grid-view';
 import { DriveListView } from './drive-list-view';
+import { DriveRowsSkeleton, DriveRowsView } from './drive-rows-view';
 import { type DriveUpload, useDriveUploads } from '../store/upload-store';
 import {
   DriveActionRow,
@@ -128,6 +129,7 @@ import { ListingSkeleton, useSortedListing } from './explorer-listing';
  */
 export function DriveExplorer({
   embedded = false,
+  rows = false,
   shareContext,
   leading,
   trailing,
@@ -148,6 +150,11 @@ export function DriveExplorer({
   children,
 }: {
   embedded?: boolean;
+  /**
+   * A narrow panel beside a chat: one row an item whatever view the Drive page
+   * uses, one bar that holds the path and its quiet icon buttons.
+   */
+  rows?: boolean;
   shareContext?: { projectId: string; sessionId: string };
   /**
    * Host chrome for the START of the action row — the session panel's tab
@@ -1374,6 +1381,13 @@ export function DriveExplorer({
     dirs.length === 0 &&
     fileItems.length === 0;
 
+  const focusFirstRow = useRef(false);
+  const pathBar = (as: 'inline' | 'row') => (
+    <DrivePathBar as={as} rootLabel={rootLabel} rootIcon={rootIcon} base={pathBase} labelPath={pathLabel} />
+  );
+  // A panel with nothing of its own at the start of the bar puts the path there.
+  const pathInBar = rows && !leading;
+
   return (
     <DriveSelectionContext.Provider value={selectionValue}>
     <DriveRenameContext.Provider value={canWrite ? requestRename : null}>
@@ -1386,14 +1400,16 @@ export function DriveExplorer({
     >
       {/* An empty folder's empty state carries Upload and New folder itself, so the
           New and view menus would only repeat it: the row keeps just what the host adds. */}
-      {isEmpty && !parked && !leading && !trailing ? null : (
+      {isEmpty && !parked && !leading && !trailing && !rows ? null : (
       <DriveActionRow
-        leading={leading}
+        leading={pathInBar ? pathBar('inline') : leading}
         className={actionRowClassName}
-        actions={isEmpty && !parked ? trailing : (() => {
+        // Nothing to search in an empty folder of a panel.
+        actions={isEmpty && !parked ? (rows ? undefined : trailing) : (() => {
           const newMenu = (
             <DriveNewMenu
-              compact={embedded}
+              compact={embedded || rows}
+              variant={rows ? 'ghost' : 'secondary'}
               onUpload={canWrite && filesAllowedHere ? handleUpload : undefined}
               onUploadFolder={canWrite ? handlePickFolder : undefined}
               onNewFile={
@@ -1405,7 +1421,8 @@ export function DriveExplorer({
           );
           const viewMenu = (
             <DriveViewMenu
-              variant="secondary"
+              variant={rows ? 'ghost' : 'secondary'}
+              showLayout={!rows}
               showSearch={capabilities.search && !searchInToolbar}
               showHiddenToggle={capabilities.hiddenToggle}
               onRefresh={() => refetchFiles()}
@@ -1422,7 +1439,14 @@ export function DriveExplorer({
             />
           );
           // One secondary group whether or not the host adds actions.
-          return (
+          // A panel's bar starts with the host's search, as every other section's does.
+          return rows ? (
+            <>
+              {trailing}
+              {newMenu}
+              {viewMenu}
+            </>
+          ) : (
             <>
               {newMenu}
               {viewMenu}
@@ -1433,7 +1457,7 @@ export function DriveExplorer({
       />
       )}
 
-      <DrivePathBar as="row" rootLabel={rootLabel} rootIcon={rootIcon} base={pathBase} labelPath={pathLabel} />
+      {pathInBar ? null : pathBar('row')}
 
       {/* Search overlay */}
       {capabilities.search && isSearchOpen && <FileSearch pathLabel={pathLabel} onOpenFile={onOpenFile} />}
@@ -1479,7 +1503,7 @@ export function DriveExplorer({
                 aria-hidden
                 className="border-kortix-base bg-kortix-base/15 pointer-events-none absolute top-0 left-0 z-20 hidden rounded-md border"
               />
-              {isLoading && showSkeleton && <ListingSkeleton viewMode={viewMode} />}
+              {isLoading && showSkeleton && (rows ? <DriveRowsSkeleton /> : <ListingSkeleton viewMode={viewMode} />)}
 
               {!!error &&
                 !isLoading &&
@@ -1560,7 +1584,37 @@ export function DriveExplorer({
 
               {!isLoading && !error && files && !isEmpty && (
                 <>
-                  {viewMode === 'grid' ? (
+                  {rows ? (
+                    <DriveRowsView
+                      dirs={dirs}
+                      files={fileItems}
+                      pathLabel={pathLabel}
+                      focusFirst={focusFirstRow}
+                      onNavigateToDir={handleNavigateToDir}
+                      onOpenFile={handleOpenFile}
+                      onPreviewFile={handlePreviewFile}
+                      onDownload={handleDownload}
+                      onDownloadDir={handleDownloadDir}
+                      onRename={handleRename}
+                      onDelete={handleDelete}
+                      onHistory={handleHistory}
+                      onShare={handleShare}
+                      canShare={canShare}
+                      onCopy={handleCopy}
+                      onCut={handleCut}
+                      onDropMove={handleDropMove}
+                      onDropUpload={handleRowDropUpload}
+                      gitStatusMap={gitStatusMap}
+                      clipboardPath={clipboard?.path}
+                      clipboardOperation={clipboard?.operation}
+                      isDirDownloading={isDirDownloading}
+                      readOnly={!canWrite}
+                      isFixed={capabilities.fixedAt}
+                      isDrive={capabilities.driveAt}
+                      onRequestAccess={listedAccess ? setListedTarget : undefined}
+                      uploadingPaths={uploadingPaths}
+                    />
+                  ) : viewMode === 'grid' ? (
                     <DriveGridView
                       dirs={dirs}
                       pathLabel={pathLabel}

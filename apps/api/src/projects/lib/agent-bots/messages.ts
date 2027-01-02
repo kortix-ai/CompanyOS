@@ -50,6 +50,7 @@ import { readLastTurnAnswer } from '../session-last-answer';
 import type { SessionInvocationSource } from '../../session-lifecycle/types';
 import { stoppedByUserSql } from '../../session-lifecycle/delivery-state';
 import { storedSandboxTurns } from '../../session-turn-ledger';
+import { typedInWorker } from './last-message';
 import { readMessageOrigins } from './message-origin';
 import { genuiPostProblem } from './post-genui';
 import { finishAgentChatRun } from './runs';
@@ -391,7 +392,8 @@ export async function insertPersonMessage(input: {
       sessionId: input.sessionId,
       runId: chat.runId,
       taskId: null,
-      // A prompt sent to a thread's worker directly (an older client) is a reply in its thread.
+      // A prompt typed in a thread's worker joins that thread, so every session of the Agent reads it (`kortix board history`).
+      // The person's own view of the chat leaves it out (`typedInWorker`): it shows in the session it was typed in.
       threadRootId: chat.threadRootId,
       text: input.text.trim().slice(0, BOT_LIMITS.message_text_max),
       files: promptFiles(input.parts),
@@ -431,9 +433,10 @@ function likeLiteral(text: string): string {
 /**
  * One page of a chat's DM: the newest `limit` messages before `before`
  * (exclusive), oldest first. `q`: only messages whose text contains it,
- * case-insensitive. `has_more`: an older matching message exists.
+ * case-insensitive. `has_more`: an older matching message exists. `onScreen`:
+ * the page a person looks at, without what they typed in a worker's session.
  */
-export async function listChatMessages(chatId: string, projectId: string, query: BotMessagesQuery): Promise<BotMessagesResponse> {
+export async function listChatMessages(chatId: string, projectId: string, query: BotMessagesQuery, { onScreen = false } = {}): Promise<BotMessagesResponse> {
   const limit = Math.min(Math.max(1, query.limit ?? 50), BOT_LIMITS.messages_page_max);
   const q = query.q?.trim();
   const rows = await db
@@ -442,6 +445,7 @@ export async function listChatMessages(chatId: string, projectId: string, query:
     .where(
       and(
         eq(agentChatMessages.chatId, chatId),
+        onScreen ? not(typedInWorker(sql`${agentChatMessages}`)) : undefined,
         query.before !== undefined ? lt(agentChatMessages.seq, query.before) : undefined,
         q ? ilike(agentChatMessages.text, `%${likeLiteral(q)}%`) : undefined,
         query.thread_root_id

@@ -10,7 +10,7 @@
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
 export type LinksBindingId = 'links.open' | 'links.copy' | 'links.close';
 
@@ -37,7 +37,5 @@ export const LINKS_KEYS: readonly Binding[] = [
 
 /** True when `event` matches any chord of the links binding with this id. */
 export function matchesLinksBinding(event: KeyEvent, id: LinksBindingId): boolean {
-  const binding = LINKS_KEYS.find((entry) => entry.id === id);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(LINKS_KEYS, event, id);
 }

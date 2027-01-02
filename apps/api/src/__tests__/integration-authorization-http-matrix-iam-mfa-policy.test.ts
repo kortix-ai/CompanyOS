@@ -16,12 +16,14 @@ registerAuthorizationMatrix('iam-mfa-policy', Object.fromEntries(operations.map(
   if (!preview) await updateAccountRows(eq(accountsView.accountId, cell.accountId), { mfaRequired: true });
   const losers = [{ user_id: userId, account_role: 'member', is_super_admin: false },
     ...(cell.role === 'none' ? [] : [{ user_id: cell.userId, account_role: cell.role === 'owner' ? 'owner' : 'member', is_super_admin: false }])];
+  // Who may not approve leaves it to the matrix's second owner, who then counts as a member too.
+  const approver = cell.sessionCaller && cell.policy === 'ask-approve' && ['manager', 'member'].includes(cell.role) ? 1 : 0;
   const output = preview ? { total_members: losers.length, members_with_mfa: 0, losers: expect.arrayContaining(losers), will_lock_out_account: true }
     : { enabled: false };
   try {
     const applied = await assertIamOperation(cell, operation, preview ? {} : { body: { enabled: false } }, {
       allowed: accountAdmin(cell), output,
-      ...(preview ? { preview: { total_members: losers.length, members_with_mfa: 0, losers: '[array]', will_lock_out_account: true } } : {}),
+      ...(preview ? { preview: { total_members: losers.length + approver, members_with_mfa: 0, losers: '[array]', will_lock_out_account: true } } : {}),
     });
     const [stored] = await db.select({ enabled: accountsView.mfaRequired }).from(accountsView).where(eq(accountsView.accountId, cell.accountId));
     expect(stored).toEqual({ enabled: preview ? false : !applied });

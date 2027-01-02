@@ -1,25 +1,20 @@
 /**
- * The Spaces screen's key table. Scope `'spaces'`, widened locally because
- * `KeyScope` in `src/keymap.ts` has no such member yet. The integrator splices
- * `SPACES_KEYS` into the global table.
+ * The Spaces screen's key table (scope `spaces`), spliced into the help overlay by
+ * `src/keymap.ts`.
  */
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-export type SpacesKeyScope = KeyScope | 'spaces';
-
-export type SpacesBinding = Omit<Binding, 'scope'> & { scope: SpacesKeyScope };
-
-const bind = (id: string, chords: Binding['chords'], description: string): SpacesBinding => ({
+const bind = (id: string, chords: Binding['chords'], description: string): Binding => ({
   id: `spaces.${id}`,
   scope: 'spaces',
   chords,
   description,
 });
 
-export const SPACES_KEYS: readonly SpacesBinding[] = [
+export const SPACES_KEYS: readonly Binding[] = [
   bind('down', [{ key: 'j' }, { key: 'down' }], 'Move down.'),
   bind('up', [{ key: 'k' }, { key: 'up' }], 'Move up.'),
   bind('first', [{ key: 'g' }], 'Go to the first row.'),
@@ -33,7 +28,5 @@ export const SPACES_KEYS: readonly SpacesBinding[] = [
 
 /** True when `event` matches any chord of the Spaces binding with this id. */
 export function matchesSpacesBinding(event: KeyEvent, id: string): boolean {
-  const binding = SPACES_KEYS.find((entry) => entry.id === `spaces.${id}`);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(SPACES_KEYS, event, `spaces.${id}`);
 }

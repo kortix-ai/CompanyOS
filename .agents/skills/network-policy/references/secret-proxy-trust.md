@@ -15,3 +15,11 @@ A running sandbox on an old daemon must first receive the normal **in-guest daem
 ## Diagnosis
 
 Check for `[egress-shim] CA renewal` with `outcome=prepared` and `outcome=rotated`, or `[egress-shim] CA renewal failed`. Check public certificate expiry with `openssl x509 -in /tmp/kortix/egress-ca.pem -noout -dates` (during overlap this shows the first certificate). A verified new client and a failing old client point to cached trust. A verified connection followed by `sandbox_egress_mismatch` is a separate origin-binding failure; never disable the check or clear its pin to recover.
+
+## Sandbox secret egress limits
+
+Authorized `/secrets/:identifier/broker` and `/secrets/:identifier/relay` requests share workspace and session budgets on each API replica. The workspace allows a burst and refill of `KORTIX_SECRET_EGRESS_REQS_PER_MIN` (default 600 per minute) and up to `KORTIX_SECRET_EGRESS_MAX_IN_FLIGHT` (default 32) concurrent upstream requests. One session can start 120 requests per minute and hold 8 upstream requests, each capped at half its workspace ceiling (rounded down). A workspace ceiling of one is shared because it cannot be divided. The relay holds a slot until the upstream body ends or closes. The capability probe does not spend either egress budget.
+
+A refusal before forwarding returns HTTP 429 with code `session_secret_egress_limit` or `workspace_secret_egress_limit`, depending on the ceiling reached. The `Retry-After` header and `retry_after_seconds` JSON field give the same delay in seconds. The shim passes both through without retrying. An upstream 429 retains the upstream response instead. These limits are per replica, not a fleet-wide quota.
+
+Secret-management writes, including the Claude subscription write routes, retain their separate `KORTIX_PROJECT_SECRET_WRITES_PER_HOUR` budget (default 100 per workspace per replica). Set any of these variables to a positive decimal integer or leave it unset for the default. An invalid value fails API startup validation.

@@ -11,7 +11,7 @@ import Loading from '../../primitives/loading';
 import { useUiViewerId } from '../../providers/ui-provider';
 import { beforeDm } from './bot-conversation-dm';
 import { conversationItems, conversationRows, taskReports, withTasks, type ConversationItem } from './bot-conversation-items';
-import { NO_UNREAD, RowView } from './bot-conversation-rows';
+import { NO_UNREAD, RowView, type StartReply } from './bot-conversation-rows';
 
 /** Messages per log page read (the API's maximum). */
 const PAGE_LIMIT = 500;
@@ -71,7 +71,7 @@ export function BotEarlierSessions({
    * goes to the current session, so an older message offers it too. Absent
    * (the viewer cannot write to the chat): no Reply.
    */
-  onReply?: (item: ConversationItem) => void;
+  onReply?: StartReply;
   /** The Bot's runs: each older session shows the tasks it started (`withTasks`). */
   runs?: readonly BotRun[];
   /** A chat of several people: an unstamped message is nobody's own (`sideOf`). */
@@ -205,7 +205,7 @@ interface EarlierSessionProps {
   viewerId: string | null | undefined;
   shared: boolean;
   senderName?: (item: ConversationItem) => string | null;
-  onReply?: (item: ConversationItem) => void;
+  onReply?: StartReply;
 }
 
 /** One older session's rows. Its runs compare by entry, so a re-read that changed none of them draws nothing. */

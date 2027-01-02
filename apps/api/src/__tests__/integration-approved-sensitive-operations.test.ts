@@ -116,7 +116,9 @@ test('subscription cancellation and reactivation require exact approval; the pro
 
 test('an approved workspace close still requires an owner and revokes only the target workspace credentials', async () => {
   const admin = await fixture('close-admin', 'admin');
-  expect(await approve(admin, await held(await request('DELETE', `/workspaces/${admin.project}`, admin.agent)))).toBe('error');
+  const refusedId = await held(await request('DELETE', `/workspaces/${admin.project}`, admin.agent));
+  const refused = await request('POST', `/workspaces/${admin.project}/approvals/${refusedId}`, admin.person, { decision: 'approve' });
+  expect({ status: refused.status, body: await refused.json() }).toMatchObject({ status: 403, body: { code: 'APPROVER_LACKS_PERMISSION' } });
   expect((await getWorkspace(asWorkspaceId(admin.project)))?.lifecycle).toBe('active');
   const owner = await fixture('close-owner');
   const id = await held(await request('DELETE', `/workspaces/${owner.project}`, owner.agent));

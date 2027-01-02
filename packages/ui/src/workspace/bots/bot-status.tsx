@@ -66,6 +66,7 @@ const SIGNAL_HALO: Record<StatusTone, string> = {
   warning: 'ring-kortix-orange/25',
   destructive: 'ring-kortix-red/25',
   info: 'ring-kortix-blue/25',
+  merged: 'ring-kortix-purple/25',
   neutral: 'ring-border',
 };
 

@@ -19,5 +19,4 @@ export {
   memberRows,
   roleRows,
 } from './account-view.tsx';
-export { ACCOUNT_KEYS, type AccountBinding, type AccountScope } from './keys.ts';
-export { matchesAccountBinding } from './match.ts';
+export { ACCOUNT_KEYS, matchesAccountBinding } from './keys.ts';

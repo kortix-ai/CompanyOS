@@ -23,20 +23,21 @@ import type { Outcome, OutcomeTone } from '../../internal/outcomes/outcome-types
  *
  * "Applied" rather than "Merged": `changes/change-vocabulary.ts` keeps git words
  * off the screen, and whoever reads this row wants to know the change is in,
- * not which git operation put it there.
+ * not which git operation put it there. The tones are the ones a change request
+ * has everywhere: green open, purple merged, red closed (kortix-brand D58).
  */
 export const CR_STATUS_WORD: Record<
   ChangeRequestStatus,
   { label: string; tone: OutcomeTone; action: string }
 > = {
-  open: { label: 'Waiting for you', tone: 'warning', action: 'Review' },
-  merged: { label: 'Applied', tone: 'success', action: 'View' },
-  closed: { label: 'Closed', tone: 'neutral', action: 'View' },
+  open: { label: 'Waiting for you', tone: 'success', action: 'Review' },
+  merged: { label: 'Applied', tone: 'merged', action: 'View' },
+  closed: { label: 'Closed', tone: 'destructive', action: 'View' },
 };
 
 const FALLBACK_STATUS = {
   label: 'Waiting for you',
-  tone: 'warning' as OutcomeTone,
+  tone: 'success' as OutcomeTone,
   action: 'Review',
 };
 

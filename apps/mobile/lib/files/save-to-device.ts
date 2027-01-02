@@ -151,7 +151,8 @@ export async function downloadToDevice(
   name: string,
 ): Promise<SaveToDeviceResult> {
   const folder = `${LegacyFileSystem.cacheDirectory}download-${Date.now()}-${++downloadSeq}/`;
-  const target = `${folder}${name}`;
+  // Keep the display name out of the temporary file URI.
+  const target = `${folder}body`;
   try {
     await LegacyFileSystem.makeDirectoryAsync(folder, { intermediates: true });
     const { status } = await LegacyFileSystem.downloadAsync(request.url, target, {

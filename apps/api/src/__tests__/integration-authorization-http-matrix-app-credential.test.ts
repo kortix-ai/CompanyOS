@@ -49,10 +49,12 @@ async function assertCredential(cell: AuthorizationMatrixCell) {
   const final = await stored();
   // The local connector transport answers 200; its envelope records the
   // real route response. Assert the route result, not the transport status.
-  expect(await held(id)).toMatchObject(role === 'owner'
+  // An unattended session has no person: who approves is the authority. A member may not approve, so an owner did.
+  const ran = role === 'owner' || (cell.caller === 'cron' && role === 'member');
+  expect(await held(id)).toMatchObject(ran
     ? { state: 'ok', outcome: { output_preview: expect.stringContaining('"status":201') } }
     : { state: 'error', outcome: { message: expect.stringContaining('answered HTTP 403') } });
-  expect(final.map(row => row.name)).toEqual(role === 'owner' ? ['MATRIX_PRIMARY'] : []);
+  expect(final.map(row => row.name)).toEqual(ran ? ['MATRIX_PRIMARY'] : []);
   await runHeldCall(id);
   expect(await stored()).toEqual(final);
   expect((await resolve(id, 'approve')).status).toBe(409);

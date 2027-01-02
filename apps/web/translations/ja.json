@@ -29087,6 +29087,16 @@
     "imageSaveFailed": "画像を保存できませんでした",
     "attachAsContext": "コンテキストとして添付"
   },
+  "videoPlayer": {
+    "play": "再生",
+    "pause": "一時停止",
+    "mute": "ミュート",
+    "unmute": "ミュート解除",
+    "volume": "音量",
+    "seek": "再生位置",
+    "fullScreen": "全画面表示",
+    "exitFullScreen": "全画面表示を終了"
+  },
   "mediaViewer": {
     "title": "プレビュー",
     "close": "プレビューを閉じる",
@@ -29723,14 +29733,33 @@
     "cardCommit": "コミット",
     "cardLinearIssue": "Linear の課題",
     "cardGithubUser": "GitHub アカウント",
-    "cardGithubRepo": "リポジトリ"
+    "cardGithubRepo": "リポジトリ",
+    "stateOpen": "オープン",
+    "stateDraft": "下書き",
+    "stateMerged": "マージ済み",
+    "stateClosed": "クローズ",
+    "stateCompleted": "完了",
+    "stateCanceled": "キャンセル",
+    "stars": "{count, plural, other {スター {shown} 件}}",
+    "googleFile": "Google ドライブのファイル",
+    "googleFolder": "Google ドライブのフォルダ",
+    "cardConnect": "詳細を表示するには、これを開ける {app} アカウントを接続してください。",
+    "cardChangeRequest": "変更リクエスト",
+    "cardConnector": "コネクタ",
+    "cardAgent": "エージェント",
+    "cardGoal": "ゴール",
+    "cardTask": "タスク",
+    "cardApp": "アプリ",
+    "cardFile": "ファイル",
+    "cardFolder": "フォルダ",
+    "items": "{count, plural, other {# 件}}"
   },
   "markdownChangeRequestLinks": {
     "open": "未適用",
     "checking": "確認中",
     "merged": "マージ済み",
     "reverted": "取り消し済み",
-    "closed": "却下済み",
+    "closed": "クローズ済み",
     "files": "{count, plural, other {# 件のファイル}}"
   },
   "markdownSessionLinks": {
@@ -31426,6 +31455,7 @@
       "sessionWorking": "作業中",
       "driveRoot": "すべてのファイル",
       "driveFileMissing": "このファイルはもう Drive にありません。",
+      "driveFolderMissing": "このフォルダーは Drive にもうありません。",
       "reviewKind": {
         "output": "成果物",
         "change": "変更",
@@ -32271,6 +32301,8 @@
       "orCard": "またはカードで支払う",
       "loading": "カードフォームを読み込んでいます",
       "declined": "カードが承認されませんでした。確認してもう一度お試しください。",
+      "unconfirmed": "カードを確認できませんでした。請求は発生していません。もう一度お試しいただくか、Stripe の安全なページをご利用ください。",
+      "openHosted": "Stripe のページで続ける",
       "starting": "トライアルを開始しています",
       "note": "今日の請求はありません。{date}より前にキャンセルすれば無料です。"
     },

@@ -13,12 +13,16 @@ export type AppLinkKind =
   | 'notionPage'
   | 'googleDoc'
   | 'googleSheet'
-  | 'googleSlides';
+  | 'googleSlides'
+  | 'googleFile'
+  | 'googleFolder';
 export interface AppLink {
   app: 'github' | 'linear' | 'slack' | 'figma' | 'notion' | 'google';
   kind: AppLinkKind;
   number?: string;
   name?: string;
+  /** What the record is called, when the URL says so and `name` is its identifier (a Linear issue's slug). */
+  title?: string;
   /** The account that owns a GitHub pull request, issue or commit. */
   owner?: string;
   /** The repository of a GitHub pull request, issue or commit. */
@@ -79,12 +83,13 @@ export function appLink(href: string): AppLink | null {
   }
   if (url.hostname === 'linear.app') {
     const issue =
-      /^\/[^/]+\/issue\/([a-zA-Z][a-zA-Z0-9]{0,9}-[1-9]\d{0,8})(?:\/[^/]+)?\/?$/.exec(path);
+      /^\/[^/]+\/issue\/([a-zA-Z][a-zA-Z0-9]{0,9}-[1-9]\d{0,8})(?:\/([^/]+))?\/?$/.exec(path);
     if (issue)
       return {
         app: 'linear',
         kind: 'linearIssue',
         name: issue[1].toUpperCase(),
+        ...sentence(urlTitle(issue[2], 120)),
       };
   }
   if (
@@ -117,9 +122,8 @@ export function appLink(href: string): AppLink | null {
       };
   }
   if (
-    (url.hostname === 'notion.so' ||
-      /^[a-z0-9-]+\.notion\.so$/.test(url.hostname)) &&
-    /[a-f0-9]{32}\/?$/.test(path)
+    /^(?:(?:[a-z0-9-]+\.)?notion\.so|(?:app\.|www\.)?notion\.com|[a-z0-9-]+\.notion\.site)$/.test(url.hostname) &&
+    /(?:^|[/-])[a-f0-9]{32}\/?$/.test(path)
   ) {
     const slug = path
       .replace(/\/$/, '')
@@ -144,6 +148,10 @@ export function appLink(href: string): AppLink | null {
               : 'googleSlides',
       };
   }
+  if (url.hostname === 'drive.google.com') {
+    const file = /^\/(file\/(?:u\/\d+\/)?d|drive\/(?:u\/\d+\/)?folders)\/[a-zA-Z0-9_-]{15,100}(?:\/[a-z]*)?\/?$/.exec(path);
+    if (file) return { app: 'google', kind: file[1].startsWith('file') ? 'googleFile' : 'googleFolder' };
+  }
   return null;
 }
 
@@ -154,14 +162,19 @@ function ownerRepo(owner: string, repo: string): { owner?: string; repo?: string
     : {};
 }
 
-function urlTitle(slug?: string): string | undefined {
+/** A slug is lower case throughout: its first letter is raised, as a title's is. */
+function sentence(title?: string): { title?: string } {
+  return title ? { title: title.charAt(0).toUpperCase() + title.slice(1) } : {};
+}
+
+function urlTitle(slug?: string, max = 48): string | undefined {
   if (!slug) return undefined;
   try {
     const title = decodeURIComponent(slug)
       .replace(/-/g, ' ')
       .replace(/[\u0000-\u001f\u007f]/g, '')
       .trim();
-    return title && title.length <= 48 ? title : undefined;
+    return title && title.length <= max ? title : undefined;
   } catch {
     return undefined;
   }

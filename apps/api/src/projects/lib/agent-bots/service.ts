@@ -777,7 +777,7 @@ export async function listAgentBotMessages(project: ProjectRow, actor: BotActor,
     .where(and(eq(agentChats.projectId, project.projectId), eq(agentChats.agentName, bot.slug), eq(agentChats.userId, actor.userId)))
     .limit(1);
   if (!chat) throw botNotFound();
-  return listChatMessages(chat.chatId, project.projectId, query);
+  return listChatMessages(chat.chatId, project.projectId, query, { onScreen: true });
 }
 
 /**

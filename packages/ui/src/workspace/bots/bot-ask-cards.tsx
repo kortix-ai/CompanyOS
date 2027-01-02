@@ -1,9 +1,9 @@
 'use client';
 
 import type { BotChat, NeedsYouItem } from '@kortix/sdk';
-import { qk, useNeedsYou, useSession, useSessionAsks } from '@kortix/sdk/react';
+import { qk, useNeedsYou, useSendBotMessage, useSession, useSessionAsks } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { ProjectScope } from '../../internal/project-scope';
@@ -101,6 +101,10 @@ export function BotAskCards({ projectId, plan }: { projectId: string; plan: BotA
 function SessionAskCard({ projectId, ask }: { projectId: string; ask: BotSessionAsk }) {
   const session = useSession(projectId, ask.sessionId, { enabled: ask.root !== null });
   const state = useBotAsk(session);
+  // Asked here, in the Agent's chat: a message of its thread, so the chat shows it. A prompt into the worker's session stays there.
+  const { mutateAsync: sendMessage } = useSendBotMessage(projectId, ask.item.bot_id ?? '');
+  const inThread = ask.root !== null && !!ask.item.bot_id;
+  const clarify = useCallback((text: string) => sendMessage({ text, thread_root_id: ask.root ?? undefined }), [sendMessage, ask.root]);
   // A reviewer may decide a connector approval without access to its session: the card has nothing to read, Review has.
   // `poll`: no other part of this page keeps the session's audit fresh.
   const audit = useSessionAudit(projectId, ask.sessionId, { poll: true, silent: true });
@@ -112,7 +116,7 @@ function SessionAskCard({ projectId, ask }: { projectId: string; ask: BotSession
     if (missesApproval) void queryClient.invalidateQueries({ queryKey: sessionAuditKey(projectId, ask.sessionId) });
   }, [missesApproval, ask.item.id, ask.sessionId, projectId, queryClient]);
   if (unreadable) return <AsksOnPages projectId={projectId} items={[ask.item]} />;
-  return <BotAsks session={session} ask={state} />;
+  return <BotAsks session={session} ask={state} onClarify={inThread ? clarify : undefined} />;
 }
 
 /** Rows the card shows; the rest wait behind their count. */

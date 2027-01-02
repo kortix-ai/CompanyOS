@@ -29087,6 +29087,16 @@
     "imageSaveFailed": "Das Bild konnte nicht gespeichert werden",
     "attachAsContext": "Als Kontext anhängen"
   },
+  "videoPlayer": {
+    "play": "Abspielen",
+    "pause": "Pausieren",
+    "mute": "Stummschalten",
+    "unmute": "Ton einschalten",
+    "volume": "Lautstärke",
+    "seek": "Position",
+    "fullScreen": "Vollbild",
+    "exitFullScreen": "Vollbild beenden"
+  },
   "mediaViewer": {
     "title": "Vorschau",
     "close": "Vorschau schließen",
@@ -29723,14 +29733,33 @@
     "cardCommit": "Commit",
     "cardLinearIssue": "Linear-Issue",
     "cardGithubUser": "GitHub-Konto",
-    "cardGithubRepo": "Repository"
+    "cardGithubRepo": "Repository",
+    "stateOpen": "Offen",
+    "stateDraft": "Entwurf",
+    "stateMerged": "Zusammengeführt",
+    "stateClosed": "Geschlossen",
+    "stateCompleted": "Erledigt",
+    "stateCanceled": "Abgebrochen",
+    "stars": "{count, plural, one {{shown} Stern} other {{shown} Sterne}}",
+    "googleFile": "Google-Drive-Datei",
+    "googleFolder": "Google-Drive-Ordner",
+    "cardConnect": "Verbinde ein {app}-Konto, das dies öffnen kann, um die Details zu sehen.",
+    "cardChangeRequest": "Änderungsanfrage",
+    "cardConnector": "Connector",
+    "cardAgent": "Agent",
+    "cardGoal": "Ziel",
+    "cardTask": "Aufgabe",
+    "cardApp": "App",
+    "cardFile": "Datei",
+    "cardFolder": "Ordner",
+    "items": "{count, plural, one {# Eintrag} other {# Einträge}}"
   },
   "markdownChangeRequestLinks": {
     "open": "Offen",
     "checking": "Wird geprüft",
     "merged": "Zusammengeführt",
     "reverted": "Rückgängig gemacht",
-    "closed": "Verworfen",
+    "closed": "Geschlossen",
     "files": "{count, plural, one {# Datei} other {# Dateien}}"
   },
   "markdownSessionLinks": {
@@ -31426,6 +31455,7 @@
       "sessionWorking": "Arbeitet",
       "driveRoot": "Alle Dateien",
       "driveFileMissing": "Diese Datei ist nicht mehr im Drive.",
+      "driveFolderMissing": "Dieser Ordner ist nicht mehr im Drive.",
       "reviewKind": {
         "output": "Ergebnis",
         "change": "Änderung",
@@ -32271,6 +32301,8 @@
       "orCard": "oder mit Karte zahlen",
       "loading": "Kartenformular wird geladen",
       "declined": "Die Karte wurde nicht akzeptiert. Prüfe sie und versuch es noch einmal.",
+      "unconfirmed": "Wir konnten deine Karte nicht verifizieren. Es wurde nichts abgebucht. Versuch es noch einmal oder nutze die sichere Seite von Stripe.",
+      "openHosted": "Weiter auf der Stripe-Seite",
       "starting": "Deine Testphase wird gestartet",
       "note": "Heute keine Abbuchung. Kündige vor dem {date} und du zahlst nichts."
     },

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { type Bot, configureKortix } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Window } from 'happy-dom';
@@ -251,4 +251,59 @@ test('a Thinking save held for a person is a suggestion, not a failure', async (
   await pick('High');
   expect(writes).toEqual(['PUT /v1/workspaces/p1/agents/ledger/config {"behavior":{"variant":"high"}}']);
   expect(toasts).toEqual(['Sent as a suggestion']);
+});
+
+test('levels picked while one saves: the last one is saved after it, also once the person left the chat', async () => {
+  const first = Promise.withResolvers<Response>();
+  const reply = (variant: string) =>
+    Response.json({ agent: 'ledger', schema_version: 3, block: { behavior: { variant } }, committed: true });
+  answer = () => first.promise;
+  await draw(AGENT);
+  await open();
+  await pick('Low');
+  await pick('Auto');
+  await pick('High');
+  expect(writes).toHaveLength(1);
+  expect(document.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe('High');
+  await act(async () => root.render(null));
+  answer = () => reply('high');
+  first.resolve(reply('low'));
+  await until(() => writes.length > 1);
+  expect(writes.map((line) => JSON.parse(line.slice(line.indexOf('{'))).behavior.variant)).toEqual(['low', 'high']);
+  expect(toasts).toEqual([]);
+});
+
+describe('on a phone', () => {
+  beforeEach(() => {
+    win.happyDOM.setViewport({ width: 390, height: 700 });
+    // happy-dom rejects a cancelled animation's promise with nobody listening.
+    document.documentElement.setAttribute('data-reduce-motion', '');
+  });
+  afterEach(() => {
+    win.happyDOM.setViewport({ width: 1280, height: 800 });
+    document.documentElement.removeAttribute('data-reduce-motion');
+  });
+  const control = () => document.querySelector<HTMLButtonElement>('button[aria-label^="Synthetic One"]');
+
+  test('the control is the provider logo, and its label names the model and the level', async () => {
+    await draw(AGENT);
+    await until(() => control()?.getAttribute('aria-label') === 'Synthetic One, Auto');
+    expect(control()?.getAttribute('aria-label')).toBe('Synthetic One, Auto');
+    expect(control()?.textContent).not.toContain('Synthetic One');
+  });
+
+  test('Thinking is a slider: each step saves its level, and the arrow never moves the model list', async () => {
+    answer = () => Response.json({ agent: 'ledger', schema_version: 3, block: { behavior: { variant: 'low' } }, committed: true });
+    await draw(AGENT);
+    await until(() => control()?.getAttribute('aria-label') === 'Synthetic One, Auto');
+    await act(async () => control()!.click());
+    await until(() => !!document.querySelector('[role="slider"]'));
+    const slider = document.querySelector<HTMLElement>('[role="slider"]')!;
+    expect(document.querySelectorAll('[role="radio"]')).toHaveLength(0);
+    expect([slider.getAttribute('aria-valuetext'), slider.getAttribute('aria-valuemax')]).toEqual(['Auto', '2']);
+    await act(async () => void slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
+    await until(() => slider.getAttribute('aria-valuetext') === 'Low' && writes.length > 0);
+    expect(slider.getAttribute('aria-valuetext')).toBe('Low');
+    expect(writes).toEqual(['PUT /v1/workspaces/p1/agents/ledger/config {"behavior":{"variant":"low"}}']);
+  });
 });

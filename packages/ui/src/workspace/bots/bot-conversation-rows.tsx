@@ -3,12 +3,13 @@
 import type { Bot, BotRun, BotRunStep, BotTask, ToolCallBlock } from '@kortix/sdk';
 import { useBotTasks, useBotThreadLiveReply, useFeatureFlag, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
 import { ArrowBendDownRightIcon, BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { BotMarkTile } from '../../internal/components/bot-mark';
-import { ChatOutcomeTile } from '../../internal/components/chat-outcome-card';
+import { ChatOutcomeReplyContext, ChatOutcomeTile } from '../../internal/components/chat-outcome-card';
+import { attachmentMime } from '../../internal/lib/attachment-mime';
 import { PostedFileOwnerContext } from '../../internal/stores/file-preview-store';
 import { useSessionIds } from '../../providers/session-ids';
 import { useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
@@ -39,13 +40,17 @@ import { BotFileCard } from './bot-result-card';
 import { useWrittenText } from './use-written-text';
 import { FailureNoticeRow, NoticeRow } from './bot-thread-summary';
 import { useChatActions } from './chat-actions-context';
-import { isLongMessage, type NamedFile, namedFiles, personMarkdown, withNamedFiles } from './person-text';
+import { InlineChipsContext } from '../../markdown/code/inline-chips-context';
+import { isLongMessage, type NamedFile, namedFiles, namedMedia, personMarkdown, withFileNames, withNamedFiles } from './person-text';
 import { MentionChip } from '../../session/thread/mention-chip';
 import { postedSession } from '../../internal/stores/file-over-page-store';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
 import { LineHook, WorkClock } from './work-progress-parts';
 import { uiRoutes } from '../../lib/routes';
 import { ArtifactChatCard } from '../../artifacts/artifact-session';
+
+/** Start a reply to a message, or to one thing it hands over (`name`: the picture, file, link or artifact). */
+export type StartReply = (item: ConversationItem, name?: string) => void;
 
 /**
  * Whether a threaded chat links to the hidden sessions that do its work. Off for everyone:
@@ -125,7 +130,7 @@ export interface GroupProps {
   retry?: (item: ConversationItem) => (() => void) | 'reattach' | undefined;
   unread: UnreadMarker;
   /** Reply to a message (absent when the viewer cannot write). */
-  onReply?: (item: ConversationItem) => void;
+  onReply?: StartReply;
   /** The sender's name over a person run from someone else (`showSender`); null draws no name. */
   senderName?: (item: ConversationItem) => string | null;
   /** A threaded 1:1: scroll to a message (the line over a message that names what it answers). Absent: that line is plain text. */
@@ -302,7 +307,7 @@ function BotItem({
   botId?: string;
   runtimeSessionId?: string;
   retry?: (() => void) | 'reattach';
-  onReply?: (item: ConversationItem) => void;
+  onReply?: StartReply;
   onShowMessage?: (messageId: string) => void;
   agentName?: string;
   onOpenWork?: OpenWork;
@@ -384,7 +389,7 @@ function PostItem({
   item: Extract<ConversationItem, { kind: 'bot' }>;
   shapes: readonly string[];
   entering: boolean;
-  onReply?: (item: ConversationItem) => void;
+  onReply?: StartReply;
   onShowMessage?: (messageId: string) => void;
   onOpenWork?: OpenWork;
 }) {
@@ -435,6 +440,7 @@ function PostItem({
   const cards = shapes.slice(message ? 1 : 0);
   return (
     <PostedBy sessionId={item.workSessionId}>
+    <ChatOutcomeReplyContext.Provider value={onReply ? (name) => onReply(item, name) : null}>
       <div data-item-key={message ? undefined : target} {...postedSession(item.workSessionId)} className={cn('flex w-full flex-col items-start gap-0.5', item.origin && 'not-first:mt-3', !message && ITEM_SCROLL_MARGIN)}>
         {item.origin && !message ? (
           // Only files or artifacts: no bubble to stand in, so it stands over the first card.
@@ -447,11 +453,12 @@ function PostItem({
         {!writing && files.length > 0 ? <ResultItems items={files} shapes={cards.slice(artifacts.length)} entering={entering} messageId={storedIdOf(item) ?? undefined} /> : null}
         {v2 && !writing && item.sessions && onOpenWork ? <ReplySessionsButton sessions={item.sessions} onOpen={onOpenWork} /> : null}
       </div>
+    </ChatOutcomeReplyContext.Provider>
     </PostedBy>
   );
 }
 
-/** A post and the session that wrote it: a `/workspace` file it names or hands over is read from that session's computer. */
+/** A message and the session whose computer holds its files: a `/workspace` file it names or hands over is read from there. */
 function PostedBy({ sessionId, children }: { sessionId?: string; children: ReactNode }) {
   const { projectId } = useSessionIds();
   const owner = useMemo(() => (projectId && sessionId ? { projectId, sessionId } : undefined), [projectId, sessionId]);
@@ -710,7 +717,7 @@ function PersonGroup({
   unread: UnreadMarker;
   /** Send a message again (one that did not send). */
   resend?: (item: ConversationItem) => void;
-  onReply?: (item: ConversationItem) => void;
+  onReply?: StartReply;
   /** The name over the run; null draws none. */
   sender: string | null;
   onShowMessage?: (messageId: string) => void;
@@ -728,13 +735,15 @@ function PersonGroup({
               unread,
               <Fragment key={item.key}>
                 {item.answers ? <AnswersLine answers={item.answers} onShow={onShowMessage} align={align} /> : null}
-                <PersonItem
-                  align={align}
-                  item={item}
-                  shape={shapes[people.indexOf(item)] ?? ''}
-                  entering={enter.has(item.key)}
-                  onReply={onReply}
-                />
+                <PostedBy sessionId={item.filesFrom}>
+                  <PersonItem
+                    align={align}
+                    item={item}
+                    shape={shapes[people.indexOf(item)] ?? ''}
+                    entering={enter.has(item.key)}
+                    onReply={onReply}
+                  />
+                </PostedBy>
                 {item.unsent !== undefined ? <NotSent error={item.unsent} note={item.unsentNote} retry={resend ? () => resend(item) : undefined} /> : null}
               </Fragment>,
             )
@@ -776,11 +785,16 @@ function PersonItem({
   /** This bubble's corners in its run (`bubbleCorners`). */
   shape: string;
   entering: boolean;
-  onReply?: (item: ConversationItem) => void;
+  onReply?: StartReply;
 }) {
   const { quote, text } = parseReply(item.text);
   const named = useMemo(() => namedFiles(item.text), [item.text]);
-  const files = usePersonFiles(item.blocks);
+  const sent = usePersonFiles(item.blocks);
+  const files = useMemo(() => {
+    const held = new Set(sent.flatMap((file) => [file.path, file.src]));
+    const media = namedMedia(text, named).filter((file) => !held.has(file.path));
+    return [...sent, ...media.map(({ path }) => ({ key: `named:${path}`, filename: path.split('/').pop()!, mime: attachmentMime(undefined, path), src: path, path }))];
+  }, [sent, text, named]);
   const own = align === 'end';
   // The bubble's inner edge: `ml-0` on the right (own), `mr-0` on the left (someone else's).
   const edge = own ? 'ml-0' : 'mr-0';
@@ -838,21 +852,25 @@ function PersonText({ text, named }: { text: string; named: readonly NamedFile[]
   const [open, setOpen] = useState(false);
   const { openPreview } = useFilePreview();
   const parts = useMemo(() => withNamedFiles(text, named), [text, named]);
-  // Markdown draws no chip, so there a file is its name as code.
+  // The glyph's own color is lost on the dark tinted bubble, so there it takes the text's.
+  const chipOf = (file: NamedFile, key?: number) => (
+    <MentionChip key={key} kind="file" label={file.name} onClick={() => openPreview(file.path)} className="dark:[&_svg]:text-current!" />
+  );
+  // Markdown carries a file as inline code, and draws its chip there (`InlineChipsContext`).
   const markdown = useMemo(
-    () => (chat ? personMarkdown(parts.map((part) => (typeof part === 'string' ? part : `\`${part.name.split('/').pop()}\``)).join(''), text) : null),
+    () => (chat ? personMarkdown(parts.map((part) => (typeof part === 'string' ? part : `\`@${part.name}\``)).join(''), text) : null),
     [chat, parts, text],
   );
   const long = !!chat && isLongMessage(text);
   const words = markdown ? (
     // The bubble keeps typed line breaks (`pre-wrap`); markdown makes its own.
     <div className={cn(REPLY_CLASS, 'whitespace-normal')}>
-      <ThrottledMarkdown content={markdown} isStreaming={false} />
+      <InlineChipsContext.Provider value={new Map(parts.flatMap((part) => (typeof part === 'string' ? [] : [[`@${part.name}`, chipOf(part)] as const])))}>
+        <ThrottledMarkdown content={markdown} isStreaming={false} />
+      </InlineChipsContext.Provider>
     </div>
   ) : (
-    parts.map((part, at) =>
-      typeof part === 'string' ? part : <MentionChip key={at} kind="file" label={part.name} onClick={() => openPreview(part.path)} />,
-    )
+    parts.map((part, at) => (typeof part === 'string' ? part : chipOf(part, at)))
   );
   if (!long) return words;
   return (
@@ -915,7 +933,7 @@ function PersonBubble({
           /rounded-(tl|l)-md/.test(shape) && 'rounded-tl-xs',
         )}
       >
-        <p className="text-muted-foreground truncate text-xs leading-5">{quote.replace(/\s+/g, ' ')}</p>
+        <p className="text-muted-foreground truncate text-xs leading-5">{withFileNames(quote).replace(/\s+/g, ' ')}</p>
       </blockquote>
       {text ? (
         <BubbleContent className={cn(MESSAGE_TEXT_CLASS, 'px-2 pt-0.5')}>
@@ -951,6 +969,7 @@ function ResultItems({
   const tFiles = useTranslations('botPage.files');
   const chat = useChatActions();
   const { openInPanel } = useFilePreview();
+  const reply = useContext(ChatOutcomeReplyContext);
   const all = items.filter((item): item is Extract<BotMediaItem, { kind: 'file' }> => item.kind === 'file');
   const pictures = all.filter((file) => isPicture(file.path));
   const files = all.filter((file) => !isPicture(file.path));
@@ -964,6 +983,7 @@ function ResultItems({
           // Room above and below: the pictures are their own block, not a card of the stack.
           className="max-w-[80%] py-1 max-sm:max-w-full"
           images={pictures.map(({ key, path }) => ({ key, path, note: chat?.sentBefore(path, messageId) ? tFiles('updated') : undefined }))}
+          onReply={reply ?? undefined}
         />
       ) : null}
       {rows ? (

@@ -15,6 +15,7 @@ import { loadPublicAppState, loadPublicApp, ensureAppRuntimeRunning, appRuntimeN
 import { appUpstreamHeaders, appPublicResponseHeaders, kortixPageOnOwnDomain, ownDomainHost } from './public-proxy-headers';
 import { serveStaticDeployment } from './static-site';
 import { APP_API_PROXY_PREFIX, appApiProxyResponse } from './public-proxy-api';
+import { reportAppIngressRefusal } from './public-proxy-diagnostics';
 const ACTIVITY_LEASE_MS = 60_000;
 type LoadedApp = Omit<NonNullable<Awaited<ReturnType<typeof loadPublicApp>>>, 'agentPrincipal' | 'service'>;
 
@@ -199,13 +200,20 @@ export async function proxyRunningApp(
   const sendUpstream = async () => {
     const ingress = await hosting.ingress(runtime.provider as SandboxProviderName, runtime.externalId, 'http', servicePort);
     const upstreamUrl = ingressTargetUrl(ingress, `${url.pathname}${url.search}`);
-    return fetch(upstreamUrl, {
+    const upstream = await fetch(upstreamUrl, {
       method: request.method,
       headers: appUpstreamHeaders(request, ingress.headers, publicHost, viewer),
       body: replayableRequest ? undefined : request.body,
       redirect: 'manual',
       duplex: 'half',
     } as RequestInit);
+    if (runtime.provider === 'platinum' && upstream.status === 503) {
+      const verdict = upstream.headers.get('x-pt-edge-verdict');
+      if (verdict === 'revocation-unavailable' || verdict === 'edge-transport-overloaded') {
+        reportAppIngressRefusal(verdict);
+      }
+    }
+    return upstream;
   };
   // The provider token comes from a 5-minute cache. When the provider edge
   // itself refuses it (a revoked or re-exposed port), drop it and send a GET

@@ -100,6 +100,16 @@ async function fixture(caller: Caller, role: Role, policy: Policy, operations: s
     if (role === 'manager') await grantWorkspaceRole(workspace, 'user', userId, 'manager');
   }
   const person = (await createAccountToken({ accountId, userId, name: 'fixture-person' })).secretKey;
+  // A second owner, who decides what the cell's person may not. Made on first use, so other cells keep one member.
+  let ownerToken: string | undefined;
+  const owner = async () => {
+    if (ownerToken) return ownerToken;
+    const ownerId = crypto.randomUUID();
+    people.push(ownerId);
+    await db.execute(sql`insert into auth.users (id, email) values (${ownerId}::uuid, ${`${ownerId}@example.test`})`);
+    await insertIntoView(db, accountMembers, { accountId, userId: ownerId, accountRole: 'owner' });
+    return (ownerToken = (await createAccountToken({ accountId, userId: ownerId, name: 'fixture-owner' })).secretKey);
+  };
   await ensurePlatformConnectors(projectId, ['kortix']);
   if (policy !== 'allow') {
     const action: 'block' | 'require_approval' = policy === 'deny' ? 'block' : 'require_approval';
@@ -111,12 +121,12 @@ async function fixture(caller: Caller, role: Role, policy: Policy, operations: s
     await deleteFromView(db, accountMembers, and(eq(accountMembers.accountId, accountId), eq(accountMembers.userId, userId)));
     await db.execute(sql`delete from kortix.role_assignments where account_id = ${accountId} and principal_type = 'user' and principal_id = ${userId}`);
   };
-  if (caller === 'person') return { accountId, projectId, userId, sessionId: null, person, token: person, revoke, browserSession };
+  if (caller === 'person') return { accountId, projectId, userId, sessionId: null, person, owner, token: person, revoke, browserSession };
   if (caller === 'service-account') {
     const sa = await createServiceAccount({ accountId, name: 'fixture-service', createdBy: userId });
     // A standalone service account has its own role, not its creator's.
     await grantWorkspaceRole(workspace, 'service_account', sa.serviceAccountId, 'member');
-    return { accountId, projectId, userId, sessionId: null, person, token: sa.secret, revoke };
+    return { accountId, projectId, userId, sessionId: null, person, owner, token: sa.secret, revoke };
   }
   const agent = caller === 'my-kortix' ? 'mykortix' : 'fixture-agent';
   const serviceAccountId = caller === 'my-kortix' ? null : await ensureAgentServiceAccount({ accountId, projectId, agentName: agent });
@@ -133,7 +143,7 @@ async function fixture(caller: Caller, role: Role, policy: Policy, operations: s
   const { secretKey: token } = await createAccountToken({ accountId, projectId, userId, sessionId, serviceAccountId,
     onBehalfOfUserId: caller === 'cron' ? null : userId, name: 'fixture-agent', agentGrant: { agent, permissions: 'all', connectors: 'all' },
   });
-  return { accountId, projectId, userId, sessionId, person, token, revoke };
+  return { accountId, projectId, userId, sessionId, person, owner, token, revoke };
 }
 
 async function approvalId(response: Response, operation: string): Promise<string> {
@@ -167,9 +177,20 @@ function cellFor(caller: Caller, role: Role, policy: Policy, seeded: Awaited<Ret
   const sessionCaller = caller !== 'person' && caller !== 'service-account';
   const decision = policy === 'ask-deny' ? 'deny' as const : 'approve' as const;
   return {
+    /** A plain member approves a call a rule asks about: its run holds no more than they do. */
+    memberApproves: sessionCaller && role === 'member' && policy === 'ask-approve',
     ...seeded, caller, role, policy, decision, sessionCaller, held, runHeldCall, approvalId,
-    resolve: (id: string, choice: 'approve' | 'deny', credential = person) =>
-      request('POST', `/v1/workspaces/${projectId}/approvals/${id}`, credential, { decision: choice }),
+    /** Decide as the cell's person. One who may not approve this operation is refused and the call stays held;
+     *  then an owner decides, so the contract still checks what the approved call does. */
+    resolve: async (id: string, choice: 'approve' | 'deny', credential = person) => {
+      const decide = (as: string) => request('POST', `/v1/workspaces/${projectId}/approvals/${id}`, as, { decision: choice });
+      const response = await decide(credential);
+      const refusal = response.status === 403 ? await response.clone().json() : null;
+      if (refusal?.code !== 'APPROVER_LACKS_PERMISSION') return response;
+      expect({ credential: credential === person, choice, owner: role === 'owner' }).toEqual({ credential: true, choice: 'approve', owner: false });
+      expect(await held(id)).toMatchObject({ state: 'held' });
+      return decide(await seeded.owner());
+    },
     request: (id: string, input: RequestOptions = {}) => {
       const op = operationById(id);
       if (!op) throw new Error(`Unknown authorization operation ${id}`);

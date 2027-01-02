@@ -1,27 +1,22 @@
 /**
- * The Loops screen's key table. Scope `'loops'`, widened locally because
- * `KeyScope` in `src/keymap.ts` has no such member yet. The integrator splices
- * `LOOPS_KEYS` into the global table.
+ * The Loops screen's key table (scope `loops`), spliced into the help overlay by
+ * `src/keymap.ts`.
  *
  * Text typed into the create form is not a binding: it is read by `editText`.
  */
 
 import type { KeyEvent } from '@opentui/core';
 
-import { type Binding, type KeyScope, matchesChord } from '../../keymap.ts';
+import { type Binding, matchesIn } from '../../chords.ts';
 
-export type LoopsKeyScope = KeyScope | 'loops';
-
-export type LoopsBinding = Omit<Binding, 'scope'> & { scope: LoopsKeyScope };
-
-const bind = (id: string, chords: Binding['chords'], description: string): LoopsBinding => ({
+const bind = (id: string, chords: Binding['chords'], description: string): Binding => ({
   id: `loops.${id}`,
   scope: 'loops',
   chords,
   description,
 });
 
-export const LOOPS_KEYS: readonly LoopsBinding[] = [
+export const LOOPS_KEYS: readonly Binding[] = [
   bind('down', [{ key: 'j' }, { key: 'down' }], 'Move down.'),
   bind('up', [{ key: 'k' }, { key: 'up' }], 'Move up.'),
   bind('first', [{ key: 'g' }], 'Go to the first trigger.'),
@@ -40,9 +35,7 @@ export const LOOPS_KEYS: readonly LoopsBinding[] = [
 
 /** True when `event` matches any chord of the Loops binding with this id. */
 export function matchesLoopsBinding(event: KeyEvent, id: string): boolean {
-  const binding = LOOPS_KEYS.find((entry) => entry.id === `loops.${id}`);
-  if (!binding) return false;
-  return binding.chords.some((chord) => matchesChord(event, chord));
+  return matchesIn(LOOPS_KEYS, event, `loops.${id}`);
 }
 
 /** The fields of a key event `editText` reads. */

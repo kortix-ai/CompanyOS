@@ -16,7 +16,7 @@
 // `window.__TAURI__` bridge shape (see preload.js) so the web app's desktop
 // bridge (apps/web/src/lib/desktop.ts) runs UNCHANGED.
 
-const { app, BrowserWindow, Menu, Notification, ShareMenu, dialog, shell, ipcMain, nativeImage, nativeTheme, safeStorage, clipboard, ClipboardItem, globalShortcut, powerMonitor, session } = require('electron');
+const { app, BrowserWindow, Menu, Notification, ShareMenu, dialog, shell, ipcMain, nativeImage, nativeTheme, safeStorage, clipboard, ClipboardItem, crashReporter, globalShortcut, powerMonitor, session } = require('electron');
 const path = require('node:path');
 
 // Name comes from the bundle (productName): "Kortix" for prod, "Kortix Dev" for
@@ -78,6 +78,7 @@ const { isConfiguredAppUrl, isTrustedAppSender } = require('./native-sender');
 const { isAppPath, isPreviewHost, isStripeHostedPage } = require('./nav-rules');
 const { rendererGoneDetail, rendererGoneNeedsRecovery, watchHeapUse } = require('./renderer-recovery');
 const { ignoreClosedOutput, setupCrashTelemetry } = require('./crash-telemetry');
+const { takeNativeCrash } = require('./native-crash');
 const { NAVIGATION_SHORTCUTS, historyTarget } = require('./navigation');
 const {
   DESKTOP_CHROME_CSS,
@@ -100,6 +101,13 @@ const reportCrash = setupCrashTelemetry({
   channel: kortixUpdateChannel,
   dsn: process.env.KORTIX_DESKTOP_SENTRY_DSN || kortixDesktopSentryDsn,
 });
+// Dumps stay on this computer. A page crash reads its address out of its dump and deletes them
+// all; a crash of any other process leaves one until then, or until the next start.
+const crashDumps = app.getPath('crashDumps');
+if (reportCrash) {
+  takeNativeCrash(crashDumps, null);
+  crashReporter.start({ uploadToServer: false });
+}
 
 /* ─── Config ──────────────────────────────────────────────────────────── */
 
@@ -804,7 +812,9 @@ function createMainWindow(restored = restoredWindowState()) {
   // Go menu state follows every committed navigation, including the App
   // Router's same-document ones.
   const contentsId = mainWindow.webContents.id;
+  let pageProcess = null; // a dead page has no process id any more
   mainWindow.webContents.on('did-navigate', (_event, url) => {
+    pageProcess = mainWindow.webContents.getOSProcessId();
     desktopTabsActive = false;
     refreshNavigationMenu();
     setOpenFile(contentsId, null);
@@ -842,7 +852,7 @@ function createMainWindow(restored = restoredWindowState()) {
     // A page that cannot render must not be the page the next launch opens.
     lastPlace = null;
     schedulePersist();
-    reportCrash?.('renderer', rendererGoneDetail(details, takeHeapUse()));
+    reportCrash?.('renderer', rendererGoneDetail(details, takeHeapUse(), takeNativeCrash(crashDumps, pageProcess)));
     if (!mainWindow || mainWindow.isDestroyed()) return;
     void dialog
       .showMessageBox(mainWindow, {

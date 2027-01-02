@@ -669,6 +669,7 @@ export function ComposerCard({
           />
           <ComposerToolbar
             collapsed={collapsed}
+            modelAtEnd={inline}
             noModel={programAgent}
             leading={
               inlineUnderbar ? (
@@ -702,7 +703,7 @@ export function ComposerCard({
                 />
               ) : null
             }
-            pickersInChatInput={chatInputEnabled}
+            pickersInChatInput={chatInputEnabled && !hideAgentPicker}
             modelsLoading={modelsLoading}
             onRetryModels={onRetryModels}
             models={models}

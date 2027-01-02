@@ -24,8 +24,8 @@ import { capturePlanEnded } from './plan-ended-event';
 
 export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
   const accountId = session.metadata?.account_id;
-  if (!accountId) {
-    console.warn('[Webhook] checkout.session.completed missing account_id');
+  if (!isUuid(accountId)) {
+    console.warn('[Webhook] checkout.session.completed missing or invalid account_id');
     return;
   }
 

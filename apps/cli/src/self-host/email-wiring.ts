@@ -17,8 +17,15 @@
 // rule would re-apply itself on every write and fight the operator forever.
 import { randomBytes } from 'node:crypto';
 
-/** Where GoTrue posts the send-email hook: the API, over the compose network. */
-export const AUTH_EMAIL_HOOK_URI = 'http://kortix-api:8008/v1/webhooks/auth/send-email';
+/**
+ * Where GoTrue posts the send-email hook: the API, over the compose network.
+ *
+ * The host is a network alias of `kortix-api` (assets/kortix-compose.yml), not
+ * the service name: GoTrue refuses to start with an `http://` hook on any host
+ * but localhost and `host.docker.internal`. The public origin is no substitute:
+ * it is loopback without a domain, and changes on every quick-tunnel restart.
+ */
+export const AUTH_EMAIL_HOOK_URI = 'http://host.docker.internal:8008/v1/webhooks/auth/send-email';
 
 export interface EmailWiringOutcome {
   /** Keys this module changed, for restart-service accumulation. */
@@ -78,6 +85,9 @@ export function applyEmailWiring(
     }
   } else {
     set('GOTRUE_HOOK_SEND_EMAIL_ENABLED', 'false');
+    // GoTrue validates the address of a disabled hook too, so a stale one
+    // would keep supabase-auth down after EMAIL_URL is removed.
+    set('GOTRUE_HOOK_SEND_EMAIL_URI', '');
   }
 
   if (nowConfigured && !wasConfigured) {

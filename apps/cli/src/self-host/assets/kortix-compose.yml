@@ -55,6 +55,14 @@ services:
       - "127.0.0.1:${API_PORT}:8008"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # The one name GoTrue takes for an http:// hook besides localhost: its
+    # send-email hook reaches this API by it (AUTH_EMAIL_HOOK_URI in
+    # self-host/email-wiring.ts). This container's own lookups use /etc/hosts
+    # (extra_hosts above) first and still reach the Docker host.
+    networks:
+      default:
+        aliases:
+          - host.docker.internal
     env_file:
       - .env
     environment:

@@ -19,6 +19,7 @@ import {
   writeOfficialSupabaseDockerAssets,
   writeSupabaseVendorAssets,
 } from '../compose-assets.ts';
+import { AUTH_EMAIL_HOOK_URI } from '../email-wiring.ts';
 import { servicesForKeys } from '../secrets-registry.ts';
 
 describe('Kortix Capture store', () => {
@@ -785,6 +786,18 @@ describe('full self-host Docker distribution', () => {
     expect(auth?.environment?.GOTRUE_RATE_LIMIT_HEADER).toBeTruthy();
     expect(auth?.environment?.GOTRUE_RATE_LIMIT_EMAIL_SENT).toBeTruthy();
     expect(auth?.environment?.GOTRUE_RATE_LIMIT_OTP).toBeTruthy();
+  });
+
+  test('the send-email hook address resolves to kortix-api on the compose network, in every mode', () => {
+    for (const options of [{}, { domainConfigured: true }]) {
+      const document = parse(renderFullDockerCompose('kortix-default', options)) as {
+        services: Record<string, { networks?: { default?: { aliases?: string[] } }; ports?: string[]; environment?: Record<string, string> }>;
+      };
+      const hook = new URL(AUTH_EMAIL_HOOK_URI);
+      const api = document.services['kortix-api'];
+      expect(api?.networks?.default?.aliases).toContain(hook.hostname);
+      expect(api?.environment?.PORT).toBe(hook.port);
+    }
   });
 
   test('updater.sh: a failed per-service swap does not abort the remaining services (no silent mixed-version state)', () => {

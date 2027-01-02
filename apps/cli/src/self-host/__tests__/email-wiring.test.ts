@@ -34,6 +34,17 @@ describe('applyEmailWiring', () => {
     expect(env.EMAIL_FROM).toBe('Kortix <noreply@kortix.example.com>');
   });
 
+  // ValidateExtensibilityPoint() in supabase/auth: any other http host is a fatal
+  // configuration error, so supabase-auth never starts and nothing that waits for it does.
+  test('GoTrue accepts the hook address', () => {
+    const uri = new URL(AUTH_EMAIL_HOOK_URI);
+    if (uri.protocol === 'http:') {
+      expect(['localhost', '127.0.0.1', '[::1]', 'host.docker.internal']).toContain(uri.hostname);
+    } else {
+      expect(uri.protocol).toBe('https:');
+    }
+  });
+
   test('an API-key provider works the same way — no SMTP anywhere', () => {
     const env = freshInstance();
     env.EMAIL_URL = 'resend://re_key';
@@ -72,10 +83,23 @@ describe('applyEmailWiring', () => {
     applyEmailWiring(env, previous);
 
     expect(env.GOTRUE_HOOK_SEND_EMAIL_ENABLED).toBe('false');
+    // GoTrue validates the address of a disabled hook too.
+    expect(env.GOTRUE_HOOK_SEND_EMAIL_URI).toBe('');
     // Confirmation mail can no longer be sent, so requiring it would strand
     // every new signup on an instance that cannot confirm them.
     expect(env.ENABLE_EMAIL_AUTOCONFIRM).toBe('true');
     expect(env.KORTIX_PUBLIC_AUTH_METHODS).toBe('password');
+  });
+
+  test('a reconcile repairs the address an older CLI wrote, with email on or off', () => {
+    const stale = { GOTRUE_HOOK_SEND_EMAIL_URI: 'http://kortix-api:8008/v1/webhooks/auth/send-email' };
+    const on = freshInstance({ ...stale, EMAIL_URL: 'resend://re_key' });
+    applyEmailWiring(on, on.EMAIL_URL);
+    expect(on.GOTRUE_HOOK_SEND_EMAIL_URI).toBe(AUTH_EMAIL_HOOK_URI);
+
+    const off = freshInstance(stale);
+    applyEmailWiring(off, off.EMAIL_URL);
+    expect(off.GOTRUE_HOOK_SEND_EMAIL_URI).toBe('');
   });
 
   test('an explicit EMAIL_FROM is never overwritten', () => {

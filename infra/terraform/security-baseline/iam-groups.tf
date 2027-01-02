@@ -175,6 +175,11 @@ locals {
       policies = [aws_iam_policy.bedrock_count_tokens.arn]
       members  = ["BedrockAPIKey-8k3j"]
     }
+    # Keep direct attachments until group access has propagated and is verified.
+    platinum-inference = {
+      policies = ["arn:aws:iam::${local.account_id}:policy/platinum-inference-bedrock"]
+      members  = ["platinum-inference-dev", "platinum-inference-staging", "platinum-inference-prod"]
+    }
     cloudwatch-logs-writers = {
       policies = [aws_iam_policy.cloudwatch_logs.arn]
       members  = ["kortix-cloudwatch-logs"]
@@ -222,6 +227,9 @@ locals {
 resource "aws_iam_group" "this" {
   for_each = local.groups
   name     = each.key
+
+  # New groups must enter the global apply role's scoped allowlist first.
+  depends_on = [aws_iam_role_policy.gha_tf_apply_global_iam]
 }
 
 resource "aws_iam_group_policy_attachment" "this" {
@@ -233,7 +241,9 @@ resource "aws_iam_group_policy_attachment" "this" {
 resource "aws_iam_user_group_membership" "this" {
   for_each = local.user_groups
   user     = each.key
-  groups   = each.value
+  groups   = [for group in each.value : aws_iam_group.this[group].name]
+
+  depends_on = [aws_iam_group_policy_attachment.this]
 }
 
 # DCF-67 MFA enforcement is an explicit, coordinated flip — NOT an automatic

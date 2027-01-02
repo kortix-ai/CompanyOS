@@ -26,10 +26,11 @@ mock.module('../projects/session-lifecycle/drain', () => ({
   drainSessionLifecycleQueue: async () => undefined,
 }));
 let promptable = true;
+let visible = true;
 mock.module('../notifications/access', () => ({
   ...realAccess,
   mayPromptSessions: async (_userId: string, _accountId: string, ids: readonly string[]) => new Set(promptable ? ids : []),
-  maySeeSessions: async (_userId: string, rows: readonly { sessionId: string }[]) => new Set(rows.map((row) => row.sessionId)),
+  maySeeSessions: async (_userId: string, rows: readonly { sessionId: string }[]) => new Set(visible ? rows.map((row) => row.sessionId) : []),
 }));
 
 const { db } = await import('../shared/db');
@@ -79,6 +80,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   promptable = true;
+  visible = true;
   await db.execute(sql`DELETE FROM kortix.session_lifecycle_commands WHERE project_id = ${PROJECT_ID}::uuid`);
   await db.execute(sql`DELETE FROM kortix.project_sessions WHERE project_id = ${PROJECT_ID}::uuid`);
   await insertSession(LEAD, { agent: 'my-kortix' });
@@ -139,6 +141,43 @@ describe('notices into one session', () => {
 });
 
 describe('cross-session messages', () => {
+  test('a trigger session can deliver to and list its private service-owned child, but not an unrelated private session', async () => {
+    const child = crypto.randomUUID();
+    const stranger = crypto.randomUUID();
+    const serviceAccount = crypto.randomUUID();
+    await insertSession(child, { parent: LEAD });
+    await insertSession(stranger);
+    await db.execute(sql`UPDATE kortix.project_sessions SET created_by = ${serviceAccount}::uuid, visibility = 'private', origin = 'backend', initiator_type = 'trigger' WHERE session_id IN (${LEAD}, ${child}, ${stranger})`);
+    visible = false;
+    promptable = false;
+    const sender = await session(LEAD);
+    const sent = await sendPeerMessage({ sender, body: { to: child, message: 'Please handle this card' }, caller });
+    expect(sent).toMatchObject({ kind: 'result', result: { status: 'delivered', to: { can_receive: true } } });
+    expect(await commandsOf(child)).toHaveLength(1);
+    for (const scope of ['mine', 'project'] as const) {
+      const reach = await reachableAgents({ self: sender, scope, caller });
+      expect(reach.agents.map((row) => row.session_id)).toEqual([child]);
+    }
+    const reply = await sendPeerMessage({ sender: await session(child), body: { to: 'parent', message: 'Card handled' }, caller });
+    expect(reply).toMatchObject({ kind: 'result', result: { status: 'delivered' } });
+    expect(await commandsOf(LEAD)).toHaveLength(1);
+    await db.execute(sql`UPDATE kortix.project_sessions SET metadata = '{"inbound":"refuse"}'::jsonb WHERE session_id = ${child}`);
+    const refused = await sendPeerMessage({ sender, body: { to: child, message: 'Receiver refuses' }, caller });
+    expect(refused).toMatchObject({ kind: 'result', result: { status: 'refused' } });
+    await db.execute(sql`UPDATE kortix.project_sessions SET metadata = '{"inbound":"hold"}'::jsonb WHERE session_id = ${child}`);
+    const held = await sendPeerMessage({ sender, body: { to: child, message: 'Please approve this card' }, caller });
+    if (held.kind !== 'result' || !held.result.message) throw new Error('Expected held message');
+    expect(held.result.status).toBe('held');
+    expect(await commandsOf(child)).toHaveLength(1);
+    const approved = await decideHeldMessage({ receiver: await session(child), messageId: held.result.message.id, approve: true });
+    expect(approved.status).toBe('delivered');
+    expect(await commandsOf(child)).toHaveLength(2);
+    await db.execute(sql`UPDATE kortix.project_sessions SET metadata = '{}'::jsonb WHERE session_id = ${child}`);
+    await expect(sendPeerMessage({ sender, body: { to: stranger, message: 'private' }, caller })).rejects.toMatchObject({ status: 404, code: 'recipient_not_found' });
+    const denied = await sendPeerMessage({ sender, body: { to: child, message: 'grant missing' }, caller: { ...caller, agentMayPrompt: false } });
+    expect(denied).toMatchObject({ kind: 'result', result: { status: 'refused' } });
+  });
+
   test('a message to a session with no box is delivered as a durable queued row, and the send returns at once', async () => {
     const reviewer = crypto.randomUUID();
     await insertSession(reviewer, { parent: LEAD, metadata: { agent_handle: 'reviewer', spawned_by_session: LEAD } });
@@ -175,7 +214,7 @@ describe('cross-session messages', () => {
       expect(sent).toMatchObject({ kind: 'result', result: { status: 'delivered', to: { session_id: LEAD, relation: 'lead' } } });
     }
     promptable = false;
-    const refused = await sendPeerMessage({ sender: await session(child), body: { to: 'main', message: 'not allowed' }, caller });
+    const refused = await sendPeerMessage({ sender: await session(child), body: { to: 'main', message: 'not allowed' }, caller: { ...caller, agentMayPrompt: false } });
     expect(refused).toMatchObject({ kind: 'result', result: { status: 'refused' } });
     if (refused.kind === 'result') expect(refused.result.note).toStartWith('Not sent: ');
 

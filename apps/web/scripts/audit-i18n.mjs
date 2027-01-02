@@ -115,7 +115,7 @@ const exemptCatalogRoots = new Map([
     'features/workspace/settings/tabs/account-memberships.tsx': ['DEFAULT_ACCOUNT_MEMBERSHIPS_COPY'],
     'features/workspace/settings/tabs/credits-tab.tsx': ['DEFAULT_BUCKET_COPY'],
     'features/workspace/settings/tabs/profile-tab.tsx': ['DEFAULT_PROFILE_TAB_COPY'],
-    // Technical catalogs: codes and styles, never translated.
+    // Technical catalogs.
     'components/home/navbar.tsx': ['DRAWER_SOCIALS'],
     'features/marketing/landing/code-panels.tsx': ['TOKEN_CLASS'],
     'features/workspace/settings/tabs/preferences-tab.tsx': ['MODIFIER_OPTIONS'],
@@ -163,7 +163,7 @@ const exemptCatalogRoots = new Map([
     'customize/sections/view/agent-editor-catalog.ts': ['PERMISSION_ACTION_LABEL', 'PERMISSION_RULE_GROUPS'],
     'customize/sections/view/grant-mode-field.tsx': ['GRANT_MODES'],
     'internal/lib/site-metadata.ts': ['siteMetadata'],
-    // Technical catalogs: codes and styles, never translated.
+    // Technical catalogs.
     'artifacts/artifact-downloads.ts': ['FORMAT_OF'],
     'internal/lib/attachment-mime.ts': ['MIME_BY_EXTENSION'],
     // Agent action → stored connector-rule action (`ask: 'require_approval'`): codes, never shown.

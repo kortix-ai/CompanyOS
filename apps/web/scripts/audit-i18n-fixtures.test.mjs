@@ -24,8 +24,7 @@ function createProject(t) {
   const run = () => spawnSync(process.execPath, [audit, '--max-hardcoded=0', '--json=report.json'], {
     cwd, encoding: 'utf8',
   });
-  const readReport = () => JSON.parse(readFileSync(path.join(cwd, 'report.json'), 'utf8'));
-  return { write, run, readReport };
+  return { write, run, readReport: () => JSON.parse(readFileSync(path.join(cwd, 'report.json'), 'utf8')) };
 }
 
 test('strict audit reports web and UI findings on fresh inputs', (t) => {
@@ -69,19 +68,20 @@ const OTHER = { title: 'Other root' };`);
   { title: 'Other text' },
 ];
 const OTHER = { title: 'Run the billing suite' };`);
-  write('src/features/sso-setup/keys.ts', `const SLOTS = { title: 'Root of another file' };`);
   write('src/features/sso-setup/guide-translation-keys.generated.ts', `const keys = { Known: 'text0a' };`);
   write('src/features/sso-setup/guides.ts', `const GUIDES = [{ title: 'Known' }, { title: 'New' }];`);
-  write('src/access/sharing-intent.ts', `const DEFAULT_COPY = { title: 'Web twin' };`);
+  write('src/access/sharing-intent.ts', `const DEFAULT_COPY = { title: 'Web twin' }, SLOTS = { title: 'Root of another file' };`);
   write(`${ui}/access/sharing-intent.ts`, `const DEFAULT_COPY = { title: 'Exempt UI root' };`);
   assert.equal(run().status, 1);
-  assert.deepEqual(readReport().hardcoded.map((f) => `${f.file}:${f.line} ${f.kind} ${f.text}`), [
+  // Bun lists a directory unsorted: order by file, keep the audit's order within a file.
+  const findings = readReport().hardcoded.sort((a, b) => a.file.localeCompare(b.file));
+  assert.deepEqual(findings.map((f) => `${f.file}:${f.line} ${f.kind} ${f.text}`), [
     'src/access/sharing-intent.ts:1 display-property:title Web twin',
+    'src/access/sharing-intent.ts:1 display-property:title Root of another file',
     'src/features/accounts/settings/branding-tab.tsx:2 jsx-expression JSX in an exempt root',
     'src/features/accounts/settings/branding-tab.tsx:3 display-property:title Other root',
     'src/features/marketing/how-it-work/step/step-computer.tsx:3 display-property:title Other text',
     'src/features/marketing/how-it-work/step/step-computer.tsx:5 display-property:title Run the billing suite',
     'src/features/sso-setup/guides.ts:1 display-property:title New',
-    'src/features/sso-setup/keys.ts:1 display-property:title Root of another file',
   ]);
 });

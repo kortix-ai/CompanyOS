@@ -73,7 +73,7 @@ const mutableConfig = config as { KORTIX_SIGNUP_TRIAL_ENABLED?: boolean };
 
 const NOW = Math.floor(Date.now() / 1000);
 const TRIAL_END = NOW + 7 * 86400;
-const ACCOUNT = 'acc_test_123';
+const ACCOUNT = '11111111-1111-4111-8111-111111111111';
 
 /** The subscription a signup-trial Checkout creates: $50 plan, 7 days of trial. */
 function trialSubscription(overrides: Record<string, unknown> = {}) {
@@ -428,8 +428,8 @@ describe('startSignupTrial', () => {
     accountId: ACCOUNT,
     userId: 'user_test_1',
     email: 'agent+trial@example.com',
-    successUrl: 'https://app.example.test/workspaces/p1?signup_trial=acc_test_123',
-    cancelUrl: 'https://app.example.test/workspaces/p1?signup_trial_canceled=acc_test_123',
+    successUrl: 'https://app.example.test/workspaces/p1?signup_trial=11111111-1111-4111-8111-111111111111',
+    cancelUrl: 'https://app.example.test/workspaces/p1?signup_trial_canceled=11111111-1111-4111-8111-111111111111',
   };
 
   /** A fake Checkout that keeps its sessions, so a list sees what a create made. */

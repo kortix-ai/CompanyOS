@@ -11,6 +11,9 @@ import { getLocalizedCareersContent } from './content';
 
 type CareersContent = ReturnType<typeof getLocalizedCareersContent>;
 
+/** The field `linkApply` renders. Every Apply button on the page moves focus to it. */
+export const WORK_LINK_ID = 'work-link';
+
 /**
  * The board, in a band (after Linear's and Runway's open-roles lists on
  * Mobbin): one row per opening with the role and its full name, its location and
@@ -59,12 +62,16 @@ const LINK_LABELS: Record<string, string> = { email: 'Email', x: 'X', linkedin: 
  * a band, the bar as hairline cells, and how to apply. Applications go
  * through `ApplyModal` into the same lead pipeline as "Book your demo". The
  * accuracy gate (locations, no invented comp) lives in `content.ts`.
+ *
+ * `linkApply` replaces the hero actions and `ApplyModal` with the one-link form
+ * (`link-apply.tsx`). Only the gate in the route passes it.
  */
-export function CareersPage(): ReactNode {
+export function CareersPage({ linkApply }: { linkApply?: ReactNode }): ReactNode {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const { hero, openings, bar, apply } = getLocalizedCareersContent(tI18nComplete);
   const [applyOpen, setApplyOpen] = useState(false);
-  const openApply = () => setApplyOpen(true);
+  const openApply = () =>
+    linkApply ? document.getElementById(WORK_LINK_ID)?.focus() : setApplyOpen(true);
 
   return (
     <PageFrame>
@@ -74,14 +81,16 @@ export function CareersPage(): ReactNode {
           titleMuted={hero.lead}
           sub={hero.description}
           actions={
-            <>
-              <MarketingButton size="md" className="hit-area-y-1" variant="secondary" asChild>
-                <Link href={hero.ctaSecondaryHref}>{hero.ctaSecondary}</Link>
-              </MarketingButton>
-              <MarketingButton size="md" className="hit-area-y-1" onClick={openApply}>
-                {hero.ctaPrimary}
-              </MarketingButton>
-            </>
+            linkApply ?? (
+              <>
+                <MarketingButton size="md" className="hit-area-y-1" variant="secondary" asChild>
+                  <Link href={hero.ctaSecondaryHref}>{hero.ctaSecondary}</Link>
+                </MarketingButton>
+                <MarketingButton size="md" className="hit-area-y-1" onClick={openApply}>
+                  {hero.ctaPrimary}
+                </MarketingButton>
+              </>
+            )
           }
         />
         <Board hero={hero} openings={openings} apply={apply} onApply={openApply} />
@@ -116,7 +125,7 @@ export function CareersPage(): ReactNode {
         <Heading
           title={apply.title}
           titleMuted={apply.titleMuted}
-          sub={apply.body}
+          sub={linkApply ? undefined : apply.body}
           actions={
             <MarketingButton size="md" className="hit-area-y-1" onClick={openApply}>
               {apply.cta}
@@ -141,7 +150,7 @@ export function CareersPage(): ReactNode {
         </Band>
       </Block>
 
-      <ApplyModal open={applyOpen} onOpenChange={setApplyOpen} />
+      {linkApply ? null : <ApplyModal open={applyOpen} onOpenChange={setApplyOpen} />}
     </PageFrame>
   );
 }

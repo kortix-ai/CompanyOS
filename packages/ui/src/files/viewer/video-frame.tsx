@@ -3,7 +3,7 @@
 import { PlayIcon } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
-import type { FileSource, MediaStreamResult } from '../../files/viewer/file-source';
+import type { FileSource, MediaStreamResult } from './file-source';
 
 /** The widest frame kept: twice the card, for a sharp screen. */
 const FRAME_WIDTH = 640;

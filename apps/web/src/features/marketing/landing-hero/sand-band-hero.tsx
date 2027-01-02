@@ -6,9 +6,26 @@ import { trackCtaSignup } from '@/lib/analytics/gtm';
 import { AgentSetupCta } from '@/features/marketing/agent-setup/agent-setup-cta';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { DitherField } from '@/features/marketing/kit/dither-field';
+import { cn } from '@kortix/ui';
+import { CloudIcon, CodeIcon, KeyIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
+import { useSyncExternalStore } from 'react';
 
 import { WorkspaceFramework } from './workspace-framework';
+
+const copyKeys = { a: 'heroDescription', b: 'heroDescriptionB', c: 'heroDescriptionC' } as const;
+const claims = [
+  { key: 'openSource', Icon: CodeIcon },
+  { key: 'anyModel', Icon: KeyIcon },
+  { key: 'hosting', Icon: CloudIcon },
+] as const;
+
+// Review URLs are read on load. The public homepage prerenders variant A.
+const subscribeToPreview = () => () => {};
+function readPreviewVariant(): keyof typeof copyKeys {
+  const variant = new URLSearchParams(window.location.search).get('hero');
+  return variant === 'b' || variant === 'c' ? variant : 'a';
+}
 
 /**
  * Landing hero, Paper "Kortix 2" Hero D (Accrue layout): the two-tone
@@ -21,19 +38,50 @@ import { WorkspaceFramework } from './workspace-framework';
 export function SandBandHero() {
   const t = useTranslations('hardcodedUi.componentsHomeNavbar');
   const tHome = useTranslations('home');
+  const variant = useSyncExternalStore<keyof typeof copyKeys>(subscribeToPreview, readPreviewVariant, () => 'a');
+  const claimList = (
+    <ul
+      role="list"
+      className={cn(
+        'text-muted-foreground flex flex-wrap items-start gap-x-4 gap-y-2 text-sm',
+        variant === 'a' && '-mt-2 gap-x-2',
+        variant === 'b' && 'border-border -mt-2 w-fit border-l pl-3',
+        variant === 'c' && '-mt-2 lg:mt-0 lg:flex-col lg:gap-y-2.5',
+      )}
+    >
+      {claims.map(({ key, Icon }) => (
+        <li
+          key={key}
+          className={cn(
+            'flex items-start gap-1.5',
+            variant === 'a' && 'border-border rounded-full border px-2.5 py-1',
+          )}
+        >
+          <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
+          {tHome(`heroClaims.${key}`)}
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <section id="hero" className="relative">
-      <div className="relative flex flex-col gap-7.5 px-8 pt-32 pb-18 lg:px-28 lg:pt-40">
-        {/* The title and one sentence on what it is. */}
-        <div className="flex flex-col gap-4 lg:gap-5">
+      <div
+        className={cn(
+          'relative flex flex-col gap-7.5 px-8 pt-32 pb-18 lg:px-28 lg:pt-40',
+          variant === 'c' && 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] lg:items-end',
+        )}
+      >
+        <div className={cn('flex flex-col gap-4 lg:gap-5', variant === 'c' && 'lg:col-span-2')}>
           <h1 className="text-foreground text-3xl font-medium tracking-tight sm:text-4xl lg:text-[44px] lg:leading-13">
             The CompanyOS
           </h1>
           <p className="text-muted-foreground max-w-2xl text-base text-pretty sm:text-lg md:text-xl">
-            {tHome('heroDescription')}
+            {tHome(copyKeys[variant])}
           </p>
         </div>
+
+        {variant === 'b' && claimList}
 
         <div className="flex flex-col gap-4 pt-2">
           <WorkingSessionEntry source="landing-hero" />
@@ -44,6 +92,8 @@ export function SandBandHero() {
             <AgentSetupCta source="homepage" />
           </div>
         </div>
+
+        {variant !== 'b' && claimList}
       </div>
 
       {/* Band row: hairlines top and bottom across the page, a plain band

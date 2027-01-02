@@ -299,6 +299,10 @@ describe('attachment bytes the journal uploads (P2.13)', () => {
 
     const first = await put(PNG);
     expect(first.status).toBe(200);
+    const timing = first.headers.get('server-timing') ?? '';
+    for (const phase of ['blob-body-start', 'blob-body-read', 'blob-store-start', 'blob-stored']) {
+      expect(timing).toContain(`m-${phase};dur=`);
+    }
     const { ref } = (await first.json()) as { ref: string };
     expect(ref).toMatch(new RegExp(`^kortix-attachment://${project.project_id}/${box}/${UUID}$`));
     const object = bucket.objects.get(objectKey(ref))!;
@@ -398,6 +402,10 @@ describe('attachment bytes the journal uploads (P2.13)', () => {
       expect((await put(Buffer.from('synthetic other session while stalled'), undefined, 'image/png', other.token, other.id)).status).toBe(200);
       const answer = await hung;
       expect(answer.status).toBe(408);
+      const timing = answer.headers.get('server-timing') ?? '';
+      expect(timing).toContain('m-blob-body-start;dur=');
+      expect(timing).toContain('m-blob-body-read;dur=');
+      expect(timing).not.toContain('m-blob-store-start;dur=');
       expect(Date.now() - started).toBeLessThan(5_000);
       // Released once: the session uploads again, and 4 sessions still fill exactly the 4 slots.
       expect((await put(Buffer.from('synthetic same session after the stall'))).status).toBe(200);

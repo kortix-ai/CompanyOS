@@ -1,6 +1,10 @@
 services:
   frontend:
     image: ${FRONTEND_IMAGE}
+    # Release images are fetched only by the updater after cosign verification
+    # (resolved to a digest, pulled by digest). Compose must never pull a
+    # mutable tag here unchecked.
+    pull_policy: never
     ports:
       - "127.0.0.1:${FRONTEND_PORT}:3000"
     environment:
@@ -39,6 +43,7 @@ services:
 
   kortix-migrate:
     image: ${API_IMAGE}
+    pull_policy: never
     command: ["bun", "/app/packages/db/scripts/migrate.ts", "bootstrap"]
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@supabase-db:5432/postgres
@@ -51,6 +56,7 @@ services:
 
   kortix-api:
     image: ${API_IMAGE}
+    pull_policy: never
     ports:
       - "127.0.0.1:${API_PORT}:8008"
     extra_hosts:
@@ -205,6 +211,7 @@ services:
 
   llm-gateway:
     image: ${GATEWAY_IMAGE}
+    pull_policy: never
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
@@ -236,7 +243,10 @@ services:
   # script itself; off just idles the container — `kortix self-host update`
   # still runs an on-demand pass via the same script regardless). Always
   # present; tzdata is installed on start so KORTIX_UPDATE_TZ (a DST-aware IANA
-  # zone, e.g. America/New_York) resolves correctly on the Alpine base image.
+  # zone, e.g. America/New_York) resolves correctly on the Alpine base image,
+  # and cosign is installed so the updater verifies release image signatures
+  # before pulling (an unavailable cosign makes the updater refuse, never
+  # skip verification).
   #
   # This container runs `docker compose` AGAINST THE HOST DAEMON over the
   # mounted socket (Docker-outside-of-Docker, not true DinD) — so any relative
@@ -281,7 +291,7 @@ services:
     # where writeKortixRuntimeAssets() always writes it) rather than an
     # absolute in-container path — one less place that has to agree with the
     # render-time KORTIX_INSTANCE_DIR value.
-    entrypoint: ["/bin/sh", "-c", "apk add --no-cache tzdata >/dev/null 2>&1 || true; exec /bin/sh ./updater.sh \"$@\"", "sh"]
+    entrypoint: ["/bin/sh", "-c", "apk add --no-cache tzdata cosign >/dev/null 2>&1 || true; exec /bin/sh ./updater.sh \"$@\"", "sh"]
     environment:
       KORTIX_AUTO_UPDATE: ${KORTIX_AUTO_UPDATE}
       KORTIX_UPDATE_TIME: ${KORTIX_UPDATE_TIME:-02:00}

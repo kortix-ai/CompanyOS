@@ -74,6 +74,9 @@ jobs:
           username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
 
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
       - name: Normalize + validate version exists
         id: prep
         env:
@@ -100,15 +103,28 @@ jobs:
             done
           }
 
-          # Every image must already be published at this exact version, or a
-          # partial promote would ship a mismatched fleet. Verify all three
-          # BEFORE moving any tag.
+          # Every image must already be published at this exact version, and
+          # its digest must carry a keyless cosign signature made by the
+          # release workflow (deploy-prod.yml, only refs/heads/prod), or a
+          # partial promote could ship a mismatched or unsigned fleet to
+          # self-hosted boxes. Verify all three BEFORE moving any tag, and
+          # record the exact verified digests for the repoint step.
+          : > "$RUNNER_TEMP/verified-digests.txt"
           for IMAGE in kortix/kortix-api kortix/kortix-gateway kortix/kortix-frontend; do
             if ! hub docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null; then
               echo "::error::$IMAGE:$VERSION is not readable on Docker Hub after 4 tries — was v$VERSION released by deploy-prod?"
               exit 1
             fi
-            echo "✓ found $IMAGE:$VERSION"
+            DIGEST="$(hub docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r '.digest // empty')"
+            case "$DIGEST" in
+              sha256:*) ;;
+              *) echo "::error::could not resolve digest for $IMAGE:$VERSION (got: ${DIGEST:-<empty>})"; exit 1 ;;
+            esac
+            cosign verify "$IMAGE@$DIGEST" \
+              --certificate-identity "https://github.com/kortix-ai/CompanyOS/.github/workflows/deploy-prod.yml@refs/heads/prod" \
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" >/dev/null
+            printf '%s@%s\n' "$IMAGE" "$DIGEST" >> "$RUNNER_TEMP/verified-digests.txt"
+            echo "✓ found $IMAGE:$VERSION (digest $DIGEST, signature verified)"
           done
 
       - name: Repoint :stable → this version
@@ -127,11 +143,23 @@ jobs:
             done
           }
           for IMAGE in kortix/kortix-api kortix/kortix-gateway kortix/kortix-frontend; do
-            # Manifest re-tag: :stable now points at the SAME digest as :$VERSION.
-            # Zero rebuild, multi-arch preserved.
-            echo "Promoting $IMAGE:$VERSION → $IMAGE:stable"
-            hub docker buildx imagetools create --tag "$IMAGE:stable" "$IMAGE:$VERSION"
-            DIGEST="$(hub docker buildx imagetools inspect "$IMAGE:stable" --format '{{json .Manifest}}' | jq -r '.digest // "?"')"
+            # Manifest re-tag from the exact digest whose signature the prep
+            # step verified (never from the mutable :$VERSION tag, which could
+            # move between validation and retag). Zero rebuild, multi-arch
+            # preserved.
+            VERIFIED_REF="$(grep -F "$IMAGE@" "$RUNNER_TEMP/verified-digests.txt" | head -n1 || true)"
+            DIGEST="${VERIFIED_REF##*@}"
+            case "$DIGEST" in
+              sha256:*) ;;
+              *) echo "::error::no verified digest recorded for $IMAGE — refusing to move :stable"; exit 1 ;;
+            esac
+            echo "Promoting $IMAGE:$VERSION (digest $DIGEST) → $IMAGE:stable"
+            hub docker buildx imagetools create --tag "$IMAGE:stable" "$IMAGE@$DIGEST"
+            STABLE_DIGEST="$(hub docker buildx imagetools inspect "$IMAGE:stable" --format '{{json .Manifest}}' | jq -r '.digest // "?"')"
+            if [ "$STABLE_DIGEST" != "$DIGEST" ]; then
+              echo "::error::$IMAGE:stable points at $STABLE_DIGEST, not the verified digest $DIGEST"
+              exit 1
+            fi
             echo "✓ $IMAGE:stable → $VERSION ($DIGEST)"
           done
 

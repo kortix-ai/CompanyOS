@@ -40,9 +40,9 @@ export const SETUP_EVENTS = [
    */
   'onboarding_step_viewed',
   /**
-   * "Skip setup" stamped the workspace onboarded from a step before the last (KRTX-5545), once,
-   * after the stamp held. `step`, `position`, `total`: the step it was pressed on. A refused
-   * stamp sends nothing. Only a setup with no trial Checkout offers it.
+   * "Skip setup" stamped the workspace onboarded from a step before the last (KRTX-5545), or
+   * "Skip for now" did under the trial card (KRTX-6078), once, after the stamp held. `step`,
+   * `position`, `total`: the step it was pressed on. A refused stamp sends nothing.
    */
   'onboarding_setup_skipped',
 ] as const;
@@ -73,7 +73,8 @@ export const JOURNEY_EVENTS = [
    * `audience`: company | personal, once known. `work_email`: the address names a company.
    * `finish_document`: the document's button, straight to the card (`step`: the question on screen).
    * `via`: document | questions, how the person got to `pay`. `closed`: the daily AI limit is spent.
-   * `draft`: ok | failed, on `pay`. `pay` + `shown` is "saw the card form": the chat's
+   * `draft`: ok | failed, on `pay`. `pay` + `skipped`: "Skip for now" opened the workspace
+   * without the trial (KRTX-6078). `pay` + `shown` is "saw the card form": the chat's
    * `checkout_started` needs no click, so never compare that one with the setup steps'.
    */
   'signup_chat_step',

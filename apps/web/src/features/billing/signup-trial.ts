@@ -14,10 +14,11 @@ import { readOnboardingProfile } from '@kortix/ui/workspace/home/workspace-onboa
  * The signup trial on the web (KRTX-5516). A person's first workspace is
  * created while they answer the first setup questions, its setup wizard runs,
  * and the wizard's last action is the trial Checkout
- * (`openSignupTrialCheckout`). The workspace opens only once the card is in:
- * the return stamps it onboarded (`readySignupTrialWorkspace`) and opens it,
- * ready for a first prompt. The Checkout returns to the workspace with one of
- * these params, naming the account; `SignupTrialReturnWatcher` handles both.
+ * (`openSignupTrialCheckout`), which a person can skip. Once the card is in,
+ * the return stamps the workspace onboarded (`readySignupTrialWorkspace`) and
+ * opens it, ready for a first prompt. The Checkout returns to the workspace
+ * with one of these params, naming the account; `SignupTrialReturnWatcher`
+ * handles both.
  */
 export const SIGNUP_TRIAL_PARAM = 'signup_trial';
 export const SIGNUP_TRIAL_CANCELED_PARAM = 'signup_trial_canceled';

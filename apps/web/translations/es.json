@@ -32309,7 +32309,7 @@
     "kickoff": {
       "job": "Haz esta tarea: {job}",
       "company": "Es para {company}.",
-      "finish": "El borrador adjunto tiene la primera parte. Consérvala y escribe las demás: {parts}.",
+      "finish": "El borrador tiene la primera parte. Consérvala y escribe las demás: {parts}.",
       "tools": "Cuando el documento esté terminado, ayúdame a conectar estas herramientas: {tools}.",
       "askTools": "Cuando el documento esté terminado, pregúntame qué herramientas conectar.",
       "invite": "Después ayúdame a invitar a mi equipo."

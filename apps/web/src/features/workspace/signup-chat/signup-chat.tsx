@@ -59,10 +59,17 @@ function Turn({
 /**
  * The setup as a chat (experiment `signup-chat`): the questions the setup
  * steps ask, and a first job Kortix starts on while the person answers. It
- * ends on the trial's card form; the job goes on in the workspace after it
+ * ends on the trial's card form, which can be skipped (`onSkip`: rejects when
+ * the workspace could not be opened); the job goes on in the workspace after it
  * (`signupChatKickoff`). The screen is drawn from the store alone.
  */
-export function SignupChat({ onStarted }: { onStarted: (projectId: string, accountId: string) => void }) {
+export function SignupChat({
+  onStarted,
+  onSkip,
+}: {
+  onStarted: (projectId: string, accountId: string) => void;
+  onSkip: (projectId: string) => Promise<void>;
+}) {
   const t = useTranslations('signupChat');
   const tFirstChat = useTranslations('firstChat');
   const tSetup = useTranslations('workspaceOnboarding');
@@ -467,6 +474,7 @@ export function SignupChat({ onStarted }: { onStarted: (projectId: string, accou
                   parts={draft.state === 'done' ? doc.parts : []}
                   onEvent={(action, extra) => event(action, 'pay', { draft: draft.state === 'done' ? 'ok' : 'failed', via: toCard ? 'document' : 'questions', ...extra })}
                   onStarted={() => onStarted(projectId, accountId)}
+                  onSkip={() => onSkip(projectId)}
                   onUnavailable={chat.stop}
                 />
               )
@@ -581,6 +589,7 @@ function PayTerms({
   parts,
   onEvent,
   onStarted,
+  onSkip,
   onUnavailable,
 }: {
   terms: SignupTrialTerms;
@@ -591,6 +600,7 @@ function PayTerms({
   parts: string[];
   onEvent: (action: string, extra?: Record<string, unknown>) => void;
   onStarted: () => void;
+  onSkip: () => Promise<void>;
   onUnavailable: () => void;
 }) {
   const t = useTranslations('signupChat.pay');
@@ -616,6 +626,10 @@ function PayTerms({
         onUnavailable={onUnavailable}
         onFailed={(failure) => onEvent('card_failed', failure)}
         onHosted={() => onEvent('hosted_page')}
+        onSkip={async () => {
+          await onSkip();
+          onEvent('skipped');
+        }}
       />
       {asked.map((key) => (
         <div key={key} className="flex flex-col gap-5">

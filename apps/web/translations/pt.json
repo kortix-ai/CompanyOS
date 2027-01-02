@@ -32309,7 +32309,7 @@
     "kickoff": {
       "job": "Faça esta tarefa: {job}",
       "company": "É para {company}.",
-      "finish": "O rascunho anexado tem a primeira parte. Mantenha essa parte e escreva as outras: {parts}.",
+      "finish": "O rascunho tem a primeira parte. Mantenha essa parte e escreva as outras: {parts}.",
       "tools": "Quando o documento estiver pronto, me ajude a conectar estas ferramentas: {tools}.",
       "askTools": "Quando o documento estiver pronto, pergunte quais ferramentas conectar.",
       "invite": "Depois me ajude a convidar minha equipe."

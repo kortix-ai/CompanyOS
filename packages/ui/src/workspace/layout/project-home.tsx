@@ -306,7 +306,7 @@ function ProjectHomeView({
   // chat from this render on, before the address catches up. Not `started`:
   // another tab or member finished first and the onboarding runs there, so
   // this one stays on the plain home (the stamp ends the wizard). `skipped`:
-  // the person left through "Skip setup" to chat, so the kickoff waits in the
+  // the person left through "Skip setup" or past the trial card, so the kickoff waits in the
   // composer as a suggestion and nothing sends until they press Send.
   const [wizardFinished, setWizardFinished] = useState(false);
   const finishOnboarding = useCallback((started: boolean, skipped: boolean) => {

@@ -32309,7 +32309,7 @@
     "kickoff": {
       "job": "Fais cette tâche : {job}",
       "company": "C’est pour {company}.",
-      "finish": "Le brouillon joint contient la première partie. Garde-la et écris les autres : {parts}.",
+      "finish": "Le brouillon contient la première partie. Garde-la et écris les autres : {parts}.",
       "tools": "Quand le document est terminé, aide-moi à connecter ces outils : {tools}.",
       "askTools": "Quand le document est terminé, demande-moi quels outils connecter.",
       "invite": "Aide-moi ensuite à inviter mon équipe."

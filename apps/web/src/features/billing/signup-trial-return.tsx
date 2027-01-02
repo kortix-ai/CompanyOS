@@ -5,8 +5,6 @@ import { qk } from '@kortix/sdk/react';
 import { uiRoutes } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { accountStateKeys, invalidateAccountState } from '@kortix/ui/internal/billing/index';
-import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
-import { firstChatHref, useFirstChatStore } from '@kortix/ui/internal/stores/first-chat-store';
 import { KortixLogo } from '@kortix/ui/kortix-logo';
 import Loading from '@kortix/ui/loading';
 import { errorToast, infoToast, successToast } from '@kortix/ui/toast';
@@ -20,7 +18,7 @@ import { useAuth } from '@/features/providers/auth-provider';
 import { forgetOnboardingDraft, sendHeldInvites } from '@kortix/ui/workspace/home/onboarding-draft';
 import { forgetSignupChannel } from '@kortix/ui/workspace/home/workspace-onboarding-steps';
 import { useTranslations } from '@/i18n/use-translations';
-import { signupChatKickoff } from '@/features/workspace/signup-chat/kickoff';
+import { openFirstChat, signupChatKickoff } from '@/features/workspace/signup-chat/kickoff';
 import { heardFromLeft, useSignupChatStore } from '@/features/workspace/signup-chat/signup-chat-store';
 import { fireConfetti } from '@/lib/confetti';
 import { track } from '@/lib/track';
@@ -68,7 +66,7 @@ type Screen = 'setting_up' | 'heard_from' | 'pending' | 'failed' | 'offer' | 're
  * so does the button of a reminder email (the Checkout was left without a
  * card), which adds `trial_reminder=<step>`: only that click is counted
  * (`trial_reminder_clicked`). With no trial to start (the card is in, the trial is off) the
- * markers go and the workspace opens as usual.
+ * markers go and the workspace opens as usual; a Checkout that fails does the same, with a toast.
  * Mount once, app-wide, inside Suspense (it reads search params).
  */
 export function SignupTrialReturnWatcher() {
@@ -146,17 +144,13 @@ export function SignupTrialReturnWatcher() {
       // once a model can run it (`'when-ready'`; with no model it waits under
       // the Connect rows). The first chat's address carries no trial marker,
       // so the marker goes too, and this screen with it: lifted any earlier,
-      // the usual home shows until the first chat's address is in. On the
-      // workspace already open that address needs no page load.
-      useFirstChatStore.getState().start(projectId);
-      const firstChat = firstChatHref(projectId);
-      if (projectId === route) {
-        const { pathname, origin } = window.location;
-        window.history.replaceState(null, '', pathname + new URL(firstChat, origin).search);
-      } else router.replace(firstChat);
-      useComposerPrefillStore.getState().setPrefill(projectId, chatJob?.text ?? tFirstChat('kickoff'), {
-        submit: 'when-ready',
+      // the usual home shows until the first chat's address is in.
+      openFirstChat(projectId, {
+        routeId: route,
+        replace: router.replace,
+        text: chatJob?.text ?? tFirstChat('kickoff'),
         files: chatJob?.files,
+        submit: 'when-ready',
       });
     },
     [queryClient, router, t, tFirstChat, tKickoff],
@@ -164,7 +158,7 @@ export function SignupTrialReturnWatcher() {
 
   const finishCanceled = useCallback(
     async (account: string) => {
-      const workspace = (await listWorkspaces().catch(() => [])).find((row) => row.account_id === account);
+      const workspace = (await listWorkspaces()).find((row) => row.account_id === account);
       if (!workspace) {
         setScreen('offer');
         return;
@@ -179,7 +173,7 @@ export function SignupTrialReturnWatcher() {
       infoToast(t('canceledTitle'), {
         description: t('canceledDescription'),
         duration: Infinity,
-        actions: [{ label: t('startAction'), onClick: () => void openSignupTrialCheckout(workspace.project_id, account) }],
+        actions: [{ label: t('startAction'), onClick: () => void openSignupTrialCheckout(workspace.project_id, account).catch(() => errorToast(t('offerFailed'))) }],
       });
     },
     [queryClient, routeId, router, t],
@@ -189,12 +183,16 @@ export function SignupTrialReturnWatcher() {
     async (account: string, route: string, step: number) => {
       setScreen('resuming');
       if (step) track('trial_reminder_clicked', { step, account_id: account }, { beforeNavigation: true });
-      if (await openSignupTrialCheckout(route, account)) return;
+      const opened = await openSignupTrialCheckout(route, account).catch(() => {
+        errorToast(t('offerFailed'));
+        return false;
+      });
+      if (opened) return;
       setScreen(null);
       stripParam(SIGNUP_TRIAL_RESUME_PARAM);
       stripParam(TRIAL_REMINDER_PARAM);
     },
-    [],
+    [t],
   );
 
   useEffect(() => {
@@ -203,7 +201,7 @@ export function SignupTrialReturnWatcher() {
     if (!routeId || !accountId || handled.current === accountId) return;
     handled.current = accountId;
     if (!started && !canceled) {
-      void resume(accountId, routeId, reminderStep).catch(() => setScreen('offer'));
+      void resume(accountId, routeId, reminderStep);
       return;
     }
     if (started) {
@@ -211,8 +209,12 @@ export function SignupTrialReturnWatcher() {
       void finishStarted(accountId, routeId).catch(() => setScreen('failed'));
       return;
     }
-    void finishCanceled(accountId).catch(() => setScreen('offer'));
-  }, [accountId, canceled, finishCanceled, finishStarted, reminderStep, resume, routeId, started]);
+    // Not known which workspace this is: it may be open already, so nothing covers it.
+    void finishCanceled(accountId).catch(() => {
+      stripParam(SIGNUP_TRIAL_CANCELED_PARAM);
+      infoToast(t('canceledTitle'), { description: t('canceledDescription') });
+    });
+  }, [accountId, canceled, finishCanceled, finishStarted, reminderStep, resume, routeId, started, t]);
 
   if (!screen || !accountId || !routeId) return null;
 
@@ -263,7 +265,7 @@ export function SignupTrialReturnWatcher() {
               {starting ? <Loading className="size-3.5" /> : null}
               {t('startAction')}
             </Button>
-            {/* The card is required: the way out is to leave, not a workspace without it. */}
+            {/* This workspace is hidden until it pays: the way out is to leave. */}
             <Button
               type="button"
               variant="ghost"

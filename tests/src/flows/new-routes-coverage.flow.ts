@@ -634,6 +634,40 @@ flow(
   },
 );
 
+const MANAGED_PI_ROUTES = [
+  ['ALL', '/*'],
+  ['GET', '/kortix/health'],
+  ['GET', '/kortix/runtime/agents'],
+  ['GET', '/kortix/runtime/events'],
+  ['GET', '/kortix/runtime/log'],
+  ['GET', '/kortix/runtime/log/messages/:messageId'],
+  ['GET', '/kortix/runtime/pending'],
+  ['POST', '/kortix/abort'],
+  ['POST', '/kortix/runtime/sessions/:root/abort'],
+  ['POST', '/kortix/runtime/sessions/:root/prompt'],
+] as const;
+const MANAGED_PI_INGRESS = '/internal/managed-pi/:externalId';
+
+flow(
+  'SBX-8',
+  {
+    domain: 'sandboxes',
+    routes: MANAGED_PI_ROUTES.map(([method, path]) => `${method} ${MANAGED_PI_INGRESS}${path}`),
+  },
+  async (ctx) => {
+    for (const [method, path] of MANAGED_PI_ROUTES) {
+      await ctx.step(`${method} ${path} requires a session service key`, async () => {
+        const response = await ctx.client.as(ctx.P.ANON).request(
+          method === 'ALL' ? 'GET' : method,
+          `${MANAGED_PI_INGRESS}${path === '/*' ? '/kortix/unsupported' : path}`,
+          { params: { externalId: 'synthetic-session', root: 'distinct-root', messageId: 'msg_synthetic' } },
+        );
+        response.status(401).body().has('$.code', 'unauthorized');
+      });
+    }
+  },
+);
+
 flow(
   'CHN-27',
   {

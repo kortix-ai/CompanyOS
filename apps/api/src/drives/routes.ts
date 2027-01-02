@@ -3,6 +3,7 @@
 // A folder the caller may not see answers 404, so a path is never an oracle
 // for someone's private folder.
 
+import { readUploadBody } from './read-upload-body';
 import { failureText } from '../shared/error-cause';
 import { SESSION_GROUPS_DIR } from '@kortix/shared';
 import { logger } from '../lib/logger';
@@ -1463,7 +1464,7 @@ drivesApp.openapi(
     // The limits are checked on the declared size before the body is read, so
     // an upload that cannot fit is refused before its bytes travel.
     if (Number.isFinite(declared)) await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: declared, replaces: async () => (await replaced()).size }));
-    const body = new Uint8Array(await c.req.arrayBuffer());
+    const body = await readUploadBody(c);
     if (body.byteLength > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(body.byteLength);
     assertUploadType({ surface: 'drive_file', filename: path, mime: c.req.header('content-type'), head: body.subarray(0, UPLOAD_SNIFF_BYTES) });
     if (!Number.isFinite(declared)) await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: body.byteLength, replaces: async () => (await replaced()).size }));

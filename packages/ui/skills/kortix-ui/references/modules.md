@@ -122,7 +122,7 @@ Names: `ChangeList`, `ChangeSummary`, `DiffLayoutToggle`, `ExpandAllButton`, `us
 
 ## `@kortix/ui/files`
 
-`driveDisplayLabel` gives a Drive its display name, and `driveMountHint` the path sessions see the project folder at. `DriveActionRow` is the action row above a file listing. `ListingSkeleton` draws the listing's placeholder rows while it loads.
+`driveDisplayLabel` gives a Drive its display name, and `driveMountHint` the path sessions see the project folder at. `DriveActionRow` is the action row above a file listing. `ListingSkeleton` draws the listing's placeholder rows while it loads. `DriveRowsSkeleton` shows placeholders in the compact Drive folder rows.
 
 Source: `src/files/index.ts`. Browse and edit files. Workspace files are the git-backed repo; sandbox files are a live session workspace.
 

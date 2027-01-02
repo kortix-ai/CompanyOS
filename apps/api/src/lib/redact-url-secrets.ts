@@ -30,6 +30,7 @@ const SECRET_HEADERS = new Set([
   'proxy-authorization',
   'cookie',
   'x-kortix-token',
+  'x-kortix-session-token',
   'x-api-key',
   'sec-websocket-protocol',
   'x-kortix-daemon-ticket',

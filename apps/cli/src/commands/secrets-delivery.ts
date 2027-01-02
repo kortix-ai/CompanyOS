@@ -3,10 +3,9 @@ import {
   type SecretBrokerRequest,
   type SecretEgressPolicy,
   type SecretInjectionSlot,
-  brokerProjectSecretRequest,
   setProjectSecretStrategy,
 } from '@kortix/sdk';
-import { withKortixScope } from '../api/sdk.ts';
+import { brokerSecretFromCli, withKortixScope } from '../api/sdk.ts';
 import {
   
   emitJson,
@@ -441,9 +440,7 @@ export async function secretsCall(args: string[], opts: CtxOpts, json = false): 
   const ctx = await resolveProjectContext(opts);
   if (!ctx) return 1;
   try {
-    const result = await withKortixScope(ctx.auth, () =>
-      brokerProjectSecretRequest(ctx.projectId, identifier, request),
-    );
+    const result = await brokerSecretFromCli(ctx.auth, ctx.projectId, identifier, request);
     if (json) {
       emitJson(result);
       return 0;

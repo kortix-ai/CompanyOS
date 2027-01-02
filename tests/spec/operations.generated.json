@@ -10075,6 +10075,16 @@
   },
   {
     "method": "POST",
+    "path": "/v1/internal/provider-relay/platinum/:operation",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "POST",
     "path": "/v1/invites/:inviteId/accept",
     "typed": true,
     "operation_id": "invites.accept",

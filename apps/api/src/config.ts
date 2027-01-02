@@ -1040,8 +1040,14 @@ const envSchema = z.object({
   // id to boot sessions from (e.g. kortix-computer) — used as the fallback when
   // a session hasn't built its own per-project Platinum template.
   PLATINUM_API_KEY: optStr,
+  // Dedicated CP-to-API relay bearer. Never injected into session sandboxes.
+  PLATINUM_SECRET_RELAY_TOKEN: optStr,
   PLATINUM_API_URL: optStr,
   PLATINUM_TEMPLATE: optStr,
+  // Off unless both are set with the dedicated relay integration token. Only
+  // new sessions in this workspace may enroll with this reviewed template ID.
+  PLATINUM_SECRET_RELAY_CANARY_WORKSPACE: optStr,
+  PLATINUM_SECRET_RELAY_CANARY_TEMPLATE: optStr,
   // The org's template cap (Platinum tiers 10/50/500; the API exposes no read
   // of it). The snapshot quota GC reclaims from 80% of this value.
   PLATINUM_TEMPLATE_QUOTA: optInt(500),
@@ -2024,11 +2030,14 @@ export const config = {
   KORTIX_PLATINUM_BACKGROUND_WRITES_PER_SECOND: env.KORTIX_PLATINUM_BACKGROUND_WRITES_PER_SECOND,
   KORTIX_SANDBOX_PROVIDER_AUTOSTOP_MINUTES: env.KORTIX_SANDBOX_PROVIDER_AUTOSTOP_MINUTES,
 
+  PLATINUM_SECRET_RELAY_TOKEN: env.PLATINUM_SECRET_RELAY_TOKEN,
   PLATINUM_API_KEY:
     env.PLATINUM_TARGET === 'local' ? env.PLATINUM_API_KEY_LOCAL : env.PLATINUM_API_KEY,
   PLATINUM_API_URL:
     env.PLATINUM_TARGET === 'local' ? env.PLATINUM_API_URL_LOCAL : env.PLATINUM_API_URL,
   PLATINUM_TEMPLATE: env.PLATINUM_TEMPLATE,
+  PLATINUM_SECRET_RELAY_CANARY_WORKSPACE: env.PLATINUM_SECRET_RELAY_CANARY_WORKSPACE,
+  PLATINUM_SECRET_RELAY_CANARY_TEMPLATE: env.PLATINUM_SECRET_RELAY_CANARY_TEMPLATE,
   PLATINUM_TEMPLATE_QUOTA: env.PLATINUM_TEMPLATE_QUOTA,
   PLATINUM_WEBHOOK_SECRET: env.PLATINUM_WEBHOOK_SECRET,
   KORTIX_MANAGED_PI: env.KORTIX_MANAGED_PI,

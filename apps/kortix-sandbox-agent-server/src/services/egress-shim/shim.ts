@@ -43,11 +43,11 @@ import { RENEWAL_POLL_MS } from './ca-rollover'
 import {
   canStreamDecode,
   probeRelay,
+  sendSecretRelayRequest,
   relayStreaming,
   RelayRefusedError,
 } from './relay-client'
 import type { ShimBrokerRule } from '@kortix/api-contract/egress-shim-rules'
-import { kortixApiFetch } from '@/lib/kortix-api/workspace-routes'
 
 export interface EgressShimOptions {
   readonly ca: () => EphemeralCa | null
@@ -57,6 +57,7 @@ export interface EgressShimOptions {
   readonly projectId: string
   /** The session credential — already in the guest; grants no new authority. */
   readonly token: string
+  readonly providerRelaySocket?: string
   readonly onError?: (where: string, err: Error) => void
 }
 
@@ -214,10 +215,7 @@ async function relayBuffered(
   }
 
   const target = new URL(request.url)
-  const url =
-    `${options.apiUrl.replace(/\/$/, '')}/workspaces/${options.projectId}` +
-    `/secrets/${encodeURIComponent(rule.identifier)}/broker`
-  const response = await kortixApiFetch(url, {
+  const response = await sendSecretRelayRequest(options, rule.identifier, 'broker', {
     method: 'POST',
     headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -309,7 +307,9 @@ export async function createEgressShim(options: EgressShimOptions): Promise<http
    * rebuilds it on a live capability push, so a re-probe happens naturally
    * there. See relay-client.ts.
    */
-  let relaySupported = false
+  // Provider relay v1 is an explicit boot contract. A probe made before the
+  // API marks this new box active can be refused, which is not an API downgrade.
+  let relaySupported = options.providerRelaySocket !== undefined
   /**
    * The in-flight construction-time probe, or null once its answer is in.
    *
@@ -581,7 +581,7 @@ export async function createEgressShim(options: EgressShimOptions): Promise<http
   // older self-hosted API, a 503 from the kill switch, a timeout — leaves this
   // shim on the permanent buffered `/broker` transport for its whole life.
   const probeIdentifier = options.rules[0]?.identifier
-  if (probeIdentifier) {
+  if (probeIdentifier && !options.providerRelaySocket) {
     // NOT awaited: `startEgressShim` is awaited before `startProxy()` binds the
     // daemon's health port, so blocking here for up to PROBE_TIMEOUT_MS leaves
     // every readiness poll hitting a closed port. The first relayed request

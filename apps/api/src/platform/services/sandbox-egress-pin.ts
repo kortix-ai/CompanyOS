@@ -61,9 +61,9 @@ import { db } from '../../shared/db';
 export { requestEgressIp } from '../../middleware/client-ip';
 
 /**
- * Where the first pin lives on `session_sandboxes.metadata`. Stable storage
- * detail. A wake claim and an in-place restart strip all three keys
- * (`EGRESS_PIN_KEYS` in `projects/session-lifecycle/readiness-clocks.ts`).
+ * Where the legacy first-write pin lives on `session_sandboxes.metadata`.
+ * An ordinary wake or in-place restart does not replace an existing address.
+ * Provider-enrolled sessions do not use this metadata for source admission.
  */
 export const EGRESS_IP_KEY = 'egress_ip';
 /** Every pinned address, at most one per IP family. `egress_ip` is its first entry. */

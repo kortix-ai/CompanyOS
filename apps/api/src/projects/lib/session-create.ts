@@ -14,6 +14,7 @@ import { canonicalAgentName, isMyKortixAgentName, isMyKortixSandboxSlug, MY_KORT
 import { checkBillingAdmission } from '../../billing/services/billing-gate';
 import { accountMayUseManagedModels } from '../../billing/services/entitlements';
 import { type SandboxProviderName, config } from '../../config';
+import { platinumRelayCanaryMetadata } from '../../platform/services/platinum-relay-canary';
 
 
 import { agentMayUseConnector } from '../../iam/agent-scope';
@@ -1757,9 +1758,16 @@ async function insertSessionAndBindings(
       labels: SessionCreateInputSchema.shape.labels.parse(body.labels) ?? [],
       connectorBindingsConfigured,
       connectorBindingsInheritUnbound: inheritUnbound,
-      metadata: typeof body.fork_from_session_id === 'string'
-        ? { ...metadata, ...trust, forkedFromSessionId: body.fork_from_session_id }
-        : { ...metadata, ...trust },
+      metadata: {
+        ...metadata,
+        ...trust,
+        ...platinumRelayCanaryMetadata({
+          projectId: config.PLATINUM_SECRET_RELAY_CANARY_WORKSPACE,
+          templateId: config.PLATINUM_SECRET_RELAY_CANARY_TEMPLATE,
+          configured: Boolean(config.PLATINUM_SECRET_RELAY_TOKEN),
+        }, projectId, providerName, projectImageAllowedForSession(agentName, metadata.repository_access)),
+        ...(typeof body.fork_from_session_id === 'string' ? { forkedFromSessionId: body.fork_from_session_id } : {}),
+      },
       updatedAt: new Date(),
     })
     .returning();
@@ -1912,6 +1920,7 @@ async function provisionCreatedSession(params: {
   repositoryAccessByView: boolean;
   providerName: SandboxProviderName;
   providerLocked: boolean;
+  secretRelayEnrollment: Record<string, unknown> | null;
   initialTurn: ReturnType<typeof prepareInitialSandboxTurn> | null;
   sandboxSlug: string;
   network: EnvironmentNetwork | null;
@@ -1931,6 +1940,7 @@ async function provisionCreatedSession(params: {
     repositoryAccessByView,
     providerName,
     providerLocked,
+    secretRelayEnrollment,
     initialTurn,
     sandboxSlug,
     network,
@@ -1999,6 +2009,7 @@ async function provisionCreatedSession(params: {
       allowProjectImage: projectImageAllowedForSession(agentName, repositoryAccess),
       provider: providerName,
       providerLocked,
+      secretRelayEnrollment,
       metadata: {
         session_id: sessionId,
         project_id: projectId,
@@ -2648,6 +2659,7 @@ export async function createProjectSession(rawInput: {
     repositoryAccessByView,
     providerName,
     providerLocked,
+    secretRelayEnrollment: sessionRow.metadata,
     initialTurn,
     sandboxSlug,
     network,

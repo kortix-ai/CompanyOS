@@ -158,7 +158,8 @@ function applyStreamTimeouts(req: Request, url: URL, server: any): void {
   // into a 502 with no CORS headers — the same shape as the gateway
   // idleTimeout incident. The global `idleTimeout: 0` above is necessary but
   // not sufficient: `server.timeout(req, …)` is the PER-REQUEST budget.
-  if (SECRET_RELAY_PATH.test(asLegacyWorkspaceRoute(url.pathname))) {
+  if (SECRET_RELAY_PATH.test(asLegacyWorkspaceRoute(url.pathname)) ||
+    url.pathname === '/v1/internal/provider-relay/platinum/relay') {
     server.timeout(req, 0);
   }
 

@@ -50,6 +50,7 @@ const SHELL_SESSION_CREDS = [
   'KORTIX_API_URL',
   'KORTIX_FRONTEND_URL',
   'KORTIX_DEFAULT_BRANCH',
+  'KORTIX_PLATINUM_SECRET_RELAY',
 ] as const
 
 function isUnsafeName(name: string): boolean {

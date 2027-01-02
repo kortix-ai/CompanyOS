@@ -1948,11 +1948,6 @@
       "count": 1
     }
   },
-  "src/projects/routes/secret-broker.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
   "src/projects/routes/secret-delivery.ts": {
     "no-restricted-imports": {
       "count": 2
@@ -1961,11 +1956,6 @@
   "src/projects/routes/secret-personal.ts": {
     "no-restricted-imports": {
       "count": 2
-    }
-  },
-  "src/projects/routes/secret-relay.ts": {
-    "no-console": {
-      "count": 1
     }
   },
   "src/projects/routes/secret-sync.ts": {

@@ -58,6 +58,7 @@ import { createMcpApp } from './mcp';
 import { oauthApp } from './oauth';
 import { opsApp } from './ops';
 import { platformApp } from './platform';
+import { createProviderRelayApp } from './platform/routes/provider-relay';
 import { sandboxWebhooksApp } from './platform/webhooks/routes';
 import { projectWebhooksApp, projectsApp, registerAllProjectRoutes, registerSessionLookupRoutes, sessionsApp } from './projects';
 import { router } from './router';
@@ -246,6 +247,7 @@ app.use('/v1/platform/boot-timeline', supabaseAuth);
 app.use('/v1/platform/runtime-projection', supabaseAuth);
 // Same for the daemon's per-family egress pin at boot (platform/routes/egress-pin.ts).
 app.use('/v1/platform/egress-pin', supabaseAuth);
+app.route('/v1/internal/provider-relay/platinum', createProviderRelayApp((request) => dispatchInProcess(request, app)));
 app.route('/v1/platform', platformApp); // /v1/platform, /v1/platform/sandbox/version
 // A project's sign-in token issuer: public OpenID configuration and key set
 // (apps/token-issuer-routes.ts). Mounted BEFORE projectsApp, whose `/*`

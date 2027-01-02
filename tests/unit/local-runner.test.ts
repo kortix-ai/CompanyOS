@@ -3,6 +3,22 @@ import { resolveBrowserWorkers } from '../playwright.config';
 import { buildLocalTestPlan, refusesSuiteRun, waitForLocalWeb } from '../src/core/local-runner';
 
 describe('local test runner', () => {
+  const modeFlags = ['--full', '--flows-only', '--sdk-only', '--db-only', '--browser-only', '--packages-only', '--target-smoke', '--target-full', '--target-api-full', '--target-browser-full', '--latency', '--agentic-only'];
+  it.each(modeFlags.flatMap((first, i) => modeFlags.slice(i + 1).map((second) => [first, second])))('rejects explicit modes %s with %s', (first, second) => {
+    expect(() => buildLocalTestPlan([first, second])).toThrow('choose only one');
+  });
+  it.each(['--domain=access', '--id=ACC-4', '--tag=deployed', '--smoke'])('infers flows from %s and strips runner flags', (filter) => {
+    expect(buildLocalTestPlan(['--flows-only', filter]).lanes).toEqual([
+      { name: 'api-cli-flows', command: ['bun', 'tests/bin/ke2e.ts', 'local', filter] },
+    ]);
+    expect(buildLocalTestPlan([filter])).toEqual(buildLocalTestPlan(['--flows-only', filter]));
+    expect(() => buildLocalTestPlan(['--sdk-only', filter])).toThrow('choose only one');
+  });
+  it.each(modeFlags)('preserves duplicate mode recognition and core-only prerequisites for %s', (flag) => {
+    expect(buildLocalTestPlan([flag, flag])).toEqual(buildLocalTestPlan([flag]));
+    expect(() => buildLocalTestPlan([flag, '--no-packages'])).toThrow('--no-packages applies only');
+    expect(() => buildLocalTestPlan([flag, '--core-group=db'])).toThrow('--core-group applies only');
+  });
   it('keeps agentic tests opt-in and rejects combining them with another mode', () => {
     const plan = buildLocalTestPlan(['--agentic-only', 'tests/example.e2e.ts', '--no-cache']);
     expect(plan.mode).toBe('agentic');

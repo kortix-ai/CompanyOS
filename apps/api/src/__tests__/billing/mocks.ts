@@ -112,11 +112,11 @@ export function registerGlobalMocks() {
   mock.module('../../billing/repositories/customers', () => ({
     getCustomerByAccountId: async (id: string) => {
       if (mockRegistry.getCustomerByAccountId) return mockRegistry.getCustomerByAccountId(id);
-      return { id: 'cus_test_123', accountId: 'acc_test_123', email: 'test@example.com', provider: 'stripe', active: true };
+      return { id: 'cus_test_123', accountId: '11111111-1111-4111-8111-111111111111', email: 'test@example.com', provider: 'stripe', active: true };
     },
     getCustomerByStripeId: async (id: string) => {
       if (mockRegistry.getCustomerByStripeId) return mockRegistry.getCustomerByStripeId(id);
-      return { id: 'cus_test_123', accountId: 'acc_test_123', email: 'test@example.com', provider: 'stripe', active: true };
+      return { id: 'cus_test_123', accountId: '11111111-1111-4111-8111-111111111111', email: 'test@example.com', provider: 'stripe', active: true };
     },
     upsertCustomer: async (data: any) =>
       mockRegistry.upsertCustomer ? mockRegistry.upsertCustomer(data) : undefined,
@@ -255,7 +255,7 @@ export function registerWalletMock() {
 
 export function createMockCreditAccount(overrides: Record<string, any> = {}) {
   return {
-    accountId: 'acc_test_123',
+    accountId: '11111111-1111-4111-8111-111111111111',
     balance: '100.0000',
     expiringCredits: '80.0000',
     nonExpiringCredits: '20.0000',
@@ -329,7 +329,7 @@ export function createMockStripeSubscription(overrides: Record<string, any> = {}
       ],
     },
     metadata: {
-      account_id: 'acc_test_123',
+      account_id: '11111111-1111-4111-8111-111111111111',
       tier_key: 'credits',
     },
     ...overrides,
@@ -369,7 +369,7 @@ export function createMockStripeCheckoutSession(overrides: Record<string, any> =
     amount_total: 5000,
     payment_intent: null,
     metadata: {
-      account_id: 'acc_test_123',
+      account_id: '11111111-1111-4111-8111-111111111111',
       tier_key: 'credits',
       commitment_type: 'monthly',
     },
@@ -522,7 +522,7 @@ export function createMockRevenueCatEvent(type: string, overrides: Record<string
     event: {
       id: overrides.id ?? `evt_rc_${type.toLowerCase()}`,
       type,
-      app_user_id: overrides.app_user_id ?? 'acc_test_123',
+      app_user_id: overrides.app_user_id ?? '11111111-1111-4111-8111-111111111111',
       product_id: overrides.product_id ?? 'kortix_pro_monthly',
       subscriber_id: overrides.subscriber_id ?? 'sub_rc_123',
       price: overrides.price ?? 50,

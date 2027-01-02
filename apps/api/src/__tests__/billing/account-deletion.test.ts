@@ -89,7 +89,7 @@ const {
 
 describe('requestAccountDeletion', () => {
   test('creates request with 14-day grace period', async () => {
-    const result = await requestAccountDeletion('acc_test_123', 'user_123', 'Testing');
+    const result = await requestAccountDeletion('11111111-1111-4111-8111-111111111111', 'user_123', 'Testing');
 
     expect(result.success).toBe(true);
     expect(result.grace_period_days).toBe(14);
@@ -109,12 +109,12 @@ describe('requestAccountDeletion', () => {
   test('throws if active request already exists', async () => {
     activeDeletionRequest = {
       id: 'del_existing',
-      accountId: 'acc_test_123',
+      accountId: '11111111-1111-4111-8111-111111111111',
       status: 'pending',
     };
 
     try {
-      await requestAccountDeletion('acc_test_123', 'user_123');
+      await requestAccountDeletion('11111111-1111-4111-8111-111111111111', 'user_123');
       expect(true).toBe(false);
     } catch (err: any) {
       expect(err.message).toContain('already exists');
@@ -129,7 +129,7 @@ describe('requestAccountDeletion', () => {
       });
     };
 
-    const err: any = await requestAccountDeletion('acc_test_123', 'user_123').catch((e) => e);
+    const err: any = await requestAccountDeletion('11111111-1111-4111-8111-111111111111', 'user_123').catch((e) => e);
     expect(err?.name).toBe('BillingError');
     expect(err.statusCode).toBe(400);
     expect(err.message).toContain('already exists');
@@ -141,7 +141,7 @@ describe('requestAccountDeletion', () => {
       throw boom;
     };
 
-    const err = await requestAccountDeletion('acc_test_123', 'user_123').catch((e) => e);
+    const err = await requestAccountDeletion('11111111-1111-4111-8111-111111111111', 'user_123').catch((e) => e);
     expect(err).toBe(boom);
   });
 });
@@ -150,14 +150,14 @@ describe('getAccountDeletionStatus', () => {
   test('returns has_pending_deletion=true when active request exists', async () => {
     activeDeletionRequest = {
       id: 'del_123',
-      accountId: 'acc_test_123',
+      accountId: '11111111-1111-4111-8111-111111111111',
       status: 'pending',
       scheduledFor: new Date(Date.now() + 86400000 * 14).toISOString(),
       requestedAt: new Date().toISOString(),
       reason: 'Test reason',
     };
 
-    const result = await getAccountDeletionStatus('acc_test_123');
+    const result = await getAccountDeletionStatus('11111111-1111-4111-8111-111111111111');
 
     expect(result.has_pending_deletion).toBe(true);
     expect(result.deletion_scheduled_for).toBe(activeDeletionRequest.scheduledFor);
@@ -168,7 +168,7 @@ describe('getAccountDeletionStatus', () => {
   test('returns has_pending_deletion=false when no request', async () => {
     activeDeletionRequest = null;
 
-    const result = await getAccountDeletionStatus('acc_test_123');
+    const result = await getAccountDeletionStatus('11111111-1111-4111-8111-111111111111');
 
     expect(result.has_pending_deletion).toBe(false);
     expect(result.deletion_scheduled_for).toBe(null);
@@ -179,11 +179,11 @@ describe('cancelAccountDeletion', () => {
   test('marks request as cancelled', async () => {
     activeDeletionRequest = {
       id: 'del_to_cancel',
-      accountId: 'acc_test_123',
+      accountId: '11111111-1111-4111-8111-111111111111',
       status: 'pending',
     };
 
-    const result = await cancelAccountDeletion('acc_test_123');
+    const result = await cancelAccountDeletion('11111111-1111-4111-8111-111111111111');
 
     expect(result.success).toBe(true);
     expect(cancelledRequestIds.length).toBe(1);
@@ -194,7 +194,7 @@ describe('cancelAccountDeletion', () => {
     activeDeletionRequest = null;
 
     try {
-      await cancelAccountDeletion('acc_test_123');
+      await cancelAccountDeletion('11111111-1111-4111-8111-111111111111');
       expect(true).toBe(false);
     } catch (err: any) {
       expect(err.message).toContain('No active deletion request');
@@ -204,18 +204,18 @@ describe('cancelAccountDeletion', () => {
 
 describe('deleteAccountImmediately', () => {
   test('cancels Stripe subscription', async () => {
-    await deleteAccountImmediately('acc_test_123');
+    await deleteAccountImmediately('11111111-1111-4111-8111-111111111111');
 
     expect(cancelSubscriptionCalls.length).toBe(1);
     expect(cancelSubscriptionCalls[0]).toBe('sub_test_123');
   });
 
   test('forfeits the credit balance, then closes the account row', async () => {
-    await deleteAccountImmediately('acc_test_123');
+    await deleteAccountImmediately('11111111-1111-4111-8111-111111111111');
 
     // The forfeiture row and the emptied buckets are pinned against real
     // PostgreSQL in tests/migration/wallet-ledger.test.ts.
-    expect(fakeWallet.calls.forfeit).toEqual(['acc_test_123']);
+    expect(fakeWallet.calls.forfeit).toEqual(['11111111-1111-4111-8111-111111111111']);
     const update = updateCreditAccountCalls[0];
     expect(update.data).toMatchObject({ tier: 'free', stripeSubscriptionStatus: 'canceled', paymentStatus: 'deleted' });
   });
@@ -223,11 +223,11 @@ describe('deleteAccountImmediately', () => {
   test('marks deletion request as completed if exists', async () => {
     activeDeletionRequest = {
       id: 'del_immediate',
-      accountId: 'acc_test_123',
+      accountId: '11111111-1111-4111-8111-111111111111',
       status: 'pending',
     };
 
-    await deleteAccountImmediately('acc_test_123');
+    await deleteAccountImmediately('11111111-1111-4111-8111-111111111111');
 
     expect(completedRequestIds.length).toBe(1);
     expect(completedRequestIds[0]).toBe('del_immediate');
@@ -239,7 +239,7 @@ describe('processScheduledDeletions', () => {
     scheduledDeletionRequests = [
       {
         id: 'del_scheduled_1',
-        accountId: 'acc_test_123',
+        accountId: '11111111-1111-4111-8111-111111111111',
         status: 'pending',
         scheduledFor: new Date(Date.now() - 86400000).toISOString(),
       },

@@ -5,6 +5,25 @@ import { describe, expect, test } from 'vitest';
 import { discoverDbSuites, selectDbSuiteShard } from '../src/core/db-suites';
 import { buildLocalTestPlan } from '../src/core/local-runner';
 
+// Walk the top-level `on:` block line by line: a pull request trigger
+// is an offender unless its `branches:` list exists and omits `dev`.
+const triggersEvent = (text: string, event: 'pull_request' | 'push', branch: string): boolean => {
+  const lines = text.split('\n');
+  const on = lines.indexOf('on:');
+  if (on < 0) return false;
+  const end = lines.findIndex((line, i) => i > on && /^\S/.test(line));
+  const block = lines.slice(on + 1, end < 0 ? undefined : end);
+  const matches = (line: string) => event === 'push' ? /^ {2}push:/.test(line) : /^  pull_request(_target)?:/.test(line);
+  const first = block.findIndex(matches);
+  return block.some((line, i) => {
+    if (!matches(line) || (event === 'push' && i !== first)) return false;
+    const next = block.slice(i + 1).findIndex((l) => /^  \S/.test(l));
+    const body = block.slice(i + 1, next < 0 ? undefined : i + 1 + next);
+    const branches = body.find((l) => /^    branches:/.test(l));
+    return !branches || new RegExp(`\\b${branch}\\b`).test(branches);
+  });
+};
+
 const root = resolve(import.meta.dirname, '../..');
 const testWorkflow = readFileSync(resolve(root, '.github/workflows/tests.yml'), 'utf8');
 const workflow: {
@@ -353,22 +372,7 @@ describe('native test-lane workflow', () => {
     const dir = resolve(root, '.github/workflows');
     const offenders = readdirSync(dir)
       .filter((file) => /\.ya?ml$/.test(file) && !labelGated.has(file))
-      .filter((file) => {
-        // Walk the top-level `on:` block line by line: a pull request trigger
-        // is an offender unless its `branches:` list exists and omits `dev`.
-        const lines = readFileSync(resolve(dir, file), 'utf8').split('\n');
-        const on = lines.indexOf('on:');
-        if (on < 0) return false;
-        const end = lines.findIndex((line, i) => i > on && /^\S/.test(line));
-        const block = lines.slice(on + 1, end < 0 ? undefined : end);
-        return block.some((line, i) => {
-          if (!/^  pull_request(_target)?:/.test(line)) return false;
-          const next = block.slice(i + 1).findIndex((l) => /^  \S/.test(l));
-          const body = block.slice(i + 1, next < 0 ? undefined : i + 1 + next);
-          const branches = body.find((l) => /^    branches:/.test(l));
-          return !branches || /\bdev\b/.test(branches);
-        });
-      });
+      .filter((file) => triggersEvent(readFileSync(resolve(dir, file), 'utf8'), 'pull_request', 'dev'));
     expect(offenders).toEqual([]);
   });
 
@@ -425,20 +429,7 @@ describe('native test-lane workflow', () => {
     }
     const intoStaging = readdirSync(dir)
       .filter((file) => /\.ya?ml$/.test(file))
-      .filter((file) => {
-        const lines = readFileSync(resolve(dir, file), 'utf8').split('\n');
-        const on = lines.indexOf('on:');
-        if (on < 0) return false;
-        const end = lines.findIndex((line, i) => i > on && /^\S/.test(line));
-        const block = lines.slice(on + 1, end < 0 ? undefined : end);
-        return block.some((line, i) => {
-          if (!/^  pull_request(_target)?:/.test(line)) return false;
-          const next = block.slice(i + 1).findIndex((l) => /^  \S/.test(l));
-          const body = block.slice(i + 1, next < 0 ? undefined : i + 1 + next);
-          const branches = body.find((l) => /^    branches:/.test(l));
-          return !branches || /\bstaging\b/.test(branches);
-        });
-      });
+      .filter((file) => triggersEvent(readFileSync(resolve(dir, file), 'utf8'), 'pull_request', 'staging'));
     expect(intoStaging).toEqual([]);
   });
 
@@ -592,21 +583,8 @@ describe('native test-lane workflow', () => {
     // desktop build are dispatch, schedule, or release-branch only. Tests runs
     // nightly and on the staging pull request (testing reset, 2026-10-16).
     const dir = resolve(root, '.github/workflows');
-    const pushesToMain = (file: string): boolean => {
-      const lines = readFileSync(resolve(dir, file), 'utf8').split('\n');
-      const on = lines.indexOf('on:');
-      if (on < 0) return false;
-      const end = lines.findIndex((line, i) => i > on && /^\S/.test(line));
-      const block = lines.slice(on + 1, end < 0 ? undefined : end);
-      const push = block.findIndex((line) => /^ {2}push:/.test(line));
-      if (push < 0) return false;
-      const next = block.slice(push + 1).findIndex((l) => /^ {2}\S/.test(l));
-      const body = block.slice(push + 1, next < 0 ? undefined : push + 1 + next);
-      const branches = body.find((l) => /^ {4}branches:/.test(l));
-      return !branches || /\bdev\b/.test(branches);
-    };
     const onMain = readdirSync(dir)
-      .filter((file) => /\.ya?ml$/.test(file) && pushesToMain(file))
+      .filter((file) => /\.ya?ml$/.test(file) && triggersEvent(readFileSync(resolve(dir, file), 'utf8'), 'push', 'dev'))
       .sort();
     expect(onMain).toEqual([
       'db-migrations.yml', // path-gated: packages/db/**
@@ -814,3 +792,22 @@ describe('preview teardown', () => {
     }
   });
 });
+
+// Characterize absent events, indentation, unrestricted/restricted branches and event selection.
+test.each([
+  ['', 'pull_request', 'dev', false],
+  ['name: example\n  pull_request:', 'pull_request', 'dev', false],
+  ['on:\n  push:\n', 'pull_request', 'dev', false],
+  ['on:\n    pull_request:\n', 'pull_request', 'dev', false],
+  ['on:\n  pull_request:\n', 'pull_request', 'dev', true],
+  ['on:\n  pull_request_target:\n    branches: [staging]\n', 'pull_request', 'dev', false],
+  ['on:\n  pull_request_target:\n    branches: [staging]\n', 'pull_request', 'staging', true],
+  ['on:\n  pull_request:\n    branches: [prod]\n  pull_request_target:\n    branches: [dev]\njobs:\n', 'pull_request', 'dev', true],
+  ['on:\n  pull_request:\n    branches: [developer]\n', 'pull_request', 'dev', false],
+  ['', 'push', 'dev', false],
+  ['on:\n  pull_request:\n', 'push', 'dev', false],
+  ['on:\n  push:\n', 'push', 'dev', true],
+  ['on:\n  push:\n    branches: [staging]\n', 'push', 'dev', false],
+  ['on:\n  push:\n    branches: [dev]\n', 'push', 'dev', true],
+  ['on:\n  push:\n    branches: [prod]\n  push:\n    branches: [dev]\n', 'push', 'dev', false],
+] as const)('event traversal %j %s %s → %s', (text, event, branch, expected) => expect(triggersEvent(text, event, branch)).toBe(expected));

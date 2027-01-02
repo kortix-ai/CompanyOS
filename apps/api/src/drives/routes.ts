@@ -936,7 +936,7 @@ async function saveConfigTreeFile(c: DriveContext, caller: Caller, tree: ConfigT
   if (writer instanceof Response) return writer;
   const declared = Number(c.req.header('content-length') ?? NaN);
   if (Number.isFinite(declared) && declared > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(declared);
-  const body = new Uint8Array(await c.req.arrayBuffer());
+  const body = await readUploadBody(c);
   if (body.byteLength > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(body.byteLength);
   assertUploadType({ surface: 'drive_file', filename: path, mime: c.req.header('content-type'), head: body.subarray(0, UPLOAD_SNIFF_BYTES) });
   const ifMatch = c.req.header('if-match');

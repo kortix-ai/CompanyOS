@@ -33,6 +33,18 @@ test('an interrupted inbound upload is a typed 400, not a captured server failur
   } finally { server.stop(true); }
 });
 
+test('a complete upload preserves its bytes for config and ordinary files', async () => {
+  captured.mockClear();
+  const app = new OpenAPIHono();
+  installHttpErrors(app);
+  app.put('/upload', async (c) => c.body(await readUploadBody(c)));
+  const body = 'name: café\n';
+  const response = await app.request('/upload', { method: 'PUT', body });
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe(body);
+  expect(captured).not.toHaveBeenCalled();
+});
+
 test('an upstream AbortError on a live request still reports a server failure', async () => {
   captured.mockClear();
   const app = new OpenAPIHono();

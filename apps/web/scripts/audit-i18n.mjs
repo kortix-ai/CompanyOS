@@ -91,7 +91,7 @@ const localizedRemainingUiText = generatedTranslationText('i18n/ui-catalog/remai
 const exemptionsIn = (dir, files) =>
   Object.entries(files).map(([file, exemption]) => [path.join(dir, file), exemption]);
 
-// Exempt file → the top-level catalogs whose every display property is exempt.
+// Exempt file → the top-level catalogs whose string literals skip the display-property check.
 // prettier-ignore
 const exemptCatalogRoots = new Map([
   ...exemptionsIn(srcDir, {
@@ -200,7 +200,7 @@ const exemptCatalogRoots = new Map([
   }),
 ]);
 
-// Exempt file → whether one display property is exempt, by its text and top-level catalog.
+// Exempt file → whether one string literal skips it, by its text and top-level catalog.
 const exemptCatalogText = new Map(
   exemptionsIn(srcDir, {
     'features/sso-setup/guides.ts': (text) => localizedGuideText.has(text),
